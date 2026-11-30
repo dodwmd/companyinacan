@@ -174,6 +174,9 @@ func (e exporter) run(ctx context.Context, api *client, out string) error {
 			return err
 		}
 		m.Warnings = warnings
+		if e.s.binary == "can-people" {
+			m.Notes = append(m.Notes, "Peer and upward feedback (requests, answers and their audit entries) is not in this export: it may be anonymous.")
+		}
 		for _, t := range schema.Tables {
 			m.Tables[t.Name] = t.Rows
 		}

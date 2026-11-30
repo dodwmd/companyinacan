@@ -41,6 +41,8 @@ type Runner interface {
 var (
 	// ErrBusy: an export or a backup dump run is in progress.
 	ErrBusy = errors.New("an export or a backup dump is already running; try again when it has finished")
+	// ErrNoSite: nothing was ever published, so there is no website to export.
+	ErrNoSite = errors.New("no site has been published to this server")
 	// ErrBadRequest wraps a request that names no such module.
 	ErrBadRequest = errors.New("export: bad request")
 	// ErrNoTurn refuses an upload that no running export asked for.
@@ -66,7 +68,8 @@ type Service struct {
 	// Hooks runs export Jobs; nil (no cluster) exports can-core's own data only and fails when
 	// modules are installed.
 	Hooks Runner
-	// Site returns the archive of the published website; nil or an error leaves it out.
+	// Site returns the archive of the published website, ErrNoSite when there is none; any other
+	// error fails the export. nil leaves it out.
 	Site func(ctx context.Context) ([]byte, error)
 	// NeverInstalled reports a module whose first install failed: it never holds data.
 	NeverInstalled func(ctx context.Context, module string) bool
@@ -159,6 +162,9 @@ type Request struct {
 	o       Options
 	modules []store.Module
 	core    bool
+	// Seal, when set, ends what wraps the writer given to Write (the last chunk of an encrypted
+	// file). The export is recorded as completed only when it succeeds.
+	Seal func() error
 }
 
 // Prepare checks a request, claims the single export slot and records it in the audit log. Write
@@ -297,7 +303,13 @@ func (r *Request) Write(ctx context.Context, w io.Writer) (m Manifest, err error
 	if err := a.Close(); err != nil {
 		return m, err
 	}
-	return m, zw.Close()
+	if err := zw.Close(); err != nil {
+		return m, err
+	}
+	if r.Seal != nil {
+		return m, r.Seal()
+	}
+	return m, nil
 }
 
 // module runs one module's export and waits for its upload to be written.
@@ -453,6 +465,8 @@ Times ending in _at are Unix seconds (UTC) unless text. Binary values are base64
 In the CSV files a cell that a spreadsheet would run as a formula starts with an apostrophe;
 the .jsonl file of the same table holds the exact value.
 Passwords, tokens, keys and other credentials are never exported. Erased data is not here.
+In company.yaml only values known not to be secret are kept; the rest, with every module setting
+and provider option, reads REDACTED. Peer and upward feedback is not here.
 `)
 	if sealed {
 		b.WriteString("\nWARNING: this export holds the SEALED FIELDS IN CLEAR (salaries, identity numbers, bank account\nnumbers, board materials and the like). Keep it encrypted and delete it when you are done.\n")

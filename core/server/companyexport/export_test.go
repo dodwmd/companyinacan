@@ -341,3 +341,38 @@ func TestSocket(t *testing.T) {
 	cancel()
 	must(t, <-done)
 }
+
+// A part of can-core that cannot be written fails the export (D5); a site that was never
+// published is not such a part.
+func TestExportFailsWhenAPartCannotBeWritten(t *testing.T) {
+	for name, breakIt := range map[string]func(fixture){
+		"unreadable site": func(f fixture) {
+			f.s.Site = func(context.Context) ([]byte, error) { return nil, errors.New("forbidden") }
+		},
+		"unparseable company.yaml": func(f fixture) {
+			must(t, os.WriteFile(f.s.CompanyFile, []byte("name: [LEAK\n"), 0o600))
+		},
+	} {
+		f := newFixture(t)
+		breakIt(f)
+		archive, _, err := f.export(t, Options{Only: []string{CorePart}})
+		if err == nil || strings.Contains(err.Error(), "LEAK") {
+			t.Errorf("%s: %v", name, err)
+		}
+		if zr, zerr := gzip.NewReader(bytes.NewReader(archive)); zerr == nil {
+			if _, rerr := io.ReadAll(zr); rerr == nil {
+				t.Errorf("%s: the archive reads as whole", name)
+			}
+		}
+		if got := f.actions(t); !strings.Contains(got, "company.export.failed") || strings.Contains(got, "completed") {
+			t.Errorf("%s: %s", name, got)
+		}
+	}
+	f := newFixture(t)
+	f.s.Site = func(context.Context) ([]byte, error) { return nil, ErrNoSite }
+	_, m, err := f.export(t, Options{Only: []string{CorePart}})
+	must(t, err)
+	if !m.Complete || !strings.Contains(strings.Join(m.Warnings, " "), ErrNoSite.Error()) {
+		t.Errorf("%+v", m)
+	}
+}

@@ -269,7 +269,8 @@ func exportVolume(ctx context.Context, a *exportfmt.Archive, dir, uploads string
 		}
 		fi, err := f.Stat()
 		if err == nil {
-			_, err = a.Copy("files/"+p, fi.Size(), io.MultiReader(f, io.LimitReader(zeros{}, fi.Size())))
+			// A file that shrinks while it is read fails the export: padded, it would pass for whole.
+			_, err = a.Copy("files/"+p, fi.Size(), f)
 		}
 		_ = f.Close()
 		if err != nil {

@@ -3,7 +3,6 @@ package runtime
 import (
 	"context"
 	"encoding/base64"
-	"errors"
 	"fmt"
 	"log/slog"
 	"sync"
@@ -43,15 +42,18 @@ func publishedSite(api kube.API) func(context.Context) ([]byte, error) {
 	return func(ctx context.Context) ([]byte, error) {
 		o, err := api.Get(ctx, "ConfigMap", "can-system", "site-content")
 		if kube.IsNotFound(err) {
-			return nil, errors.New("no site has been published to this server")
+			return nil, companyexport.ErrNoSite
 		} else if err != nil {
 			return nil, fmt.Errorf("read the published site: %w", err)
 		}
 		data, _ := o["binaryData"].(map[string]any)
 		enc, _ := data["site.tar.gz"].(string)
 		b, err := base64.StdEncoding.DecodeString(enc)
-		if err != nil || len(b) == 0 {
-			return nil, errors.New("no site has been published to this server")
+		if err != nil {
+			return nil, fmt.Errorf("read the published site: %w", err)
+		}
+		if len(b) == 0 {
+			return nil, companyexport.ErrNoSite
 		}
 		return b, nil
 	}

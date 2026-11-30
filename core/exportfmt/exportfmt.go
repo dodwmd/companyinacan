@@ -133,18 +133,34 @@ func (a *Archive) Copy(name string, size int64, r io.Reader) (string, error) {
 
 // CSVSafe defuses spreadsheet formula injection (OWASP "CSV injection"): a text cell that begins
 // with = + - @, a tab or a line break (after optional spaces) would be run as a formula by Excel,
-// LibreOffice or Sheets, so it is prefixed with an apostrophe. NUL bytes are dropped. The JSON
-// Lines copy of the same table holds the exact value.
+// LibreOffice or Sheets, so it is prefixed with an apostrophe. Some locales split a .csv file at
+// semicolons (or a user at tabs), and a quote in the middle of a line does not hold a cell together
+// there: whatever follows one of those, or a line break, is defused the same way. NUL bytes are
+// dropped. The JSON Lines copy of the same table holds the exact value.
 func CSVSafe(s string) string {
 	s = strings.ReplaceAll(s, "\x00", "")
+	b := &strings.Builder{}
+	last := 0
+	for i, r := range s {
+		if strings.ContainsRune(";\t\r\n", r) && startsFormula(strings.TrimLeft(s[i+1:], " \"\uFEFF")) {
+			b.WriteString(s[last : i+1])
+			b.WriteByte('\'')
+			last = i + 1
+		}
+	}
+	b.WriteString(s[last:])
+	out := b.String()
 	t := strings.TrimLeftFunc(s, func(r rune) bool { return r == ' ' || r == 0xFEFF })
-	if t == "" {
-		return s
+	if startsFormula(t) || (t != "" && strings.ContainsRune("\t\r\n", rune(t[0]))) {
+		return "'" + out
 	}
-	switch []rune(t)[0] {
-	// The full-width forms are read as operators by some spreadsheet locales.
-	case '=', '+', '-', '@', '\t', '\r', '\n', '＝', '＋', '－', '＠':
-		return "'" + s
+	return out
+}
+
+func startsFormula(s string) bool {
+	for _, r := range s {
+		// The full-width forms are read as operators by some spreadsheet locales.
+		return strings.ContainsRune("=+-@＝＋－＠", r)
 	}
-	return s
+	return false
 }

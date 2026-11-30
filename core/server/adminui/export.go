@@ -120,19 +120,16 @@ func (s *Server) exportDownload(w http.ResponseWriter, r *http.Request, sc *sess
 	_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(companyexport.Timeout))
 	out := &lazyHeaders{w: w, name: name}
 	var dst io.Writer = out
-	var enc io.WriteCloser
 	if pass != "" {
-		if enc, err = exportcrypt.NewWriter(out, []byte(pass)); err != nil {
+		enc, err := exportcrypt.NewWriter(out, []byte(pass))
+		if err != nil {
 			req.Abort()
 			s.internal(w, r, sc, err)
 			return
 		}
-		dst = enc
+		dst, req.Seal = enc, enc.Close
 	}
 	_, err = req.Write(r.Context(), dst)
-	if err == nil && enc != nil {
-		err = enc.Close()
-	}
 	if err != nil {
 		s.Log.Error("export download failed", "request_id", httpx.RequestID(r.Context()), "error", err)
 		if !out.started {

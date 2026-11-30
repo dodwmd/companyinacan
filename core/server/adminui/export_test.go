@@ -5,7 +5,9 @@ import (
 	"compress/gzip"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
+	"net/http/httptest"
 	"net/url"
 	"path/filepath"
 	"strings"
@@ -121,5 +123,46 @@ func TestExportIsTheOwners(t *testing.T) {
 	root := p.loginAs("root")
 	if page := p.do("GET", "/settings", nil, root.with()...); !strings.Contains(page.body, `href="/export"`) {
 		t.Error("the owner has no link")
+	}
+}
+
+// failAfterFirst takes the first write of a download and fails the next.
+type failAfterFirst struct {
+	*httptest.ResponseRecorder
+	writes int
+}
+
+func (f *failAfterFirst) Write(p []byte) (int, error) {
+	if f.writes++; f.writes > 1 {
+		return 0, errors.New("the connection is gone")
+	}
+	return f.ResponseRecorder.Write(p)
+}
+
+// An encrypted download whose last chunk is not written is recorded as failed, not completed.
+func TestExportLastChunkFailureIsRecorded(t *testing.T) {
+	h := newHarness(t)
+	withExport(t, h)
+	s := h.login()
+	form := url.Values{"csrf": {s.csrf}, "passphrase": {"a long enough passphrase"}, "passphrase2": {"a long enough passphrase"}}
+	req := httptest.NewRequest("POST", h.srv.URL+"/export", strings.NewReader(form.Encode()))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	for _, c := range s.with() {
+		req.AddCookie(c)
+	}
+	w := &failAfterFirst{ResponseRecorder: httptest.NewRecorder()}
+	func() {
+		defer func() { _ = recover() }() // the handler breaks the connection
+		h.ui.Handler(nil).ServeHTTP(w, req)
+	}()
+	if w.writes < 2 {
+		t.Fatalf("%d writes, status %d", w.writes, w.Code)
+	}
+	recs, err := h.audit.Query(context.Background(), audit.Filter{ActionPrefix: "company."})
+	must(t, err)
+	raw, err := json.Marshal(recs)
+	must(t, err)
+	if got := string(raw); !strings.Contains(got, `"company.export.failed"`) || strings.Contains(got, `"company.export.completed"`) {
+		t.Errorf("audit: %s", got)
 	}
 }

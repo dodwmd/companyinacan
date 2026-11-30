@@ -24,7 +24,7 @@ section 6.5, [specs/037](../037-backup-dumps/spec.md), [042](../042-restore/spec
   is classified; one that is not is left out and warned about, and a test fails for it.
 - **FR-004** Sealed fields are decrypted only with `--include-sealed`; only then does a Job get the
   keyring (finance: the seal key).
-- **FR-005** CSV cells cannot be run as formulas.
+- **FR-005** CSV cells cannot be run as formulas, also when the file is split at semicolons or tabs.
 - **FR-006** Wrapped applications give their own data in their own schema, without their accounts and
   secrets, with notes.
 - **FR-007** The export is written to the operator's side as it is produced; the server keeps no copy.
@@ -32,6 +32,8 @@ section 6.5, [specs/037](../037-backup-dumps/spec.md), [042](../042-restore/spec
 - **FR-008** Audit entry before data leaves, and one for the outcome. Admin UI: `platform.export`,
   step-up, CSRF.
 - **FR-009** Erased data is absent.
+- **FR-010** No peer or upward feedback of `people` is exported (D8).
+- **FR-011** `company.yaml` and its recorded edits are redacted by allow-list (D9).
 
 ## Decisions
 
@@ -41,9 +43,11 @@ section 6.5, [specs/037](../037-backup-dumps/spec.md), [042](../042-restore/spec
 | D2 | `can export` reaches can-core with `kubectl exec` (over ssh, or `--context`) and a Unix socket next to the state database | no new network listener or credential; the export must run in the serving process, which receives the uploads |
 | D3 | Rows are written twice from one snapshot (count, then write) | tar needs sizes up front; no plaintext is staged on disk |
 | D4 | Allow-list of columns per service, in `core/modbackup` and `companyexport` | a column added later is not exported by accident |
-| D5 | Any module failing fails the export | a silently partial export defeats the purpose; `--skip` is explicit |
+| D5 | Any part failing fails the export: a module, an unparseable `company.yaml`, an unreadable published site. Only what does not exist (no site published, no `company.yaml` applied) is a warning | a silently partial export defeats the purpose; `--skip` is explicit |
 | D6 | No import | `can import <file>` of SPEC 6.4 remains the CSV import of three record types; a company import is not designed |
 | D7 | `platform.export` is a permission of its own, held by `owner` only by default | an export is more than any other platform permission can read |
+| D8 | No peer or upward feedback at all: not the requests, the responses or the audit entries of answering, anonymous cycle or not | the recipient may be the subject; repeating the service's thresholds in SQL could drift and show more than the service does |
+| D9 | `company.yaml` is redacted by an allow-list of schema paths; open objects keep their keys only | a deny-list of credential shapes failed twice |
 
 ## Success criteria
 

@@ -20,6 +20,7 @@ const (
 	whyReplay   = "request replay cache of the API, not company data"
 	whyErasure  = "erasure bookkeeping; it names what was erased"
 	whyMigr     = "database schema version"
+	whyFeedback = "peer and upward feedback: who was asked, who answered and what they wrote are not exported, so that no export can tie an answer to a person"
 )
 
 // common are the tables every in-house service has in the same shape.
@@ -100,12 +101,10 @@ var exportTables = map[string][]table{
 			Sealed: sealed{"self_sealed": bound("t.id", "review:", ":self"), "mgr_sealed": bound("t.id", "review:", ":mgr"),
 				"calib_sealed": bound("t.id", "review:", ":calib"), "final_sealed": bound("t.id", "review:", ":final"),
 				"ack_sealed": bound("t.id", "review:", ":ack"), "release_note_sealed": bound("t.id", "review:", ":relnote")}},
-		plain("review_requests", "Peer and upward feedback requests", "id participant_id reviewer_id kind status proposed_by decided_by created_at"),
-		table{Name: "review_responses", Description: "Submitted feedback. Anonymous feedback is exported only where the cycle's minimum number of responses was reached",
-			Columns: "id participant_id kind reviewer_id", Sealed: sealed{"answers_sealed": bound("t.id", "review_response:", "")},
-			// The service never shows fewer anonymous answers than the cycle's minimum; neither does the export.
-			Where: `t.reviewer_id IS NOT NULL OR (SELECT COUNT(*) FROM review_responses r WHERE r.participant_id = t.participant_id AND r.kind = t.kind) >= ` +
-				`(SELECT c.min_responses FROM review_participants p JOIN review_cycles c ON c.id = p.cycle_id WHERE p.id = t.participant_id)`},
+		// Peer and upward feedback may be anonymous, and whoever takes an export may be the person it is
+		// about. The service shows it only as thresholded aggregates and comments, and never who has
+		// answered; neither table is exported at all, whatever the cycle's anonymity.
+		skip("review_requests", whyFeedback), skip("review_responses", whyFeedback),
 		plain("leave_types", "Leave types", "id key name paid sensitive accrual_mode grant_halves carryover_cap_halves allow_negative negative_floor_halves ignores_blackouts sets_leave_status leave_status_min_halves active created_at"),
 		plain("holiday_calendars", "Holiday calendars", "id location name work_days created_at"),
 		plain("holidays", "Holidays", "calendar_id date name"),
@@ -115,7 +114,10 @@ var exportTables = map[string][]table{
 			Sealed:  sealed{"note_sealed": bound("t.id", "leave:", ":note")}},
 		table{Name: "leave_ledger", Description: "Leave balance ledger (half days)", Columns: "seq person_id type_id entry_date kind halves ref created_by created_at",
 			Sealed: sealed{"note_sealed": bound("t.ref", "leave_ledger:", ":note")}},
-		plain("audit_log", "Hash-chained audit log", "seq at actor action resource fields outcome prev hash"),
+		table{Name: "audit_log", Description: "Hash-chained audit log, without the entries about answering feedback (so the chain has gaps)",
+			Columns: "seq at actor action resource fields outcome prev hash",
+			// They say when somebody answered, and in an attributed cycle who.
+			Where: `NOT (t.action = 'write' AND t.fields = 'feedback') AND t.resource NOT LIKE 'feedback-request:%'`},
 		skip("ledger_guard", whyPlumbing), skip("outbox", whyPlumbing), skip("erasures", whyErasure), skip("approval_queue", whyPlumbing),
 	),
 	"can-jobs": common(

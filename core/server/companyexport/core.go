@@ -75,20 +75,27 @@ func (s *Service) writeCore(ctx context.Context, a *exportfmt.Archive) (warnings
 		case err != nil:
 			return nil, fmt.Errorf("company.yaml: %w", err)
 		default:
+			// A part that cannot be written fails the export (D5): it is never silently missing.
 			clean, err := redactYAML(b)
 			if err != nil {
-				warnings = append(warnings, "company.yaml could not be parsed, so it was left out")
-			} else if err := a.Bytes("company/company.yaml", clean); err != nil {
+				return nil, errors.New("company.yaml cannot be parsed, so it cannot be redacted: fix it, or leave can-core's data out (--skip core)")
+			}
+			if err := a.Bytes("company/company.yaml", clean); err != nil {
 				return nil, err
 			}
 		}
 	}
 	if s.Site != nil {
 		b, err := s.Site(ctx)
-		if err != nil {
-			warnings = append(warnings, "the published website is not in this export: "+err.Error())
-		} else if err := a.Bytes("site/published.tar.gz", b); err != nil {
-			return nil, err
+		switch {
+		case errors.Is(err, ErrNoSite):
+			warnings = append(warnings, ErrNoSite.Error())
+		case err != nil:
+			return nil, fmt.Errorf("the published website cannot be read (leave can-core's data out with --skip core): %w", err)
+		default:
+			if err := a.Bytes("site/published.tar.gz", b); err != nil {
+				return nil, err
+			}
 		}
 	}
 	db, err := s.stateDB()

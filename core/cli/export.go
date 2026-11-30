@@ -274,7 +274,8 @@ func runExport(cmd *cobra.Command, g *globalOpts, f *exportFlags, dir string) er
 	if parent == nil {
 		parent = context.Background()
 	}
-	ctx, stop := signal.NotifyContext(parent, os.Interrupt, syscall.SIGTERM)
+	// Also SIGHUP: a closed terminal must not leave a partial file.
+	ctx, stop := signal.NotifyContext(parent, stopSignals()...)
 	defer stop()
 
 	// A new private file beside the target; it gets the name only when it is complete.
@@ -333,15 +334,8 @@ func runExport(cmd *cobra.Command, g *globalOpts, f *exportFlags, dir string) er
 	if err := errors.Join(file.Sync(), file.Close()); err != nil {
 		return failure("writing the export: %v", err)
 	}
-	// Link, not rename: a file that appeared meanwhile is not replaced.
-	if err := os.Link(partial, out); err != nil {
-		if errors.Is(err, os.ErrExist) {
-			return failure("%s exists: it is not overwritten", out)
-		}
-		if err := os.Rename(partial, out); err != nil { // a file system without links
-			return failure("%v", err)
-		}
-		keep = true
+	if keep, err = publish(partial, out); err != nil {
+		return err
 	}
 	w := cmd.OutOrStdout()
 	if g.json() {
@@ -355,6 +349,86 @@ func runExport(cmd *cobra.Command, g *globalOpts, f *exportFlags, dir string) er
 		fmt.Fprintln(warn, "WARNING:", x)
 	}
 	return nil
+}
+
+// stopSignals end an export or a decryption; the partial file is removed. A hangup that is
+// ignored (nohup) stays ignored.
+func stopSignals() []os.Signal {
+	s := []os.Signal{os.Interrupt, syscall.SIGTERM}
+	if !signal.Ignored(syscall.SIGHUP) {
+		s = append(s, syscall.SIGHUP)
+	}
+	return s
+}
+
+// publish gives the complete file partial the name out. moved reports that partial is gone, so
+// the caller need not remove it.
+func publish(partial, out string) (moved bool, err error) {
+	// Link, not rename: a file that appeared meanwhile is not replaced.
+	if err := os.Link(partial, out); err != nil {
+		if errors.Is(err, os.ErrExist) {
+			return false, failure("%s exists: it is not overwritten", out)
+		}
+		if err := os.Rename(partial, out); err != nil { // a file system without links
+			return false, failure("%v", err)
+		}
+		return true, nil
+	}
+	return false, nil
+}
+
+// ctxReader stops reading when ctx ends.
+type ctxReader struct {
+	ctx context.Context
+	r   io.Reader
+}
+
+func (c ctxReader) Read(p []byte) (int, error) {
+	if err := c.ctx.Err(); err != nil {
+		return 0, err
+	}
+	return c.r.Read(p)
+}
+
+// decryptTo writes the plaintext of the file in to the new file out. Until it is complete it is
+// out+".partial", which is removed on any error and on a signal.
+func decryptTo(parent context.Context, in, out string, passphrase []byte) error {
+	if _, err := os.Lstat(out); err == nil {
+		return failure("%s exists: it is not overwritten", out)
+	}
+	ctx, stop := signal.NotifyContext(parent, stopSignals()...)
+	defer stop()
+	src, err := os.Open(in) //nolint:gosec // operator-chosen path
+	if err != nil {
+		return failure("%v", err)
+	}
+	defer func() { _ = src.Close() }()
+	// Closing the input ends a read that is waiting on a pipe.
+	defer context.AfterFunc(ctx, func() { _ = src.Close() })()
+	partial := out + ".partial"
+	f, err := os.OpenFile(partial, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600) //nolint:gosec // operator-chosen path
+	if err != nil {
+		return failure("%v", err)
+	}
+	keep := false
+	defer func() {
+		_ = f.Close()
+		if !keep {
+			_ = os.Remove(partial) // what was written is incomplete
+		}
+	}()
+	err = exportcrypt.Decrypt(f, ctxReader{ctx, src}, passphrase)
+	if ctx.Err() != nil {
+		return failure("interrupted: nothing was written")
+	}
+	if err == nil {
+		err = errors.Join(f.Sync(), f.Close())
+	}
+	if err != nil {
+		return failure("%v", err)
+	}
+	keep, err = publish(partial, out)
+	return err
 }
 
 // exportIgnore is the .gitignore pattern of the default export file names, with their partial and
@@ -429,22 +503,12 @@ func newExportDecryptCmd() *cobra.Command {
 				pass, _, _ = strings.Cut(line, "\n")
 				pass = strings.TrimRight(pass, "\r")
 			}
-			in, err := os.Open(args[0]) //nolint:gosec // operator-chosen path
-			if err != nil {
-				return failure("%v", err)
+			parent := cmd.Context()
+			if parent == nil {
+				parent = context.Background()
 			}
-			defer func() { _ = in.Close() }()
-			f, err := os.OpenFile(out, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600) //nolint:gosec // operator-chosen path
-			if err != nil {
-				return failure("%v", err)
-			}
-			err = exportcrypt.Decrypt(f, in, []byte(pass))
-			if cerr := f.Close(); err == nil {
-				err = cerr
-			}
-			if err != nil {
-				_ = os.Remove(out) // what was written is incomplete
-				return failure("%v", err)
+			if err := decryptTo(parent, args[0], out, []byte(pass)); err != nil {
+				return err
 			}
 			fmt.Fprintf(cmd.OutOrStdout(), "wrote %s (not encrypted)\n", out)
 			return nil

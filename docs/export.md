@@ -36,6 +36,10 @@ the `owner` role holds unless an owner grants it). It asks for a recent sign-in 
 - If anything fails, no file is kept (`can`), or the download breaks off (admin UI). A complete
   archive ends with `manifest.json`. A module that cannot be exported **fails the export**;
   `--skip <module>` leaves it out, and the manifest says the export is partial.
+  The same holds for the control plane's part: a `company.yaml` that cannot be parsed or a published
+  website that cannot be read fails the export (`--skip core` leaves the part out). A server on which
+  no site was ever published, or no `company.yaml` applied, only warns. A file of a wrapped
+  application that shrinks while it is copied also fails the export.
 - Every export is in the control plane's audit log: `company.export` (who, which parts, whether
   sealed fields were included) before any data leaves, then `.completed` or `.failed`.
 
@@ -46,7 +50,7 @@ not in the file.
 
 ```
 README.txt
-company/company.yaml               the applied configuration, without comments, credentials redacted
+company/company.yaml               the applied configuration, redacted (see below), without comments
 company/records/, schema.json      accounts, roles, approvals, website history, the audit log
 site/published.tar.gz              the website as it is served
 modules/<id>/records/<table>.jsonl one object per row, exact values
@@ -62,6 +66,8 @@ Conventions:
 
 - JSON Lines hold exact values. In CSV, a text cell that a spreadsheet would run as a formula
   (starting `=`, `+`, `-`, `@`, a tab or a line break, also after spaces) starts with an apostrophe.
+  So does what follows a semicolon, a tab or a line break inside a cell (`a;=1` is written
+  `a;'=1`), for spreadsheets that split a file there.
 - Integer columns ending in `_at` (and `at`, `time`) are Unix seconds, UTC. `_minor` is the
   currency's minor unit. Binary values are base64. SQL `NULL` is JSON `null` and an empty CSV cell.
 - Files: `files/<file id>/v<version>.<ext>` (names are in `records/files.*`, sealed);
@@ -75,10 +81,6 @@ exported. The tables and columns each service exports are listed in
 
 ## What is never in it
 
-- Webhook URLs (`notifications.webhooks`, a module's `webhook_url`) and other values of
-  `company.yaml` kept under credential-like keys: they show as `REDACTED`, also in the recorded admin
-  UI edits (`company_changes.patch_json`). All comments of `company.yaml` are removed.
-
 - Passwords and password hashes, TOTP seeds, sessions, API tokens or their hashes, signing and
   webhook secrets, push keys, encryption keys and keyrings. No Kubernetes Secret is exported.
 - Erased data: rows are read from the live data, so what a module erased is not there. Erasure
@@ -86,8 +88,34 @@ exported. The tables and columns each service exports are listed in
   left out too, because they can name what was erased. Records kept by law (see SPEC section 3.7)
   are still records, and are there.
 - Diversity answers of `jobs` (published only as suppressed aggregates), `board`'s open ballots and
-  vote receipts, and anonymous peer feedback of `people` below the review cycle's minimum number of
-  responses.
+  vote receipts.
+- Peer and upward feedback of `people`, anonymous or not, with or without `--include-sealed`: neither
+  who was asked, who answered, nor what they wrote (`review_requests`, `review_responses`), nor the
+  audit entries written when somebody answered. Whoever takes an export may be the person the
+  feedback is about, and the service itself never shows more than thresholded aggregates and
+  comments. The exported audit log of `people` therefore has gaps, and its hash chain does not verify
+  across them.
+
+## `company.yaml`
+
+An allow-list, not a search for things that look like credentials: a value is exported only where its
+place in the schema is known not to be secret
+([`redact.go`](../core/server/companyexport/redact.go)). Everything else reads `REDACTED`, also where
+it is harmless:
+
+- every value of `provider.options` and of `modules.<id>.settings` (the keys are kept, unless one of
+  them does not look like a setting's name: then the whole object is redacted);
+- every webhook URL under `notifications.webhooks` (the channel names are kept);
+- anything this version does not know, and anything of the wrong type.
+
+In the URLs that are kept (`sso.issuer`, `sso.redirect_base_url`, the site's links) user
+information, query and fragment are removed, so a link to a page anchor reads `REDACTED`;
+`backup.endpoint` keeps only scheme and host. Comments are removed and keys are reordered. The admin
+UI's recorded edits (`company_changes.patch_json`) are redacted the same way. The file is therefore
+**not** one you can apply again: keep your own copy of `company.yaml`.
+
+Two limits. Free text that is on the list (names, the site's copy) is exported as written: do not put
+secrets in it. And `site/published.tar.gz` is the website exactly as it is served.
 
 ## Sealed fields
 
@@ -128,6 +156,10 @@ additional data, so a changed, reordered or truncated file does not decrypt
 characters and cannot be recovered. `can export` takes it from `--passphrase-file`,
 `CAN_EXPORT_PASSPHRASE` or the terminal, never from an argument; it is not sent to the server. The
 admin UI sends it to can-core over the admin site's connection, which encrypts there.
+
+Until `can export` or `can export decrypt` has finished, the file is `<name>.partial`; an interrupt,
+a terminate or a hangup removes it (a kill that cannot be caught leaves it: delete it, it may be
+plaintext).
 
 ## What was verified
 

@@ -220,10 +220,7 @@ func seed(t *testing.T, binary string, i instance, seal func(plain, aad string) 
 		sqlExec(t, db, `UPDATE `+c.Table+` SET `+c.Column+` = ?`, v)
 		plains = append(plains, plain)
 	}
-	// Rows the export would otherwise leave out: attributed feedback, a share of a file.
-	if binary == "can-people" {
-		sqlExec(t, db, `UPDATE review_responses SET reviewer_id = 'reviewer'`)
-	}
+	// Rows the export would otherwise leave out: a share of a file.
 	if binary == "can-jobs" {
 		sqlExec(t, db, `UPDATE applications SET resume_key = ''`)
 	}
