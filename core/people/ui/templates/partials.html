@@ -21,10 +21,29 @@
 <li>
 <span class="{{if .Done}}done{{end}}">{{.Text}}</span>
 <span class="muted">{{.Assignee}}{{if .DueDate}}, {{t "home.due" (date .DueDate)}}{{end}}</span>
-<form method="post" action="/actions/{{.ID}}/status" class="inline">
+{{if .IssueLine}}<p class="hint">{{.IssueLine}}</p>{{end}}
+{{if not .Follows}}<form method="post" action="/actions/{{.ID}}/status" class="inline">
 {{template "csrf" $.P}}
 {{if .Done}}<button type="submit" name="status" value="open">{{t "oo.reopen"}}</button>{{else}}<button type="submit" name="status" value="done">{{t "oo.done"}}</button>{{end}}
+</form>{{end}}
+{{if .CanIssue}}{{$row := .}}
+<details>
+<summary>{{t "work.create"}}</summary>
+<form method="post" action="/actions/{{.ID}}/work-issue" class="card">
+{{template "csrf" $.P}}
+<p><label for="wi-title-{{.ID}}">{{t "work.title"}}</label>
+<input id="wi-title-{{.ID}}" name="title" required maxlength="200" aria-describedby="wi-hint-{{.ID}}">
+<span class="hint" id="wi-hint-{{.ID}}">{{t "work.title_hint"}}</span></p>
+<p><label for="wi-who-{{.ID}}">{{t "oo.assignee"}}</label>
+<select id="wi-who-{{.ID}}" name="assignee_id">{{range $.Participants}}<option value="{{.ID}}"{{if eq .ID $row.AssigneeID}} selected{{end}}>{{.Name}}</option>{{end}}</select></p>
+<p><label for="wi-due-{{.ID}}">{{t "oo.due"}}</label>
+<input id="wi-due-{{.ID}}" name="due_date" type="date" value="{{.DueDate}}"></p>
+<p><label for="wi-pri-{{.ID}}">{{t "work.priority"}}</label>
+<select id="wi-pri-{{.ID}}" name="priority"><option value="P1">P1</option><option value="P2" selected>P2</option><option value="P3">P3</option></select></p>
+<p><button type="submit">{{t "work.submit"}}</button></p>
 </form>
+</details>
+{{end}}
 </li>
 {{end}}
 </ul>

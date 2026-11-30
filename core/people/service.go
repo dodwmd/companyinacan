@@ -84,6 +84,8 @@ type Options struct {
 	Approvals ApprovalEngine
 	// MinResponses is the default anonymity threshold for new review cycles (at least 3).
 	MinResponses int
+	// Work is optional: the work tracker, for issues made from 1:1 action items.
+	Work WorkTracker
 }
 
 // Service is the application layer: authorisation, storage, audit and events.
@@ -101,6 +103,7 @@ type Service struct {
 
 	approvals    ApprovalEngine
 	minResponses int
+	work         WorkTracker
 }
 
 // Open opens (creating if needed) the database at path and applies migrations.
@@ -119,7 +122,7 @@ func Open(path string, opt Options) (*Service, error) {
 		return nil, err
 	}
 	db.SetMaxOpenConns(1) // serialises writes (cycle checks rely on it) and keeps idle RAM low
-	s := &Service{db: db, importTimeout: defaultImportTimeout, keys: opt.Keyring, audit: opt.Auditor, retention: opt.Retention, now: opt.Now, approvals: opt.Approvals, minResponses: opt.MinResponses}
+	s := &Service{db: db, importTimeout: defaultImportTimeout, keys: opt.Keyring, audit: opt.Auditor, retention: opt.Retention, now: opt.Now, approvals: opt.Approvals, minResponses: opt.MinResponses, work: opt.Work}
 	if s.now == nil {
 		s.now = time.Now
 	}

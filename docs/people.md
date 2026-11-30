@@ -414,8 +414,7 @@ one-directional. Everything below is read from the code, not run on a cluster.
 - can-core creates the keyring Secret and collects the erasure feed; `introspect` and the webhook are not wired.
 - Reporting-line approval chains (SPEC.md section 3.7) are only half wired, see "Reporting-line approvals
   seam" below: the directory side exists, the identity mapping and multi-level chains do not.
-- No UI, no portal, no `identity.provision` consumer, no `work` issue creation from action items (the link
-  field exists).
+- No UI, no portal, no `identity.provision` consumer. (Action items can become `work` issues: see below.)
 - Reviews and time off (E14b): the can-core approval client is not wired into `cmd/can-people` (the
   `ApprovalEngine` seam and a fake exist, as for equity), so the service decides itself and the `timeoff` and
   `review-release` approval types are declared but unused until then; accruals do not prorate (use
@@ -425,6 +424,31 @@ one-directional. Everything below is read from the code, not run on a cluster.
   (the E11a engine can notify on the events); anonymity is not proof against someone with database access;
   the finance module does not consume `timeoff.*` yet; no cluster verification.
 - Write auditing is after the commit (see Audit); search indexing of sensitive classes is out by design.
+
+## Action items as work issues
+
+Off until the operator names the tracker project:
+
+```yaml
+modules:
+  people: {}
+  work:
+    settings:
+      action_items_project: TEAM   # the key of an existing, unarchived project
+```
+
+can-core then connects `people` to `work` (on an installed system the change waits for approval). Either
+participant of a 1:1 can make an open action item into a task there, with a title, assignee, due date and priority
+P1 to P3. The meeting shows the issue's status as the tracker has it; unfinished ones appear in later meetings.
+
+- **Everyone who can read the tracker can read the issue.** Only the title you type, the assignee, the due date and
+  the priority are sent: not the action's text, the notes or the agenda. Do not put anything private in the title.
+- The assignee needs a linked account (`sso_subject`), the same one they use in the tracker.
+- Without the connection, 1:1s work as before and a linked item shows its key only.
+- Erasing a person here deletes their 1:1s, not the issues made from them; erase the person in `work` as well.
+
+Not run on a cluster or in the compose stack yet. Details and limits:
+[specs/072](../specs/072-oneonone-action-issues/spec.md).
 
 ## Web UI
 

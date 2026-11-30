@@ -38,6 +38,8 @@ config:
     auth_failures_per_minute: 30
     max_tracked: 10000
   retention_days: 1825
+  action_items:
+    project: ""            # modules.work.settings.action_items_project; empty: off
 keyring:
   enabled: false
 resources:

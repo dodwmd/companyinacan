@@ -20,6 +20,9 @@ needs the company to opt in** (below):
 | `provisioning` (requires) | `directory` | `people` | `CAN_PEOPLE_DIRECTORY_TOKEN` as `CAN_PROVISIONING_DIRECTORY_TOKEN` | `people.read`, `people.write` (specs/048) |
 | `equity` (consumes, with `identity: directory`) | `directory` | `people` | `CAN_PEOPLE_LOOKUP_TOKEN` as `CAN_EQUITY_DIRECTORY_TOKEN` | identity lookup only |
 
+A later grant, `people` to `work`, is made only while the provider has a setting and is optional for the consumer
+([specs/072](../072-oneonone-action-issues/spec.md)).
+
 The grant list is can-core's, not the manifests': a manifest that names a capability gets nothing
 without a grant. Another provider of `directory`, or a different designated `primary`, gets no
 connection.

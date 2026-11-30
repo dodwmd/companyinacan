@@ -28,7 +28,7 @@ var sampleSettings = map[string]string{
 	  apply_per_hour: 3, default_valid_days: 30, consent_version: v2, consent_text: "I agree that Acme keeps my application.", eeo_min_cell: 10, ui: {idle_minutes: 10, absolute_hours: 4}}`,
 	"people":       `{retention: {directory-basic: 8y, people-sensitive: 9y, people-checklists: 1y, performance-oneonone: 6m, performance-goals: 3y, performance-reviews: legal, people-timeoff: "0"}, reviews: {min_responses: 5}, ui: {idle_minutes: 10, absolute_hours: 4}}`,
 	"provisioning": `{dry_run: false, privileged_groups: ["Domain Admins"], delete_after_days: 30, timezone: Australia/Brisbane, leaver_cutoff: end_of_day, compensate_with_delete: true, tasks: {joiner_template: Joiner, leaver_template: "Leaver: IT"}}`,
-	"work":         `{trust_proxy: true, max_body_bytes: 2097152, rate_limit_per_minute: 10, auth_failures_per_minute: 0, retention_days: 0, audit_retention_days: 400}`,
+	"work":         `{action_items_project: TEAM, trust_proxy: true, max_body_bytes: 2097152, rate_limit_per_minute: 10, auth_failures_per_minute: 0, retention_days: 0, audit_retention_days: 400}`,
 }
 
 func settingsOf(t *testing.T, src string) map[string]any {

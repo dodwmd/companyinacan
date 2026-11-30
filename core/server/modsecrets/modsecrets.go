@@ -44,6 +44,13 @@ const (
 	EquityDirectoryKey = "CAN_EQUITY_DIRECTORY_TOKEN"
 )
 
+// The credential of the work module that goes to people: it makes issues of 1:1 action items and
+// reads back the state of those, nothing else (specs/072-oneonone-action-issues).
+const (
+	WorkPeopleKey = "CAN_WORK_PEOPLE_TOKEN"
+	PeopleWorkKey = "CAN_PEOPLE_WORK_TOKEN"
+)
+
 // Grant is a module-to-module connection can-core is willing to make
 // (specs/057-module-capability-wiring). The list is here, not in the manifests: handing a module the
 // credential of another one is can-core's decision. A manifest only asks, by naming the capability
@@ -59,6 +66,11 @@ type Grant struct {
 	// company.yaml has modules.<consumer>.settings.<OptInKey> = OptInValue, and then it is never
 	// left out without an error.
 	OptInKey, OptInValue string
+	// ProviderSetting, when set, makes the connection only while
+	// modules.<provider>.settings.<ProviderSetting> is a non-empty string, and never one the
+	// consumer waits for: without it, or without the credential yet, the consumer is installed
+	// all the same.
+	ProviderSetting string
 	// Gains and Loses say what the connection and its removal change, for the plan an operator reads.
 	Gains, Loses string
 }
@@ -71,12 +83,25 @@ var grants = []Grant{
 	{Capability: "directory", Consumer: "provisioning", Provider: "people", ProviderKey: PeopleDirectoryKey, ConsumerKey: ProvisioningDirectoryKey, ConfigKey: "directory",
 		Gains: "reads and updates the directory",
 		Loses: "it cannot work without it"},
+	{Capability: "work", Consumer: "people", Provider: "work", ProviderKey: WorkPeopleKey, ConsumerKey: PeopleWorkKey, ConfigKey: "work",
+		ProviderSetting: "action_items_project",
+		Gains:           "1:1 action items can be made into work issues: people sends the tracker a title the person writes, the assignee, a due date and a priority",
+		Loses:           "action items stay in the 1:1s"},
 }
 
 // Asked reports whether a company with these settings for the consumer asks for the connection: for
 // a grant without an opt-in, the manifest's capability is enough.
 func (g Grant) Asked(settings map[string]any) bool {
 	return g.OptInKey == "" || settings[g.OptInKey] == g.OptInValue
+}
+
+// Offered reports whether the provider's settings allow the connection at all.
+func (g Grant) Offered(providerSettings map[string]any) bool {
+	if g.ProviderSetting == "" {
+		return true
+	}
+	v, _ := providerSettings[g.ProviderSetting].(string)
+	return v != ""
 }
 
 // Grants returns the connections can-core makes.
@@ -104,7 +129,8 @@ type Spec struct {
 }
 
 var table = map[string][]Spec{
-	"work":  {{Key: "CAN_WORK_ADMIN_TOKEN"}},
+	// The people token is copied to the people module (Grants); not rotatable through `secrets rotate`.
+	"work":  {{Key: "CAN_WORK_ADMIN_TOKEN"}, {Key: WorkPeopleKey, NoRotate: true}},
 	"forms": {{Key: "CAN_FORMS_TOKEN_KEY"}, {Key: "CAN_FORMS_API_TOKEN"}, {Key: "CAN_FORMS_API_READ_TOKEN"}},
 	// The seal key encrypts bank account numbers (E15c); a new one could not open what the old one sealed, so it is
 	// generated once and never rotated.

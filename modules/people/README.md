@@ -43,3 +43,9 @@ Read `docs/people.md` for the access matrix, encryption and key rotation, audit,
 erasure, events and the gaps. The contract is `specs/012-people-directory/contracts/people-api.yaml`
 (extended by `specs/022-reviews-timeoff/`). Leave entitlements and statutory rules vary by jurisdiction and are
 modelled as data; there is no legal rule engine.
+
+## Work tracker
+
+Optional: 1:1 action items can become issues of the `work` module
+([docs/people.md](../../docs/people.md#action-items-as-work-issues)). The module runs the same without it.
+
