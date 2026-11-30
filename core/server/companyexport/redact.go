@@ -278,7 +278,8 @@ func redactPatch(s string) string {
 		at := companyShape()
 		for _, p := range path {
 			k, ok := p.(string)
-			if !ok || !(openKeyRe.MatchString(k) || (at != nil && at.kind == kNamed && nameRe.MatchString(k))) {
+			isName := at != nil && at.kind == kNamed && nameRe.MatchString(k)
+			if !ok || (!isName && !openKeyRe.MatchString(k)) {
 				return unreadablePatch
 			}
 			at = at.child(k)
