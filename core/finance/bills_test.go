@@ -108,7 +108,7 @@ func TestDuplicateBillsAreRefused(t *testing.T) {
 	tm := newBillTeam(e)
 	first := e.bill(tm.maker, tm.vendor, "INV-001", nil)
 	// The same number however it is typed, whatever the amount or who types it.
-	for _, n := range []string{"INV-001", "inv 001", "Inv001", " inv/001", "ＩＮＶ-001", "INV​-001"} {
+	for _, n := range []string{"INV-001", "inv 001", "Inv001", " inv/001", "ＩＮＶ-001", "INV\u200b-001"} {
 		if code := e.do(tm.other, "POST", "/v1/bills", billBody(tm.vendor, strings.TrimSpace(n), nil, line("z", 1000, 5)), nil); code != 409 {
 			t.Errorf("%q = %d, want 409", n, code)
 		}
