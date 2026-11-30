@@ -51,6 +51,8 @@ type overviewRow struct {
 	// source could not be read: it is never shown as nothing to do.
 	Module  string
 	Unknown bool
+	// LinkFailed means there may be a page for the row, but which could not be told.
+	LinkFailed bool
 }
 
 type overviewSection struct {

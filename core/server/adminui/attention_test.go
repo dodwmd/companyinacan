@@ -7,8 +7,12 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -23,6 +27,7 @@ import (
 	"github.com/dodwmd/companyinacan/core/server/rbac"
 	"github.com/dodwmd/companyinacan/core/server/reconcile"
 	"github.com/dodwmd/companyinacan/core/server/store"
+	"github.com/dodwmd/companyinacan/core/server/ticket"
 )
 
 // attentionOf is the "needs attention" section of a person's overview.
@@ -88,7 +93,7 @@ func TestAttentionListHoldsOnlyWhatThePersonCanActOn(t *testing.T) {
 		"Upgrade of forms waits for approval", `href="/catalogue"`,
 		"Module wiki", `href="/catalogue/wiki"`,
 		"Event deliveries given up", `href="/events/` + strconv.FormatInt(dead, 10) + `"`,
-		"Emails given up that can be sent again", `href="/email"`,
+		"Emails given up that can be sent again", `href="/email?status=dead"`,
 	}
 	a := p.attentionOf(alice)
 	for _, want := range platform {
@@ -324,18 +329,191 @@ func TestAttentionIsIncompleteWhileAModuleWithItemsHasFailed(t *testing.T) {
 
 func TestAttentionFiguresNameRealPermissions(t *testing.T) {
 	for _, f := range overview.Figures {
+		// can-core decides for forms' leads; for every other item a reader must not be asked.
 		if len(f.Act) == 0 {
+			if f.Attention && f.Module != "forms" {
+				t.Errorf("%s: nobody is named who can act", f.Key)
+			}
 			continue
 		}
 		b, err := os.ReadFile(filepath.Join("..", "..", "..", "modules", f.Module, "module.yaml"))
 		must(t, err)
-		for _, perm := range f.Act {
+		for _, perm := range slices.Concat(f.Act, f.With, f.ReportedTo) {
 			if !f.Attention || !strings.Contains(string(b), perm) {
 				t.Errorf("%s: %q is not a permission of %s, or the figure needs no attention", f.Key, perm, f.Module)
 			}
 		}
-		if !f.ActionableBy(f.Act[:1]) || f.ActionableBy([]string{f.Module + ".read"}) {
+		if !f.ActionableBy(append(f.Act[:1:1], f.With...)) || f.ActionableBy([]string{f.Module + ".read"}) {
 			t.Errorf("%s: who can act", f.Key)
 		}
+	}
+}
+
+// The link of the given-up emails reaches every one of them, however much newer mail there is.
+func TestAttentionEmailLinkReachesEveryRequeueableMessage(t *testing.T) {
+	p := newPUI(t)
+	ctx := context.Background()
+	must(t, p.rb.Grant(ctx, "root", "user:alice", "operator", ""))
+	p.ui.Email = p.mailService(t, p.db, "email:\n  relay: {host: smtp.relay.example}\n")
+	add := func(id, status, recipient string, created int) {
+		t.Helper()
+		_, err := p.db.ExecContext(ctx, `INSERT INTO email_outbox(id, source, recipient, recipient_mask, status, next_attempt_at, created_at, queued_at, finished_at)
+			VALUES (?, 'forms', ?, 'x***@acme.example', ?, 0, ?, ?, ?)`, id, recipient, status, created, created, p.now.Unix())
+		must(t, err)
+	}
+	want := map[string]bool{}
+	// Two to a second, so that a page ends between messages of the same time.
+	for i := range 2*emailPageSize + 5 {
+		id := "eml_old" + strconv.Itoa(1000+i)
+		add(id, email.StatusDead, "x@acme.example", 1000+i/2)
+		want[id] = true
+	}
+	add("eml_blanked", email.StatusDead, "", 900)
+	for i := range emailPageSize + 1 {
+		add("eml_new"+strconv.Itoa(1000+i), email.StatusSent, "", 5000+i)
+	}
+	alice := p.loginAs("alice")
+	if got := p.attentionOf(alice); !strings.Contains(got, `href="/email?status=dead"`) {
+		t.Fatalf("no link to the given-up mail:\n%s", got)
+	}
+	form := regexp.MustCompile(`action="/email/(eml_[a-z0-9]+)/requeue"`)
+	older := regexp.MustCompile(`href="(/email\?status=dead&amp;after=[^"]+)"`)
+	seen := map[string]bool{}
+	for path, pages := "/email?status=dead", 0; path != ""; pages++ {
+		if pages > 3 {
+			t.Fatal("the pages do not end")
+		}
+		r := p.do("GET", path, nil, alice.with()...)
+		if r.StatusCode != http.StatusOK {
+			t.Fatalf("%s: %d\n%s", path, r.StatusCode, r.body)
+		}
+		if probs := a11yProblems(r.body); len(probs) > 0 {
+			t.Errorf("accessibility problems: %v", probs)
+		}
+		for _, m := range form.FindAllStringSubmatch(r.body, -1) {
+			seen[m[1]] = true
+		}
+		path = ""
+		if m := older.FindStringSubmatch(r.body); m != nil {
+			path = strings.ReplaceAll(m[1], "&amp;", "&")
+		}
+	}
+	if len(seen) != len(want) {
+		t.Errorf("%d of %d messages can be sent again", len(seen), len(want))
+	}
+	for id := range want {
+		if !seen[id] {
+			t.Errorf("%s has no button", id)
+			break
+		}
+	}
+	// Sending one again goes back to the view it was sent from.
+	r := p.do("POST", "/email/eml_old1000/requeue", url.Values{"csrf": {alice.csrf}, "view": {"dead"}}, alice.with()...)
+	if r.StatusCode != http.StatusSeeOther || r.Header.Get("Location") != "/email?status=dead&flash=flash.email_requeued" {
+		t.Errorf("%d %s", r.StatusCode, r.Header.Get("Location"))
+	}
+}
+
+// oneModule is an overview of one module, named mod, that answers body ("" : it is down) to carol,
+// who holds perms in it.
+func oneModule(t *testing.T, mod, body string, perms ...string) *pui {
+	t.Helper()
+	p := newPUI(t)
+	m := config.Module{ID: mod, Name: strings.ToUpper(mod[:1]) + mod[1:], Version: "1.0.0", Permissions: perms}
+	m.Runtime.Subdomain = mod
+	m.Runtime.WebLogin = &config.WebLogin{ViaSubdomain: true}
+	must(t, p.db.UpsertModule(context.Background(), store.Module{ID: mod, Version: "1.0.0", Namespace: "mod-" + mod, ServiceAccount: mod, State: store.StateEnabled, HMACSecret: "s", Manifest: m}, nil, nil))
+	url := "http://127.0.0.1:1"
+	if body != "" {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte(body)) }))
+		t.Cleanup(srv.Close)
+		url = srv.URL
+	}
+	tickets := &ticket.Service{DB: p.db, Audit: p.audit, Now: func() time.Time { return *p.now }, Launcher: ticket.Launcher{Domain: "example.org"},
+		Holds: func(_ context.Context, subject, _ string) (bool, error) { return subject == "user:carol", nil }}
+	p.ui.Tickets = tickets
+	p.ui.Overview = &overview.Service{Registry: providers{{ModuleID: mod, URL: url}}, DB: p.db, Grants: tickets, Now: p.ui.Now, Log: p.ui.Log}
+	return p
+}
+
+func TestAttentionUnreachableFilesAndEntityAreNoRowForReaders(t *testing.T) {
+	for mod, c := range map[string]struct{ reader, actor []string }{
+		"files":  {[]string{"files.read"}, []string{"files.read", "files.write"}},
+		"entity": {[]string{"entity.read", "entity.sensitive-read"}, []string{"entity.read", "entity.write"}},
+	} {
+		p := oneModule(t, mod, "", c.reader...)
+		got := p.attentionOf(p.loginAs("carol"))
+		if strings.Contains(got, "Unknown: could not be checked") || !strings.Contains(got, "may be incomplete") {
+			t.Errorf("a reader of %s:\n%s", mod, got)
+		}
+		p = oneModule(t, mod, "", c.actor...)
+		if got := p.attentionOf(p.loginAs("carol")); !strings.Contains(got, "Unknown: could not be checked") {
+			t.Errorf("someone who acts in %s:\n%s", mod, got)
+		}
+	}
+}
+
+func TestAttentionTakesAnIncompleteAnswerAsUnknown(t *testing.T) {
+	for _, body := range []string{
+		`{"version":1}`,
+		`{"version":1,"figures":[]}`,
+		`{"version":1,"figures":[{"key":"work.urgent_overdue"},{"key":"work.urgent_open","count":0}]}`,
+		`{"version":1,"figures":[{"key":"work.urgent_open","count":0}]}`,
+	} {
+		p := oneModule(t, "work", body, "work.read", "work.write")
+		got := p.attentionOf(p.loginAs("carol"))
+		if !strings.Contains(got, `<th scope="row">Work</th>`) || !strings.Contains(got, "Unknown: could not be checked") || strings.Contains(got, "Nothing needs your attention") {
+			t.Errorf("%s:\n%s", body, got)
+		}
+	}
+	// Someone who could not act on the figure gets no row, and is not told it is all clear either.
+	p := oneModule(t, "work", `{"version":1,"figures":[{"key":"work.urgent_overdue"}]}`, "work.read")
+	if got := p.attentionOf(p.loginAs("carol")); strings.Contains(got, "Unknown: could not be checked") || strings.Contains(got, "Nothing needs your attention") {
+		t.Errorf("a reader:\n%s", got)
+	}
+	// A person a module has nothing for gets an empty answer, which is not missing anything.
+	p = oneModule(t, "work", `{"version":1,"figures":[]}`, "work.read")
+	if got := p.attentionOf(p.loginAs("carol")); !strings.Contains(got, "Nothing needs your attention") || strings.Contains(got, "may be incomplete") {
+		t.Errorf("nothing for a reader:\n%s", got)
+	}
+}
+
+func TestAttentionLeavesOutWhatTheModuleSaysThePersonCannotResolve(t *testing.T) {
+	board := []string{"equity.read", "equity.approve", "equity.sensitive-read", "equity.admin", "equity.board"}
+	for body, listed := range map[string]bool{
+		`{"version":1,"figures":[{"key":"grants.pending_approval","count":2,"actionable":false}]}`: false,
+		`{"version":1,"figures":[{"key":"grants.pending_approval","count":2}]}`:                    true,
+	} {
+		p := oneModule(t, "equity", body, board...)
+		got := p.attentionOf(p.loginAs("carol"))
+		if strings.Contains(got, "Grants waiting for approval") != listed || strings.Contains(got, "may be incomplete") {
+			t.Errorf("%s:\n%s", body, got)
+		}
+	}
+}
+
+func TestAttentionSaysALinkCouldNotBeLookedUp(t *testing.T) {
+	p := oneModule(t, "work", `{"version":1,"figures":[{"key":"work.urgent_overdue","count":2}]}`, "work.read", "work.write")
+	broken, err := store.Open(context.Background(), ":memory:")
+	must(t, err)
+	must(t, broken.Close())
+	p.ui.Tickets = &ticket.Service{DB: broken, Audit: p.audit}
+	got := p.attentionOf(p.loginAs("carol"))
+	if !strings.Contains(got, "Overdue P0 and P1 issues") || !strings.Contains(got, "Link unavailable") || strings.Contains(got, "No web page for this") {
+		t.Errorf("the apps could not be listed:\n%s", got)
+	}
+}
+
+func TestAttentionDoesNotCallAFailedDisableAFailedInstall(t *testing.T) {
+	p := newPUI(t)
+	ctx := context.Background()
+	must(t, p.rb.Grant(ctx, "root", "user:alice", "operator", ""))
+	m := store.Module{ID: "wiki", Version: "1", Namespace: "mod-wiki", ServiceAccount: "wiki", State: store.StateEnabled, HMACSecret: "s", Manifest: config.Module{ID: "wiki"}}
+	must(t, p.db.UpsertModule(ctx, m, nil, nil))
+	// What the reconciler records when disabling fails.
+	must(t, p.db.SetModuleState(ctx, "wiki", store.StateFailed, "uninstall: timed out"))
+	got := p.attentionOf(p.loginAs("alice"))
+	if !strings.Contains(got, "Module wiki") || strings.Contains(got, "install or upgrade") {
+		t.Errorf("a failed disable:\n%s", got)
 	}
 }

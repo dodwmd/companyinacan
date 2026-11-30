@@ -15,7 +15,7 @@ framework, no build step. Source: `core/server/adminui`. Specification: `specs/0
 | `/audit` | Audit log, newest first, filter by actor, action prefix and target; **Verify chain**; **Export as JSON lines** (both are POST buttons; only one runs at a time) |
 | `/events`, `/events/{id}` | Event deliveries and the attempt log; requeue for dead deliveries. Event payloads are deliberately not shown (they can hold personal data) |
 | `/leads`, `/leads/{id}` | Read-only list of form submissions with a status filter, and a status change form |
-| `/email` | Outbound email delivery status (`notifications.admin`): the relay, and per message the sending module, masked recipient, status, attempts and last error; **Send again** for dead letters (`platform.operate`). See [`email.md`](email.md) |
+| `/email` | Outbound email delivery status (`notifications.admin`): the relay, and per message the sending module, masked recipient, status, attempts and last error; **Send again** for dead letters (`platform.operate`). The page shows the newest 100 messages; `/email?status=dead` pages through every one that can still be sent again. See [`email.md`](email.md) |
 | `/settings` | Change password, rotate the authentication (TOTP) secret, list and revoke sessions. For users who signed in through single sign-on the password and TOTP sections are replaced by a note |
 | `/users`, `/users/{name}` | **Users** (E11e, `rbac.manage`): add, disable, enable, delete; roles and what each grants; reset the authentication code or password; sessions, personal access tokens, single sign-on identity. See [below](#users-and-roles-epic-e11e) |
 | `/set-password` | Public page behind a one-time link: choose a password and add the authenticator |

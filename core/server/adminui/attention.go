@@ -89,6 +89,8 @@ type check struct {
 type moduleData struct {
 	modules []overview.Module
 	apps    map[string]string // names of the modules whose web UI the person can open
+	// appsFailed means the apps could not be listed, so a missing name says nothing.
+	appsFailed bool
 }
 
 type dumpRead struct {
@@ -166,20 +168,22 @@ func (s *Server) overviewPage(w http.ResponseWriter, r *http.Request, sc *sessio
 		d.Failed = true
 		d.Attention = append(d.Attention, s.unknown(s.msg("att.modules"), nil))
 	}
+	partial := false // an answer left out a figure this person should have had
 	for _, m := range got.modules {
-		sec := overviewSection{ID: m.ID, Name: m.Name, Unavailable: m.Unavailable, At: m.At}
+		sec := overviewSection{ID: m.ID, Name: m.Name, Unavailable: m.Unavailable || (len(m.Values) == 0 && len(m.Missing) > 0), At: m.At}
 		for _, val := range m.Values {
-			sec.Rows = append(sec.Rows, s.overviewRow(m, val, got.apps, v.view, v.csrf))
+			sec.Rows = append(sec.Rows, s.moduleRow(m, val, got, v))
 		}
+		partial = partial || len(m.Missing) > 0
 		d.Sections = append(d.Sections, sec)
-		d.Attention = append(d.Attention, s.moduleAttention(m, got.apps, v)...)
+		d.Attention = append(d.Attention, s.moduleAttention(m, got, v)...)
 	}
 
 	if dump != nil {
 		d.Sections = append(d.Sections, s.backupSection(dump.run, dump.err))
 	}
 
-	d.Incomplete = d.Failed || s.figuresMissing(ctx)
+	d.Incomplete = d.Failed || partial || s.figuresMissing(ctx)
 	for _, sec := range d.Sections {
 		d.Incomplete = d.Incomplete || sec.Unavailable
 	}
@@ -386,7 +390,8 @@ func (s *Server) stuckEmail(ctx context.Context) ([]overviewRow, error) {
 	var out []overviewRow
 	area := s.msg("att.email")
 	if dead > 0 {
-		out = append(out, s.item(area, s.msg("att.email_dead"), strconv.Itoa(dead), "/email", area))
+		// Every one of them is on this view; the page of all mail shows only the newest.
+		out = append(out, s.item(area, s.msg("att.email_dead"), strconv.Itoa(dead), emailDeadPath, area))
 	}
 	if _, problem := s.Email.RelayStatus(); problem != "" && pending > 0 {
 		out = append(out, s.item(area, s.msg("att.email_relay"), strconv.Itoa(pending), "/email", area))
@@ -403,6 +408,7 @@ func (s *Server) collectModules(ctx context.Context, subject string) (moduleData
 		list, err := s.Tickets.Apps(ctx, subject)
 		if err != nil { // only the links are lost
 			s.Log.Error("overview: cannot list the apps", "error", err)
+			d.appsFailed = true
 		}
 		for _, a := range list {
 			d.apps[a.ID] = a.Name
@@ -413,8 +419,15 @@ func (s *Server) collectModules(ctx context.Context, subject string) (moduleData
 	return d, err
 }
 
+// moduleRow is a module's figure as a row; a link that could not be looked up is said to be so.
+func (s *Server) moduleRow(m overview.Module, val overview.Value, d moduleData, v viewer) overviewRow {
+	row := s.overviewRow(m, val, d.apps, v.view, v.csrf)
+	row.LinkFailed = row.Link == nil && d.appsFailed && m.ID != "forms" && val.Path != ""
+	return row
+}
+
 // moduleAttention is what one module adds to the person's list.
-func (s *Server) moduleAttention(m overview.Module, apps map[string]string, v viewer) []overviewRow {
+func (s *Server) moduleAttention(m overview.Module, d moduleData, v viewer) []overviewRow {
 	// Leads are worked in the admin UI; everything else needs the module's own permissions.
 	can := func(f overview.Figure) bool {
 		if f.Module == "forms" {
@@ -422,27 +435,35 @@ func (s *Server) moduleAttention(m overview.Module, apps map[string]string, v vi
 		}
 		return f.ActionableBy(m.Permissions)
 	}
+	unknown := func(f overview.Figure) overviewRow {
+		of := s.moduleRow(m, overview.Value{Figure: f}, d, v)
+		if v.operate && s.Mod != nil {
+			of.Link, of.LinkFailed = s.statusLink(), false
+		}
+		row := s.unknown(m.Name, of.Link)
+		row.LinkFailed = of.LinkFailed
+		return row
+	}
 	if m.Unavailable {
 		for _, f := range overview.Figures {
 			// With the person's permissions unread, what they could act on cannot be told.
 			if f.Module != m.ID || !f.Attention || (m.Permissions != nil && !can(f)) {
 				continue
 			}
-			link := s.overviewRow(m, overview.Value{Figure: f}, apps, v.view, v.csrf).Link
-			if v.operate && s.Mod != nil {
-				link = s.statusLink()
-			}
-			return []overviewRow{s.unknown(m.Name, link)}
+			return []overviewRow{unknown(f)}
 		}
 		return nil
 	}
 	var out []overviewRow
 	for _, val := range m.Values {
-		row := s.overviewRow(m, val, apps, v.view, v.csrf)
-		if row.Attention && can(val.Figure) {
+		row := s.moduleRow(m, val, d, v)
+		if row.Attention && !val.Blocked && can(val.Figure) {
 			row.Module = m.Name
 			out = append(out, row)
 		}
+	}
+	if i := slices.IndexFunc(m.Missing, can); i >= 0 {
+		out = append(out, unknown(m.Missing[i]))
 	}
 	return out
 }

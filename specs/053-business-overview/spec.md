@@ -76,7 +76,8 @@ permissions itself).
   rather than left out. Such an area can name a module the person turns out to have no right in. Whenever
   anything is unavailable the page does not say "nothing needs your attention"; it says the list may be
   incomplete.
-- **Strict parsing.** Unknown keys, and keys owned by another module, are dropped; a negative or huge count, a
+- **Strict parsing.** Unknown keys, and keys owned by another module, are dropped; a missing `figures` or
+  `count`, a negative or huge count, a
   repeated figure, a malformed currency or another version spoils the whole answer.
 - **Cache.** 30 seconds per (module, person, sorted permissions); failures 5 seconds. A role added or removed
   changes the key, so it takes effect on the next load; a disabled account has no session. Changes inside a

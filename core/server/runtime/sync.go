@@ -118,8 +118,16 @@ func reconcileStored(ctx context.Context, cfg Config, cs modmgr.CompanyStore, ru
 		log.Debug("no company.yaml to reconcile yet")
 		return nil
 	}
+	// A run that ends before the apply is recorded too, or the status page and the "needs attention"
+	// list would go on showing the last good one. One cut short by a shutdown says nothing.
+	refused := func(err error) error {
+		if ctx.Err() == nil {
+			svc.RecordReconcile(ctx, reconcile.Result{}, err)
+		}
+		return err
+	}
 	if err != nil {
-		return fmt.Errorf("reading the company store: %w", err)
+		return refused(fmt.Errorf("reading the company store: %w", err))
 	}
 	desired, ps := reconcile.LoadDesiredBytes("company.yaml", snap.Data, cfg.ModulesDir)
 	if problem.HasErrors(ps) {
@@ -128,7 +136,7 @@ func reconcileStored(ctx context.Context, cfg Config, cs modmgr.CompanyStore, ru
 				log.Error("company.yaml is invalid; nothing applied", "rule", p.Rule, "path", p.Path, "message", p.Message)
 			}
 		}
-		return fmt.Errorf("company.yaml is invalid (%d problems)", len(ps))
+		return refused(fmt.Errorf("company.yaml is invalid (%d problems)", len(ps)))
 	}
 	res, err := run.Apply(ctx, desired)
 	for _, a := range res.Actions {

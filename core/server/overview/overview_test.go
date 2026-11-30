@@ -160,6 +160,8 @@ func TestParseIsStrict(t *testing.T) {
 	}
 	for _, bad := range []string{
 		``, `[]`, `{"version":2,"figures":[]}`,
+		`{"version":1}`, `{"version":1,"figures":null}`, `{"version":1,"figures":[{"key":"invoices.overdue"}]}`,
+		`{"version":1,"figures":[{"key":"invoices.overdue","count":null}]}`,
 		`{"version":1,"figures":[{"key":"invoices.overdue","count":-1}]}`,
 		`{"version":1,"figures":[{"key":"invoices.overdue","count":1},{"key":"invoices.overdue","count":2}]}`,
 		`{"version":1,"figures":[{"key":"invoices.overdue","count":1,"amounts":[{"currency":"Ada","minor":1}]}]}`,
@@ -289,5 +291,37 @@ func TestUnreadableRecordsAndRightsAreUnavailableNotHidden(t *testing.T) {
 	}
 	if hits.Load() != 0 || f.minted.Load() != 0 {
 		t.Error("a module was asked without knowing the person's rights")
+	}
+}
+
+func TestAnAnswerWithoutAnExpectedFigureSaysWhichIsMissing(t *testing.T) {
+	var hits atomic.Int32
+	url := serve(t, answer(`{"version":1,"figures":[]}`, &hits))
+	for name, c := range map[string]struct {
+		module  string
+		perms   []string
+		missing int
+	}{
+		"finance writer":         {"finance", []string{"finance.write"}, 3},
+		"finance reader":         {"finance", []string{"finance.read"}, 0},
+		"leads reader":           {"forms", []string{"leads.read"}, 1},
+		"leads writer only":      {"forms", []string{"leads.write"}, 0},
+		"files admin":            {"files", []string{"files.admin"}, 1},
+		"files editor":           {"files", []string{"files.read", "files.write"}, 0}, // may manage no space
+		"secretary":              {"entity", []string{"entity.read", "entity.write"}, 2},
+		"officer":                {"entity", []string{"entity.read", "entity.attest"}, 0},
+		"interviewer":            {"jobs", []string{"ats.interview"}, 1},
+		"ats writer without ats": {"jobs", []string{"ats.write"}, 0},
+		"people":                 {"people", []string{"people.read"}, 0},
+	} {
+		f := &fakeDeps{perms: map[string][]string{c.module: c.perms}, providers: []registry.Provider{{ModuleID: c.module, URL: url}}}
+		got, err := (&Service{Registry: f, DB: f, Grants: f}).Collect(context.Background(), "user:alice")
+		n := 0
+		if len(got) == 1 {
+			n = len(got[0].Missing)
+		}
+		if err != nil || n != c.missing || (len(got) == 1) != (c.missing > 0) {
+			t.Errorf("%s: %+v %v, want %d missing", name, got, err, c.missing)
+		}
 	}
 }

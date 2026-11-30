@@ -23,7 +23,11 @@ stored state: it is computed on each page load.
 2. **Every item links to where it is resolved.** Module items open the module's page through the Apps launcher.
    Where there is no web page the row says so.
 3. **Unknown is never all clear.** A source that errors, hangs or panics is a row of the table, badged "unknown".
-   "Nothing needs your attention" is shown only when nothing is unknown or missing.
+   "Nothing needs your attention" is shown only when nothing is unknown or missing. So is a module answer that is
+   incomplete: no `figures`, a figure without a `count` (both spoil the answer), or an item missing for someone the
+   module always sends it to (`leads.read` for leads, `files.admin` for retention, otherwise whoever can act). An
+   empty list is a complete answer for a person who is owed no item. Where the apps cannot be listed, a row says its
+   link is unavailable, not that there is no web page.
 4. **Bounded.** Each source can-core reads itself has 2 seconds; the module figures have 3 (each module already has
    2). At most 8 reads of one platform source are in flight, so a read that ignores its limit (a dead volume) holds a
    slot, not a growing pile of goroutines. Nothing runs between page loads.
@@ -38,19 +42,19 @@ stored state: it is computed on each page load.
 | New leads | forms summary | operator who has `leads.read` | `/leads?status=new` |
 | Overdue invoices; contracts awaiting signature or ending within 60 days | finance summary | `finance.write` or `finance.admin` | finance |
 | Overdue P0 and P1 issues | work summary | `work.write` or `work.admin` | work |
-| New applications | jobs summary | `ats.write` or `jobs.admin` | jobs |
-| Interviews awaiting your scorecard | jobs summary | `ats.interview`, `ats.write` or `jobs.admin` | jobs |
-| Grants waiting for approval | equity summary | `equity.board` | equity |
-| Files whose retention ends within 30 days | files summary | whom files reports it to (administrators and space managers) | files |
-| Filings overdue or due within 30 days | entity summary | whom entity reports them to (the secretary) | no web page |
+| New applications | jobs summary | `jobs.read`, `ats.read`, `ats.write` and `ats.interview` (hiring manager and above) | jobs |
+| Interviews awaiting your scorecard | jobs summary | `ats.interview` | jobs |
+| Grants waiting for approval | equity summary | the board role's permissions (with `equity.board`), unless equity says the person cannot approve (no directory person) | equity |
+| Files whose retention ends within 30 days | files summary | `files.write` or `files.admin`, among those files reports it to (administrators and space managers) | files |
+| Filings overdue or due within 30 days | entity summary | `entity.read` and `entity.write` (the secretary) | no web page |
 | Last database dump failed, older than 36 hours, never run, skipped a module, had warnings, or dumps not configured | `LAST-RUN` | operator | `/status` |
 | Upgrade held for approval, one item per module | module records | operator | `/catalogue` |
 | Module failed, or not ready where a readiness probe exists | module records | operator | `/catalogue/{id}` |
-| Last reconcile failed, or none for an hour | `reconcile_status` | operator | `/status` |
+| Last reconcile failed (also before the apply: company store unreadable, company.yaml invalid), or none for an hour | `reconcile_status` | operator | `/status` |
 | can-core's data volume at least 85% full | `statfs` | operator | `/status` |
 | Certificate failed or expiring within 14 days | an ingress reader, **which does not exist yet** | operator | `/status` |
 | Event deliveries given up | `deliveries` | operator | `/events/{id}` of the newest |
-| Emails given up that can still be sent again; emails waiting while the relay cannot be used | `email_outbox` | `notifications.admin` and `platform.operate` | `/email` |
+| Emails given up that can still be sent again; emails waiting while the relay cannot be used | `email_outbox` | `notifications.admin` and `platform.operate` | `/email?status=dead` (every one, 100 to a page); waiting: `/email` |
 
 Without module management (no installer), failed modules are still listed from the records (`/modules/{id}`);
 upgrades, reconcile, disk and dumps are not, and the page says so.
@@ -83,6 +87,13 @@ answer.
 
 Dead emails whose content has been blanked cannot be sent again and are not listed.
 
+A module record does not say which change failed, so a failed module is worded "its last change did not complete"
+(install, upgrade or disable).
+
+`summary.v1` gains an optional `actionable` per figure; `false` keeps it out of the list. equity sends it for grants
+when the person signed in through can-core could not approve them. With the people directory unreachable it cannot
+tell, and the grants stay listed for the board.
+
 ## Security
 
 - Platform items are derived after the permission check, not filtered afterwards; module items use the permissions
@@ -95,4 +106,6 @@ Dead emails whose content has been blanked cannot be sent again and are not list
 
 `core/server/adminui/attention_test.go`: who gets which item (operator, auditor, approver, person without roles,
 `notifications.admin` without `platform.operate`, reader and writer of a module); failing, hanging and panicking
-sources; unreadable rights; a failed module; the permissions named are real manifest permissions.
+sources; incomplete answers; failed link lookups; the pages of given-up mail; unreadable rights; a failed module; the
+permissions named are real manifest permissions. `core/jobs` and `core/equity` summary tests check that who is asked
+to act matches what the module lets them do.

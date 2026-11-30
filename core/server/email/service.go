@@ -10,6 +10,8 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"math"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -365,6 +367,45 @@ func (s *Service) List(ctx context.Context, limit int) ([]Message, error) {
 		out = append(out, m)
 	}
 	return out, rows.Err()
+}
+
+// Requeueable returns a page of the given-up messages that can still be sent again, newest first.
+// after is the next value of the page before ("" or anything else not of that form: the first page);
+// next is "" on the last page. The cursor holds a place in the order, not a row, so sending
+// messages again between two pages skips none.
+func (s *Service) Requeueable(ctx context.Context, after string, limit int) (list []Message, next string, err error) {
+	if limit < 1 || limit > 500 {
+		limit = 100
+	}
+	created, id := int64(math.MaxInt64), ""
+	if at, rest, ok := strings.Cut(after, ":"); ok {
+		if n, err := strconv.ParseInt(at, 10, 64); err == nil {
+			created, id = n, rest
+		}
+	}
+	rows, err := s.db.QueryContext(ctx, `SELECT `+messageColumns+` FROM email_outbox
+		WHERE status='dead' AND recipient<>'' AND (created_at<? OR (created_at=? AND id<?))
+		ORDER BY created_at DESC, id DESC LIMIT ?`, created, created, id, limit+1)
+	if err != nil {
+		return nil, "", err
+	}
+	defer func() { _ = rows.Close() }()
+	for rows.Next() {
+		m, err := scanMessage(rows)
+		if err != nil {
+			return nil, "", err
+		}
+		list = append(list, m)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, "", err
+	}
+	if len(list) > limit {
+		list = list[:limit]
+		last := list[limit-1]
+		next = strconv.FormatInt(last.CreatedAt.Unix(), 10) + ":" + last.ID
+	}
+	return list, next, nil
 }
 
 // Stuck counts the given-up messages that can still be sent again, and the messages waiting to be

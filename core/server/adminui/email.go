@@ -13,6 +13,13 @@ import (
 // Email delivery status (epic E03d, specs/039-email-send). Addresses are shown masked; subjects and
 // bodies are never shown.
 
+const (
+	// emailPageSize is how many messages one page shows.
+	emailPageSize = 100
+	// emailDeadPath is the view of every given-up message that can still be sent again, in pages.
+	emailDeadPath = "/email?status=dead"
+)
+
 func (s *Server) emailRoutes() []route {
 	return []route{
 		{"GET /email", s.authedPerm(rbac.PermNotifyAdmin, s.emailPage)},
@@ -34,6 +41,10 @@ type emailData struct {
 	Problem         string
 	Rows            []emailRow
 	CanRequeue      bool
+	// Dead is the view of the messages that can be sent again; After says this is not its first
+	// page and Next is the cursor of the one after ("" on the last).
+	Dead, After bool
+	Next        string
 }
 
 var emailStatusClass = map[string]string{email.StatusPending: "warn", email.StatusSent: "ok", email.StatusDead: "err"}
@@ -50,7 +61,14 @@ func (s *Server) emailPage(w http.ResponseWriter, r *http.Request, sc *sessionCt
 		s.internal(w, r, sc, err)
 		return
 	}
-	list, err := s.Email.List(r.Context(), 100)
+	var list []email.Message
+	var next string
+	dead, after := r.URL.Query().Get("status") == email.StatusDead, r.URL.Query().Get("after")
+	if dead {
+		list, next, err = s.Email.Requeueable(r.Context(), after, emailPageSize)
+	} else {
+		list, err = s.Email.List(r.Context(), emailPageSize)
+	}
 	if err != nil {
 		s.internal(w, r, sc, err)
 		return
@@ -61,7 +79,7 @@ func (s *Server) emailPage(w http.ResponseWriter, r *http.Request, sc *sessionCt
 		return
 	}
 	relay, problem := s.Email.RelayStatus()
-	d := emailData{Configured: problem == "", Host: relay.Host, Port: relay.Port, TLS: relay.TLS, From: relay.From, Problem: problem, CanRequeue: canRequeue}
+	d := emailData{Configured: problem == "", Host: relay.Host, Port: relay.Port, TLS: relay.TLS, From: relay.From, Problem: problem, CanRequeue: canRequeue, Dead: dead, After: dead && after != "", Next: next}
 	for _, m := range list {
 		d.Rows = append(d.Rows, emailRow{ID: m.ID, Source: m.Source, Recipient: m.Recipient, StatusLabel: s.msg(emailStatusKey[m.Status]), StatusClass: emailStatusClass[m.Status],
 			LastError: m.LastError, Attempts: m.Attempts, Created: m.CreatedAt, Requeue: canRequeue && m.Requeueable})
@@ -89,6 +107,10 @@ func (s *Server) emailRequeue(w http.ResponseWriter, r *http.Request, sc *sessio
 	case err != nil:
 		s.internal(w, r, sc, err)
 	default:
-		s.redirect(w, r, "/email", "flash.email_requeued")
+		back := "/email"
+		if r.PostFormValue("view") == email.StatusDead {
+			back = emailDeadPath
+		}
+		s.redirect(w, r, back, "flash.email_requeued")
 	}
 }

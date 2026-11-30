@@ -44,7 +44,7 @@ func newOverviewUI(t *testing.T) (*pui, *int) {
 	fin := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		*asked++
 		_, _ = w.Write([]byte(`{"version":1,"figures":[{"key":"invoices.overdue","count":3,"amounts":[{"currency":"AUD","minor":123456},{"currency":"JPY","minor":900}]},
-			{"key":"invoices.outstanding","count":5,"amounts":[{"currency":"AUD","minor":999900}]},{"key":"contracts.expiring","count":0}]}`))
+			{"key":"invoices.outstanding","count":5,"amounts":[{"currency":"AUD","minor":999900}]},{"key":"contracts.awaiting_signature","count":0},{"key":"contracts.expiring","count":0}]}`))
 	}))
 	t.Cleanup(fin.Close)
 	rights := map[string]bool{"user:carol finance.read": true, "user:carol finance.write": true, "user:carol work.read": true, "user:alice work.read": true}
