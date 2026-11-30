@@ -20,6 +20,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -205,6 +206,22 @@ func TestWrappedModuleBackupOnK3d(t *testing.T) {
 		}
 	}
 	holds(t, exported, "manifest.json", `"complete": true`)
+	// The dumps, with their redactions and left-out rows, still load into an empty database.
+	for id := range wrappedVolumes {
+		db := "export_check_" + id
+		mustKubectl(t, "-n", "can-data", "exec", "deploy/postgres", "--", "psql", "-U", "postgres", "-c", "CREATE DATABASE "+db)
+		out, err := kubectlStdin(exported["modules/"+id+"/native/database.sql"], "-n", "can-data", "exec", "-i", "deploy/postgres", "--",
+			"psql", "-U", "postgres", "-d", db, "-q", "-v", "ON_ERROR_STOP=1")
+		if err != nil {
+			t.Errorf("%s: the exported SQL does not load: %v\n%.4000s", id, err, out)
+		}
+		mustKubectl(t, "-n", "can-data", "exec", "deploy/postgres", "--", "psql", "-U", "postgres", "-c", "DROP DATABASE "+db)
+	}
+	// GoatCounter keeps the key that opens a dashboard inside a JSON setting.
+	t.Logf("analytics sites: %s", exported["modules/analytics/records/sites.jsonl"])
+	if regexp.MustCompile(`\\"secret\\":\\"[^\\]`).MatchString(exported["modules/analytics/records/sites.jsonl"]) {
+		t.Error("analytics: the dashboard's secret view key is in the export")
+	}
 	// No file of an application's volume carries its key or a password out (FreeScout keeps both in
 	// a file called config on the volume).
 	if _, ok := exported["modules/support/files/config"]; ok {

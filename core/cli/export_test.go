@@ -169,3 +169,29 @@ func TestExportUsage(t *testing.T) {
 		}
 	}
 }
+
+// The default file name is kept out of git.
+func TestExportIgnoresItsFiles(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "company.yaml"), []byte("name: Acme\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, ".gitignore"), []byte(".can/"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(dir)
+	fakeExport(t, exportArchive(t, true), nil, "")
+	for range 2 {
+		if code, _, errs := run(t, "export", "--context", "k3d-x"); code != ExitOK {
+			t.Fatalf("%d %s", code, errs)
+		}
+		time.Sleep(1100 * time.Millisecond) // the default name has the second in it
+	}
+	b, err := os.ReadFile(filepath.Join(dir, ".gitignore"))
+	if err != nil || string(b) != ".can/\ncompany-export-*\n" {
+		t.Fatalf("%q %v", b, err)
+	}
+	if m, _ := filepath.Glob(filepath.Join(dir, "company-export-*.tar.gz")); len(m) != 2 {
+		t.Fatal(m)
+	}
+}

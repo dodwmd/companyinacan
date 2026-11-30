@@ -8,8 +8,6 @@ package modbackup
 // credential is blanked.
 
 import (
-	"bufio"
-	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -113,7 +111,7 @@ func ExportWrapped(ctx context.Context, w Wrapped, getenv func(string) string, s
 		a := exportfmt.NewArchive(out, taken)
 		m := ModuleExport{Format: exportfmt.FormatVersion, Module: api.module, Binary: WrappedBinary, TakenAt: taken, Notes: []string{rules.note}}
 		if w.PGDump != "" {
-			if err := a.Render("native/database.sql", func(out io.Writer) error { return redactSQL(w.PGDump, out) }); err != nil {
+			if err := a.Render("native/database.sql", func(out io.Writer) error { return redactSQL(w.PGDump, out, rules.secretTables) }); err != nil {
 				return err
 			}
 		}
@@ -189,6 +187,12 @@ func exportForeign(ctx context.Context, a *exportfmt.Archive, dbPath string, rul
 			return err
 		}
 		t.Columns = strings.Join(keep, " ")
+		// Settings kept as JSON in one column can hold a key (GoatCounter's sites.settings has the
+		// secret that opens the dashboard).
+		t.Rewrite = map[string]func(string) string{}
+		for _, c := range keep {
+			t.Rewrite[c] = redactJSON
+		}
 		if len(keep) == 0 || !exportfmt.ValidName("records/"+n+".jsonl") || strings.Contains(n, "/") {
 			t.Skip = "nothing exportable"
 		}
@@ -214,59 +218,6 @@ func secretTable(name string) bool {
 		}
 	}
 	return false
-}
-
-var copyRe = regexp.MustCompile(`^COPY \S+ \((.*)\) FROM stdin;$`)
-
-// redactSQL copies a plain pg_dump, blanking in every COPY block the fields of columns that are
-// named like a credential. It holds one line at a time.
-func redactSQL(file string, out io.Writer) error {
-	f, err := os.Open(file) //nolint:gosec // the work directory
-	if err != nil {
-		return fmt.Errorf("the database dump: %w", err)
-	}
-	defer func() { _ = f.Close() }()
-	r := bufio.NewReaderSize(f, 64<<10)
-	w := bufio.NewWriterSize(out, 64<<10)
-	var blank []int // field numbers of the COPY block being read
-	inCopy := false
-	for first := true; ; first = false {
-		line, err := r.ReadBytes('\n')
-		if err != nil && !errors.Is(err, io.EOF) {
-			return err
-		}
-		body := bytes.TrimRight(line, "\n")
-		if first && !bytes.HasPrefix(body, []byte("--")) {
-			return fmt.Errorf("%s is not a plain SQL pg_dump", file)
-		}
-		switch {
-		case inCopy && string(body) == `\.`:
-			inCopy, blank = false, nil
-		case inCopy && len(blank) > 0:
-			fields := bytes.Split(body, []byte("\t"))
-			for _, i := range blank {
-				if i < len(fields) && string(fields[i]) != `\N` {
-					fields[i] = nil
-				}
-			}
-			line = append(bytes.Join(fields, []byte("\t")), '\n')
-		case !inCopy:
-			if m := copyRe.FindSubmatch(body); m != nil {
-				inCopy = true
-				for i, c := range strings.Split(string(m[1]), ", ") {
-					if secretNameRe.MatchString(c) {
-						blank = append(blank, i)
-					}
-				}
-			}
-		}
-		if _, werr := w.Write(line); werr != nil {
-			return werr
-		}
-		if errors.Is(err, io.EOF) {
-			return w.Flush()
-		}
-	}
 }
 
 // exportVolume copies the regular files under uploads of a volume. Links are not followed, and

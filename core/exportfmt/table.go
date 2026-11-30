@@ -33,6 +33,9 @@ type Table struct {
 	Sealed map[string]Sealed
 	// Omitted maps a column to why it is never exported.
 	Omitted map[string]string
+	// Rewrite changes the exported text of a column of Columns, to take credentials out of it.
+	// It must give the same result every time.
+	Rewrite map[string]func(string) string
 	// Where restricts the rows (a constant SQL expression; the table is aliased "t").
 	Where string
 	// Skip, when set, is why the whole table is never exported.
@@ -231,6 +234,7 @@ func writeTable(ctx context.Context, a *Archive, q Queryer, t Table, o Options) 
 	var sel []string
 	var order []colInfo
 	var seals []*Sealed
+	var rewrites []func(string) string
 	plain := t.plain()
 	for _, c := range cols {
 		spec, sealed := t.Sealed[c.name]
@@ -246,6 +250,7 @@ func writeTable(ctx context.Context, a *Archive, q Queryer, t Table, o Options) 
 		col := Column{Name: c.name, Type: c.typ, PrimaryKey: c.pk > 0, Sealed: sealed}
 		ts.Columns = append(ts.Columns, col)
 		sel = append(sel, "t."+ident(c.name))
+		rewrites = append(rewrites, t.Rewrite[c.name])
 		if sealed {
 			s := spec
 			seals = append(seals, &s)
@@ -304,6 +309,18 @@ func writeTable(ctx context.Context, a *Archive, q Queryer, t Table, o Options) 
 				return err
 			}
 			out := append([]any(nil), vals[:n]...)
+			for i, f := range rewrites {
+				switch v := out[i].(type) {
+				case string:
+					if f != nil {
+						out[i] = f(v)
+					}
+				case []byte:
+					if f != nil {
+						out[i] = []byte(f(string(v)))
+					}
+				}
+			}
 			for i, s := range seals {
 				if s == nil || out[i] == nil {
 					continue

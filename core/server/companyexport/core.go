@@ -7,10 +7,6 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
-	"regexp"
-	"strings"
-
-	"go.yaml.in/yaml/v3"
 
 	"github.com/dodwmd/companyinacan/core/exportfmt"
 )
@@ -52,7 +48,8 @@ var coreTables = []table{
 	plain("notify_prefs", "Notification choices", "subject type channel enabled"),
 	plain("notify_settings", "Notification settings", "subject email quiet_start quiet_end tz digest"),
 	{Name: "notify_channels", Description: "Outbound webhook channels", Columns: "name", Omitted: map[string]string{"url": whySecret}},
-	plain("company_changes", "Changes to company.yaml made in the admin UI", "id actor created_at base_version patch_json acks_json summary state applied_at run_id"),
+	{Name: "company_changes", Description: "Changes to company.yaml made in the admin UI (credentials in them redacted)", Columns: "id actor created_at base_version patch_json acks_json summary state applied_at run_id",
+		Rewrite: map[string]func(string) string{"patch_json": redactPatch}},
 	plain("site_drafts", "Website changes previewed in the admin UI", "id actor created_at kind base_hash site_json state"),
 	plain("site_revisions", "Published versions of the website's content", "id created_at actor kind hash site_json"),
 	{Name: "api_tokens", Description: "Personal access tokens issued (not the tokens)", Columns: "id name module_id subject permissions created_by created_at expires_at revoked_at",
@@ -107,35 +104,4 @@ func (s *Service) writeCore(ctx context.Context, a *exportfmt.Archive) (warnings
 	defer func() { _ = tx.Rollback() }()
 	_, w, err := exportfmt.Database(ctx, a, tx, coreTables, exportfmt.Options{Dir: "company"})
 	return append(warnings, w...), err
-}
-
-var yamlSecretKey = regexp.MustCompile(`(?i)(password|passwd|token|secret|api_?key|private_?key|credentials?)$`)
-
-// redactYAML blanks scalar values of keys named like a credential. company.yaml is meant to hold
-// none; this is the second line.
-func redactYAML(b []byte) ([]byte, error) {
-	var doc yaml.Node
-	if err := yaml.Unmarshal(b, &doc); err != nil {
-		return nil, err
-	}
-	changed := false
-	var walk func(n *yaml.Node)
-	walk = func(n *yaml.Node) {
-		if n.Kind == yaml.MappingNode {
-			for i := 0; i+1 < len(n.Content); i += 2 {
-				k, v := n.Content[i], n.Content[i+1]
-				if yamlSecretKey.MatchString(strings.TrimSpace(k.Value)) && v.Kind == yaml.ScalarNode && v.Value != "" && v.Tag == "!!str" {
-					v.Value, v.Style, changed = "REDACTED", 0, true
-				}
-			}
-		}
-		for _, c := range n.Content {
-			walk(c)
-		}
-	}
-	walk(&doc)
-	if !changed {
-		return b, nil
-	}
-	return yaml.Marshal(&doc)
 }

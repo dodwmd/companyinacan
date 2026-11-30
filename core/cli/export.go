@@ -17,6 +17,7 @@ import (
 	"os"
 	"os/exec"
 	"os/signal"
+	"path/filepath"
 	"regexp"
 	"strings"
 	"syscall"
@@ -242,7 +243,8 @@ func runExport(cmd *cobra.Command, g *globalOpts, f *exportFlags, dir string) er
 		return err
 	}
 	out := f.out
-	if out == "" {
+	defaultName := out == ""
+	if defaultName {
 		out = "company-export-" + time.Now().UTC().Format("20060102-150405") + ".tar.gz"
 		if pass != nil {
 			out += exportcrypt.Extension
@@ -256,6 +258,12 @@ func runExport(cmd *cobra.Command, g *globalOpts, f *exportFlags, dir string) er
 		return err
 	}
 	warn := cmd.ErrOrStderr()
+	// The default file is written into the working directory, often the company repository.
+	if defaultName && inRepository(".") {
+		if err := ignoreExports("."); err != nil {
+			fmt.Fprintf(warn, "WARNING: could not add %s to .gitignore (%v): do not commit the export\n", exportIgnore, err)
+		}
+	}
 	if f.includeSealed {
 		fmt.Fprintln(warn, "WARNING: --include-sealed decrypts salaries, identity and bank account numbers, private notes and board materials into the export.")
 		if pass == nil {
@@ -347,6 +355,55 @@ func runExport(cmd *cobra.Command, g *globalOpts, f *exportFlags, dir string) er
 		fmt.Fprintln(warn, "WARNING:", x)
 	}
 	return nil
+}
+
+// exportIgnore is the .gitignore pattern of the default export file names, with their partial and
+// decrypted forms.
+const exportIgnore = "company-export-*"
+
+// inRepository reports whether dir is a company directory or inside a git work tree.
+func inRepository(dir string) bool {
+	if _, err := os.Stat(filepath.Join(dir, "company.yaml")); err == nil {
+		return true
+	}
+	abs, err := filepath.Abs(dir)
+	if err != nil {
+		return false
+	}
+	for {
+		if _, err := os.Stat(filepath.Join(abs, ".git")); err == nil {
+			return true
+		}
+		up := filepath.Dir(abs)
+		if up == abs {
+			return false
+		}
+		abs = up
+	}
+}
+
+// ignoreExports makes sure dir/.gitignore names the export files.
+func ignoreExports(dir string) error {
+	path := filepath.Join(dir, ".gitignore")
+	b, err := os.ReadFile(path) //nolint:gosec // the company directory
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	for _, line := range strings.Split(string(b), "\n") {
+		if strings.TrimSpace(line) == exportIgnore {
+			return nil
+		}
+	}
+	add := exportIgnore + "\n"
+	if len(b) > 0 && !bytes.HasSuffix(b, []byte("\n")) {
+		add = "\n" + add
+	}
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_APPEND, 0o600) //nolint:gosec // the company directory
+	if err != nil {
+		return err
+	}
+	_, err = f.WriteString(add)
+	return errors.Join(err, f.Close())
 }
 
 func newExportDecryptCmd() *cobra.Command {

@@ -44,13 +44,51 @@ func TestWrappedExportKeepsSecretsOut(t *testing.T) {
 	}
 	check(t, os.Symlink("/etc/hostname", filepath.Join(data, "storage/app/link")))
 	dump := filepath.Join(t.TempDir(), "database.sql")
-	sql := "--\n-- PostgreSQL database dump\n--\nCREATE TABLE public.customers (id integer, name text, api_token text);\n" +
-		"COPY public.customers (id, name, api_token) FROM stdin;\n1\tAnn\tTOKENVALUE\n2\tBob\t\\N\n\\.\n" +
-		"COPY public.threads (id, body) FROM stdin;\n1\tmy password is in the body\n\\.\n"
+	// As pg_dump writes it: a table's columns before its rows, constraints after.
+	sql := `--
+-- PostgreSQL database dump
+--
+CREATE TABLE public.customers (
+    id integer NOT NULL,
+    name text,
+    api_token text,
+    "secret_key" character varying(64) DEFAULT ''::character varying NOT NULL,
+    password_hash bytea NOT NULL,
+    token_meta jsonb NOT NULL,
+    token_count integer NOT NULL,
+    remember_me boolean,
+    password_changed_at timestamp with time zone NOT NULL,
+    CONSTRAINT customers_check CHECK ((id > 0))
+);
+COPY public.customers (id, name, api_token, "secret_key", password_hash, token_meta, token_count, remember_me, password_changed_at) FROM stdin;
+1	Ann	TOKENVALUE	TOKENVALUE	TOKENVALUE	{"k":"TOKENVALUE"}	7	t	2026-01-01 00:00:00+00
+2	Bob	\N	TOKENVALUE	TOKENVALUE	{}	0	\N	2026-01-02 00:00:00+00
+\.
+COPY public.threads (id, body) FROM stdin;
+1	my password is in the body
+\.
+ALTER TABLE ONLY public.threads
+    ADD CONSTRAINT threads_user FOREIGN KEY (user_id) REFERENCES public.users(id) ON DELETE CASCADE;
+ALTER TABLE ONLY public.threads
+    ADD CONSTRAINT threads_customer FOREIGN KEY (customer_id) REFERENCES public.customers(id);
+`
 	check(t, os.WriteFile(dump, []byte(sql), 0o600))
 	out := wrappedExport(t, "support", modbackup.Wrapped{DataDir: data, Files: true, PGDump: dump})
 	got := out["native/database.sql"]
-	if strings.Contains(got, "TOKENVALUE") || !strings.Contains(got, "1\tAnn\t\n2\tBob\t\\N\n") || !strings.Contains(got, "my password is in the body") {
+	// Redacted values suit their columns, so the dump still loads: NULL where allowed, a distinct
+	// value of the type where not, and numbers, booleans and times as they were.
+	for _, want := range []string{
+		"1\tAnn\t\\N\t1\t\\\\x0000000000000001\t{\"redacted\":1}\t7\tt\t2026-01-01 00:00:00+00\n",
+		"2\tBob\t\\N\t2\t\\\\x0000000000000002\t{\"redacted\":2}\t0\t\\N\t2026-01-02 00:00:00+00\n",
+		"my password is in the body",
+		"REFERENCES public.users(id) ON DELETE CASCADE NOT VALID;\n",
+		"REFERENCES public.customers(id);\n",
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("redaction lacks %q:\n%s", want, got)
+		}
+	}
+	if strings.Contains(got, "TOKENVALUE") {
 		t.Fatalf("redaction: %q", got)
 	}
 	if out["files/storage/app/attachment/a.pdf"] != "an attachment" {
@@ -69,16 +107,16 @@ func TestWrappedExportKeepsSecretsOut(t *testing.T) {
 func TestWrappedSQLiteExport(t *testing.T) {
 	data := t.TempDir()
 	db := sqlDB(t, filepath.Join(data, "goatcounter.sqlite3"))
-	sqlExec(t, db, `CREATE TABLE sites (site_id INTEGER PRIMARY KEY, code TEXT, session_secret TEXT)`)
+	sqlExec(t, db, `CREATE TABLE sites (site_id INTEGER PRIMARY KEY, code TEXT, session_secret TEXT, settings TEXT)`)
 	sqlExec(t, db, `CREATE TABLE users (id INTEGER PRIMARY KEY, email TEXT, password BLOB)`)
 	sqlExec(t, db, `CREATE TABLE api_tokens (id INTEGER PRIMARY KEY, token TEXT)`)
-	sqlExec(t, db, `INSERT INTO sites VALUES (1, '=cmd', 'SECRETVALUE')`)
+	sqlExec(t, db, `INSERT INTO sites VALUES (1, '=cmd', 'SECRETVALUE', '{"public":"secret","secret":"VIEWKEY","data_retention":30}')`)
 	sqlExec(t, db, `INSERT INTO users VALUES (1, 'admin@example.com', 'HASHVALUE')`)
 	sqlExec(t, db, `INSERT INTO api_tokens VALUES (1, 'TOKENVALUE')`)
 	check(t, db.Close())
 	out := wrappedExport(t, "analytics", modbackup.Wrapped{DataDir: data, SQLite: "goatcounter.sqlite3"})
 	for name, body := range out {
-		for _, bad := range []string{"SECRETVALUE", "HASHVALUE", "TOKENVALUE"} {
+		for _, bad := range []string{"SECRETVALUE", "HASHVALUE", "TOKENVALUE", "VIEWKEY"} {
 			if strings.Contains(body, bad) {
 				t.Errorf("%s holds %s", name, bad)
 			}
@@ -86,6 +124,9 @@ func TestWrappedSQLiteExport(t *testing.T) {
 	}
 	if !strings.Contains(out["records/sites.csv"], "'=cmd") || !strings.Contains(out["records/sites.jsonl"], `"code":"=cmd"`) {
 		t.Fatal(out["records/sites.csv"])
+	}
+	if !strings.Contains(out["records/sites.jsonl"], `\\"data_retention\\":30`) && !strings.Contains(out["records/sites.jsonl"], `\"data_retention\":30`) {
+		t.Error("the other settings are gone:", out["records/sites.jsonl"])
 	}
 	if _, ok := out["records/users.jsonl"]; ok {
 		t.Fatal("accounts were exported")

@@ -9,6 +9,10 @@ restores from it (for that, [backup-restore.md](backup-restore.md)), and there i
 
 ## Taking one
 
+The default file is written to the directory you run `can export` in. If that is a company directory
+or inside a git work tree, `can export` adds `company-export-*` to its `.gitignore` (`can init` does
+too). A name you give with `--out` is yours to keep out of git.
+
 ```
 can export                                   # asks the server of the company directory over ssh
 can export --context k3d-companyinacan-dev   # or a cluster of your own, with local kubectl
@@ -42,7 +46,7 @@ not in the file.
 
 ```
 README.txt
-company/company.yaml               the applied configuration (credential-like values redacted)
+company/company.yaml               the applied configuration, without comments, credentials redacted
 company/records/, schema.json      accounts, roles, approvals, website history, the audit log
 site/published.tar.gz              the website as it is served
 modules/<id>/records/<table>.jsonl one object per row, exact values
@@ -70,6 +74,10 @@ exported. The tables and columns each service exports are listed in
 [`core/server/companyexport/core.go`](../core/server/companyexport/core.go).
 
 ## What is never in it
+
+- Webhook URLs (`notifications.webhooks`, a module's `webhook_url`) and other values of
+  `company.yaml` kept under credential-like keys: they show as `REDACTED`, also in the recorded admin
+  UI edits (`company_changes.patch_json`). All comments of `company.yaml` are removed.
 
 - Passwords and password hashes, TOTP seeds, sessions, API tokens or their hashes, signing and
   webhook secrets, push keys, encryption keys and keyrings. No Kubernetes Secret is exported.
@@ -107,7 +115,8 @@ are blanked, and files such as `.env` and `*.key` are not copied. **The table an
 secret an application stores somewhere unexpected (inside a message, a JSON column, a file with
 another name) would be in the export: treat the file as sensitive. Without the accounts, references
 to agents by id have no name in the export. Load a dump with `psql -f database.sql` into an empty
-database.
+database: redacted text is replaced by `NULL` or a placeholder the column accepts, and foreign keys to
+tables whose rows were left out are added `NOT VALID`.
 
 ## The encrypted format
 

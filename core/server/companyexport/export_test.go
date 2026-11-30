@@ -151,7 +151,7 @@ func TestExportOfTheWholeCompany(t *testing.T) {
 			}
 		}
 	}
-	if !strings.Contains(files["company/company.yaml"], "api_token: REDACTED") || !strings.Contains(files["company/company.yaml"], "# keep") {
+	if !strings.Contains(files["company/company.yaml"], "api_token: REDACTED") || strings.Contains(files["company/company.yaml"], "# keep") {
 		t.Error(files["company/company.yaml"])
 	}
 	// The request itself is already in the exported audit log.
