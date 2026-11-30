@@ -131,12 +131,14 @@ func (s *Store) migrate(ctx context.Context) error {
 		migs = append(migs, mig{v, e.Name()})
 	}
 	sort.Slice(migs, func(i, j int) bool { return migs[i].version < migs[j].version })
-	cur, err := s.SchemaVersion(ctx)
-	if err != nil {
-		return err
-	}
+	// Each number is checked on its own, not against the highest: a migration with a lower number that
+	// arrives later (two branches merged in the other order) is still applied.
 	for _, m := range migs {
-		if m.version <= cur {
+		var applied int
+		if err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM schema_migrations WHERE version = ?`, m.version).Scan(&applied); err != nil {
+			return err
+		}
+		if applied > 0 {
 			continue
 		}
 		body, err := migrationFS.ReadFile("migrations/" + m.name)

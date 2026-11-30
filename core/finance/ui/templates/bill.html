@@ -1,0 +1,102 @@
+{{define "content"}}
+<h1>{{t "bill.title"}} {{.Data.B.SupplierNumber}}</h1>
+<p><span class="badge">{{template "billstatus" .Data.B.Status}}</span></p>
+{{if eq .Data.B.Approval "pending"}}<p class="notice" role="status">{{t "bill.approval_pending"}}</p>{{end}}
+{{if eq .Data.B.Approval "rejected"}}<p class="notice" role="status">{{t "bill.approval_rejected"}}</p>{{end}}
+{{if .Data.B.SimilarBills}}<p class="notice">{{t "bill.similar"}}{{range .Data.B.SimilarBills}} <a href="/bills/{{.}}">{{t "bill.id" .}}</a>{{end}}</p>{{end}}
+{{$cur := .Data.B.Currency}}
+<dl class="facts">
+<dt>{{t "bill.vendor"}}</dt><dd><a href="/parties/{{.Data.B.VendorID}}">{{.Data.Vendor}}</a></dd>
+<dt>{{t "bill.date"}}</dt><dd>{{.Data.B.BillDate}}</dd>
+<dt>{{t "f.due"}}</dt><dd>{{.Data.B.DueDate}}</dd>
+{{with .Data.B.Project}}<dt>{{t "f.project"}}</dt><dd>{{.}}</dd>{{end}}
+{{with .Data.B.Notes}}<dt>{{t "f.notes"}}</dt><dd class="prose">{{.}}</dd>{{end}}
+{{with .Data.B.Attachment}}<dt>{{t "receipt.filename"}}</dt><dd>{{.Filename}} ({{.ContentType}})</dd>
+<dt>{{t "receipt.sha256"}}</dt><dd><code>{{.SHA256}}</code></dd>{{end}}
+<dt>{{t "f.created_by"}}</dt><dd>{{.Data.B.CreatedBy}}</dd>
+{{with .Data.B.ApprovedBy}}<dt>{{t "invoice.approved_by"}}</dt><dd>{{deref .}}</dd>{{end}}
+{{with .Data.B.PaidOn}}<dt>{{t "bill.paid_on"}}</dt><dd>{{deref .}}</dd>{{end}}
+{{with .Data.B.PaidMethod}}<dt>{{t "bill.method"}}</dt><dd>{{.}}</dd>{{end}}
+{{with .Data.B.PaidReference}}<dt>{{t "bill.reference"}}</dt><dd>{{.}}</dd>{{end}}
+{{with .Data.B.CancelReason}}<dt>{{t "f.reason"}}</dt><dd>{{.}}</dd>{{end}}
+</dl>
+<div class="scroll">
+<table>
+<caption>{{t "lines.caption"}}</caption>
+<thead><tr><th scope="col">{{t "line.desc"}}</th><th scope="col">{{t "line.qty"}}</th><th scope="col">{{t "line.price"}}</th><th scope="col">{{t "f.amount"}}</th></tr></thead>
+<tbody>
+{{range .Data.B.Lines}}<tr><th scope="row">{{.Description}}</th><td class="num">{{milli .QuantityMilli}}</td><td class="num">{{money .UnitPriceMinor $cur}}</td><td class="num">{{money .TotalMinor $cur}}</td></tr>
+{{end}}
+</tbody>
+<tfoot>
+<tr><th scope="row" colspan="3">{{t "invoice.tax"}}</th><td class="num">{{money .Data.B.TaxMinor $cur}}</td></tr>
+{{if .Data.B.RoundingMinor}}<tr><th scope="row" colspan="3">{{t "bill.rounding"}}</th><td class="num">{{money .Data.B.RoundingMinor $cur}}</td></tr>{{end}}
+<tr><th scope="row" colspan="3">{{t "invoice.total" $cur}}</th><td class="num">{{money .Data.B.TotalMinor $cur}}</td></tr>
+</tfoot>
+</table>
+</div>
+{{with .Data.B.PurchaseOrder}}
+<section aria-labelledby="h-po">
+<h2 id="h-po">{{t "bill.po"}}</h2>
+<p><a href="/purchase-orders/{{.ID}}">{{.Number}}</a> <span class="badge">{{st "po" .Status}}</span></p>
+<dl class="facts">
+<dt>{{t "bill.po_total"}}</dt><dd class="num">{{amt .TotalMinor .Currency}}</dd>
+<dt>{{t "bill.po_billed"}}</dt><dd class="num">{{amt .BilledMinor .Currency}}</dd>
+<dt>{{t "bill.po_remaining"}}</dt><dd class="num">{{amt .RemainingMinor .Currency}}</dd>
+</dl>
+{{if .Over}}<p class="notice">{{t "bill.po_over"}}</p>{{end}}
+</section>
+{{end}}
+{{if .Data.CanEdit}}<p class="actions"><a href="/bills/{{.Data.B.ID}}/edit">{{t "common.edit"}}</a></p>{{end}}
+{{if and .Data.Engine (eq .Data.B.Status "draft")}}<p class="hint">{{t "bill.approval_engine"}}</p>{{end}}
+{{if .Data.CanRequest}}
+<form method="post" action="/bills/{{.Data.B.ID}}/request-approval" class="inline">
+{{template "csrf" .}}
+<button type="submit">{{t "bill.request"}}</button>
+</form>
+{{end}}
+{{if .Data.CanApprove}}
+{{if .Data.ApproveBlock}}
+<p><button type="button" disabled aria-describedby="sod">{{t "common.approve"}}</button></p>
+<p class="hint" id="sod">{{t "sod.hint"}}</p>
+{{else}}
+<form method="post" action="/bills/{{.Data.B.ID}}/approve" class="inline">
+{{template "csrf" .}}
+<input type="hidden" name="version" value="{{.Data.Version}}">
+<button type="submit">{{t "common.approve"}}</button>
+</form>
+{{end}}
+{{end}}
+{{if .Data.CanPay}}
+<form method="post" action="/bills/{{.Data.B.ID}}/pay" class="card">
+{{template "csrf" .}}
+<input type="hidden" name="version" value="{{.Data.Version}}">
+<p class="hint">{{t "bill.pay_hint"}}</p>
+<p><label for="p-on">{{t "bill.paid_on"}}</label>
+<input id="p-on" name="paid_on" type="date" value="{{.Data.Today}}" required></p>
+<p><label for="p-method">{{t "bill.method"}}</label>
+<input id="p-method" name="method" maxlength="100"></p>
+<p><label for="p-ref">{{t "bill.reference"}}</label>
+<input id="p-ref" name="reference" maxlength="200"></p>
+<p><button type="submit">{{t "bill.pay"}}</button></p>
+</form>
+{{end}}
+{{if .Data.CanCancel}}
+<form method="post" action="/bills/{{.Data.B.ID}}/cancel" class="card">
+{{template "csrf" .}}
+<input type="hidden" name="version" value="{{.Data.Version}}">
+<p><label for="c-reason">{{t "f.reason"}}</label>
+<input id="c-reason" name="reason" required maxlength="500"></p>
+<p><button type="submit">{{t "bill.cancel"}}</button></p>
+</form>
+{{end}}
+{{if .Data.CanVoid}}
+<form method="post" action="/bills/{{.Data.B.ID}}/void" class="card">
+{{template "csrf" .}}
+<input type="hidden" name="version" value="{{.Data.Version}}">
+<p><label for="v-reason">{{t "f.reason"}}</label>
+<input id="v-reason" name="reason" required maxlength="500"></p>
+<p><button type="submit">{{t "bill.void"}}</button></p>
+</form>
+{{end}}
+{{end}}

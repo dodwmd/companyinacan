@@ -43,4 +43,14 @@
 {{end}}</tbody></table></div>
 </section>
 {{end}}
+{{if .Data.Bills}}
+<section aria-labelledby="h-bill">
+<h2 id="h-bill">{{t "nav.bills"}}</h2>
+<div class="scroll"><table>
+<caption>{{t "bills.approvals"}}</caption>
+<thead><tr><th scope="col">{{t "bill.number"}}</th><th scope="col">{{t "f.total"}}</th><th scope="col">{{t "f.due"}}</th></tr></thead>
+<tbody>{{range .Data.Bills}}<tr><th scope="row"><a href="/bills/{{.ID}}">{{.SupplierNumber}}</a></th><td class="num">{{amt .TotalMinor .Currency}}</td><td>{{.DueDate}}</td></tr>
+{{end}}</tbody></table></div>
+</section>
+{{end}}
 {{end}}

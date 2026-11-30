@@ -108,3 +108,43 @@ func (s *Store) scrubErasures(ctx context.Context) error {
 	}
 	return s.Scrub(ctx) // the mark itself went to the log: leave it empty
 }
+
+// eraseBills removes the vendor's bills that were never approved (as drafts of other documents are) and
+// the free text of those that stay as accounting records. Approved and paid bills keep the supplier's
+// number, the lines, the attachment's name and hash, and the name, address and tax id frozen at approval.
+func (s *Store) eraseBills(ctx context.Context, tx dbq, vendorID int64) (int64, error) {
+	if _, err := tx.ExecContext(ctx, `DELETE FROM core_approvals WHERE ref IN (SELECT 'bill:' || id FROM bills WHERE vendor_id = ? AND approved_at IS NULL)`, vendorID); err != nil {
+		return 0, err
+	}
+	res, err := tx.ExecContext(ctx, `DELETE FROM bills WHERE vendor_id = ? AND approved_at IS NULL`, vendorID)
+	if err != nil {
+		return 0, err
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return 0, err
+	}
+	_, err = tx.ExecContext(ctx, `UPDATE bills SET notes = '', cancel_reason = '' WHERE vendor_id = ? AND (notes <> '' OR cancel_reason <> '')`, vendorID)
+	return n, err
+}
+
+// retainedBills adds to the report the bills an erasure keeps.
+func retainedBills(ctx context.Context, tx dbq, vendorID int64, retentionYears int, rep *ErasureReport) error {
+	var unpaid, closed int
+	var last sql.NullString
+	if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM bills WHERE vendor_id = ? AND status = 'approved'`, vendorID).Scan(&unpaid); err != nil {
+		return err
+	}
+	if unpaid > 0 {
+		rep.Retained = append(rep.Retained, Retained{Class: "finance-bill-unpaid", Count: unpaid,
+			Reason: "approved bills that are not paid are never purged: they are still owed"})
+	}
+	if err := tx.QueryRowContext(ctx, `SELECT COUNT(*), MAX(bill_date) FROM bills WHERE vendor_id = ? AND status IN ('paid', 'cancelled')`, vendorID).Scan(&closed, &last); err != nil {
+		return err
+	}
+	if closed > 0 {
+		rep.Retained = append(rep.Retained, Retained{Class: "finance-bill", Count: closed, Until: retainUntil(last.String, retentionYears),
+			Reason: "supplier bills are accounting records kept for the legal retention period; they keep the name, address and tax id the vendor had at approval"})
+	}
+	return nil
+}

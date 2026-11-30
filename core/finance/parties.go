@@ -224,13 +224,13 @@ func likeEscape(s string) string {
 	return strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(s)
 }
 
-var errMustStayVendor = fmt.Errorf("%w: the party has purchase orders and must stay a vendor", ErrConflict)
+var errMustStayVendor = fmt.Errorf("%w: the party has purchase orders or bills and must stay a vendor", ErrConflict)
 
 // mustStayVendor refuses to narrow a party with purchase orders to a customer. Every path that
 // changes a party's kind calls it.
 func mustStayVendor(ctx context.Context, tx dbq, id int64) error {
 	var n int
-	if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM purchase_orders WHERE vendor_id = ?`, id).Scan(&n); err != nil {
+	if err := tx.QueryRowContext(ctx, `SELECT (SELECT COUNT(*) FROM purchase_orders WHERE vendor_id = ?1) + (SELECT COUNT(*) FROM bills WHERE vendor_id = ?1)`, id).Scan(&n); err != nil {
 		return err
 	}
 	if n > 0 {
@@ -376,6 +376,11 @@ func (s *Store) erasePartyData(ctx context.Context, a *Principal, id int64, rete
 		if _, err := tx.ExecContext(ctx, `UPDATE retention_gate SET open = 0, audit_before = 0`); err != nil {
 			return err
 		}
+		erased, err := s.eraseBills(ctx, tx, id)
+		if err != nil {
+			return err
+		}
+		rep.DeletedDrafts += int(erased)
 		for _, q := range []string{`DELETE FROM purchase_orders WHERE vendor_id = ? AND status = 'draft'`, `DELETE FROM recurring WHERE party_id = ?`} {
 			res, err := tx.ExecContext(ctx, q, id)
 			if err != nil {
@@ -442,6 +447,9 @@ func (s *Store) erasePartyData(ctx context.Context, a *Principal, id int64, rete
 		if cnt > 0 {
 			rep.Retained = append(rep.Retained, Retained{Class: "finance-purchase-order", Count: cnt, Until: retainUntil(last.String, retentionYears),
 				Reason: "approved purchase orders are retained for the legal retention period"})
+		}
+		if err := retainedBills(ctx, tx, id, retentionYears, rep); err != nil {
+			return err
 		}
 		// Bank data (E15c): the rows matched to this party's invoices keep the payer name, reference and
 		// description the bank reported, as accounting evidence. Unmatched or ignored rows may also name the

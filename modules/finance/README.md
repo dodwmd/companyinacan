@@ -20,3 +20,6 @@ installer in unit tests; not yet run on a cluster.
 * Specification: `specs/014-finance-basics/`.
 * Image: `deploy/finance/` (digest placeholders until release).
 * A tool, not accounting, tax or legal advice.
+
+* Supplier bills (accounts payable): `docs/finance.md#supplier-bills-accounts-payable`,
+  `specs/074-supplier-bills`. Approved through can-core when installed; not posted to the ledger.

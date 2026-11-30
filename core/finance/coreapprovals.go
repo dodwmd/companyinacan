@@ -161,9 +161,15 @@ func (s *Store) CanEventHandler() func(context.Context, modclient.Event) error {
 			Outcome   string   `json:"outcome"`
 			Approvers []string `json:"approvers"`
 		}
-		if err := json.Unmarshal(ev.Data, &d); err != nil || d.RequestID == "" || d.Type != "invoice" {
-			return nil // malformed or not ours: nothing to retry
+		if err := json.Unmarshal(ev.Data, &d); err != nil || d.RequestID == "" {
+			return nil // malformed: nothing to retry
 		}
-		return s.RecordCoreDecision(ctx, d.RequestID, d.Outcome, d.Approvers)
+		switch d.Type {
+		case "invoice":
+			return s.RecordCoreDecision(ctx, d.RequestID, d.Outcome, d.Approvers)
+		case apBill:
+			return s.recordBillDecision(ctx, d.RequestID, d.Outcome, d.Approvers)
+		}
+		return nil // not ours
 	}
 }

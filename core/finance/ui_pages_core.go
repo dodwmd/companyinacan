@@ -87,6 +87,7 @@ type approvalQueue struct {
 	Timesheets  []Timesheet
 	Expenses    []Expense
 	Orders      []PurchaseOrder
+	Bills       []Bill
 	More        bool
 	Total       int
 	OwnerHidden bool
@@ -138,7 +139,20 @@ func (c *uiCtx) approvalQueue() (*approvalQueue, error) {
 			q.Orders = append(q.Orders, o)
 		}
 	}
-	q.Total = len(q.Invoices) + len(q.Timesheets) + len(q.Expenses) + len(q.Orders)
+	// With can-core, bills are decided in its approvals inbox, not here.
+	if !st.ApprovalsByCore() {
+		bills, next, err := st.ListBills(ctx, p, BillFilter{Status: BillDraft}, 0, uiPageSize)
+		if err != nil {
+			return nil, err
+		}
+		q.More = q.More || next > 0
+		for _, b := range bills {
+			if !c.selfMade(append([]string{b.CreatedBy}, b.editors...)...) {
+				q.Bills = append(q.Bills, b)
+			}
+		}
+	}
+	q.Total = len(q.Invoices) + len(q.Timesheets) + len(q.Expenses) + len(q.Orders) + len(q.Bills)
 	return q, nil
 }
 

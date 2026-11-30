@@ -158,6 +158,20 @@ func (u *UI) routes() []route {
 		{"POST /purchase-orders/{id}/status", w, false, u.poStatus},
 
 		{"GET /approvals", a, false, u.approvals},
+
+		{"GET /bills", r, false, u.bills},
+		{"GET /bills/due", r, false, u.billsDue},
+		{"GET /bills/new", w, false, u.billNew},
+		{"POST /bills", w, false, u.billCreate},
+		{"GET /bills/{id}", r, false, u.bill},
+		{"GET /bills/{id}/edit", w, false, u.billEdit},
+		{"POST /bills/{id}", w, false, u.billUpdate},
+		{"POST /bills/{id}/request-approval", w, false, u.billRequestApproval},
+		{"POST /bills/{id}/approve", a, false, u.billApprove},
+		{"POST /bills/{id}/pay", w, false, u.billPay},
+		{"POST /bills/{id}/cancel", w, false, u.billCancel},
+		{"POST /bills/{id}/void", a, false, u.billVoid},
+
 		{"GET /ledger/accounts", lr, false, u.ledgerAccounts},
 		{"GET /ledger/journals", lr, false, u.ledgerJournals},
 		{"GET /ledger/journals/{id}", lr, false, u.ledgerJournal},
@@ -507,7 +521,7 @@ func (u *UI) nav(path string, p *Principal) []navItem {
 	items := []it{
 		{"/", "nav.home", true}, {"/approvals", "nav.approvals", cp.Approve && !cp.OwnOnly}, {"/parties", "nav.parties", biz},
 		{"/invoices", "nav.invoices", biz}, {"/recurring", "nav.recurring", biz}, {"/contracts", "nav.contracts", biz},
-		{"/purchase-orders", "nav.pos", biz}, {"/timesheets", "nav.timesheets", cp.Read}, {"/expenses", "nav.expenses", cp.Read},
+		{"/purchase-orders", "nav.pos", biz}, {"/bills", "nav.bills", biz}, {"/timesheets", "nav.timesheets", cp.Read}, {"/expenses", "nav.expenses", cp.Read},
 		{"/reports/aging", "nav.reports", biz}, {"/settings", "nav.settings", biz},
 		{"/ledger/accounts", "nav.ledger", cp.Ledger}, {"/bank/reconciliation", "nav.bank", cp.Ledger},
 	}

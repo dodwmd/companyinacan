@@ -13,11 +13,11 @@
 schema: 1
 id: finance
 name: Finance
-description: Customers and vendors, chart of accounts, double-entry journal with period close, bank statement import and reconciliation, invoices and credit notes with gap-free numbering and immutability after approval, multi-currency with a stored FX rate per document, payments, receivables aging, recurring invoices, contracts with versions, hashes, signature by emailed single-use link (simple electronic signature) and e-signature adapters, timesheets with approval and billing, expenses with receipt metadata and approval, and minimal purchase orders. Integer minor-unit money, tax as data, separation of duties, per-party and per-project scoping, audited exports, retention and erasure that respects legal retention.
+description: Customers and vendors, chart of accounts, double-entry journal with period close, bank statement import and reconciliation, invoices and credit notes with gap-free numbering and immutability after approval, multi-currency with a stored FX rate per document, payments, receivables aging, recurring invoices, contracts with versions, hashes, signature by emailed single-use link (simple electronic signature) and e-signature adapters, timesheets with approval and billing, expenses with receipt metadata and approval, minimal purchase orders, and supplier bills (accounts payable) matched to them, approved through can-core and recorded as paid. Integer minor-unit money, tax as data, separation of duties, per-party and per-project scoping, audited exports, retention and erasure that respects legal retention.
 category: finance
 # 0.3.0: reminder events and notification rules (specs/060-reminders). The new version makes `apply` record the manifest again.
 # 0.2.0: invoices, statements and payment reminders by email, PDF (specs/062-invoice-email). The new version makes `apply` record the manifest again.
-version: 0.3.0
+version: 0.4.0
 # experimental: the service and its tests are complete and measured locally, and the chart installs
 # through can-core's installer in unit tests (specs/016-module-wiring); the image has not been built
 # or run on a cluster, there is no real payment or e-signature adapter (fakes only). A server-rendered
@@ -41,7 +41,7 @@ runtime:
     service: finance
     port: 8080
     exact: [/, /manifest.webmanifest]
-    prefixes: [/approvals, /bank, /contracts, /expenses, /exports, /invoices, /ledger, /login, /logout, /parties, /purchase-orders, /recurring, /reports, /settings, /static, /timesheets]
+    prefixes: [/approvals, /bank, /bills, /contracts, /expenses, /exports, /invoices, /ledger, /login, /logout, /parties, /purchase-orders, /recurring, /reports, /settings, /static, /timesheets]
     config:
       trust_proxy: true
       ui: { enabled: true, force_secure: true }
@@ -130,6 +130,9 @@ notifications:
   - { event: timesheet.submitted.v1, recipients: ["role:approver"] }
   - { event: timesheet.decided.v1, recipients: ["field:owner"] }
 approvals:
+  # Supplier bills (specs/074-supplier-bills): the finance approver role. company.yaml `approvals:`
+  # replaces the chain.
+  - { type: bill, default_chain: [approver] }
   - { type: invoice, default_chain: [finance] }
   - { type: timesheet, default_chain: [manager] }
   - { type: expense, default_chain: [manager, finance] }
@@ -153,6 +156,9 @@ data_classes:
   # Expense claims and receipt metadata (name, type, size, hash; no file bytes).
   - { class: finance-expense, retention: 7y, sensitivity: standard }
   - { class: finance-purchase-order, retention: 7y, sensitivity: standard }
+  # Supplier bills: amounts, lines, attachment metadata (no file bytes) and the vendor's name, address and
+  # tax id frozen at approval. Kept 7 years from the bill date; unpaid ones until paid.
+  - { class: finance-bill, retention: 7y, sensitivity: standard }
   # Chart of accounts, journal entries, period closes and export batches (E15c). Accounting records: legal retention
   # overrides erasure, and they hold no personal data (memos name document numbers, never people). 7 years from the
   # entry date; the retention purge removes them with the invoices they came from.

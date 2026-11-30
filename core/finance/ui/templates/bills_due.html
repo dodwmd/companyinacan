@@ -1,0 +1,49 @@
+{{define "content"}}
+<h1>{{t "bills.due_title"}}</h1>
+<p class="actions"><a href="/bills">{{t "bills.all_link"}}</a></p>
+<p class="hint">{{t "bills.as_of" .Data.R.AsOf}}</p>
+{{if .Data.R.More}}<p class="notice">{{t "bills.more"}}</p>{{end}}
+{{if .Data.R.Totals}}
+<div class="scroll">
+<table>
+<caption>{{t "bills.totals"}}</caption>
+<thead><tr><th scope="col">{{t "f.currency"}}</th><th scope="col">{{t "bills.total_overdue"}}</th><th scope="col">{{t "bills.total_due_soon"}}</th><th scope="col">{{t "bills.total_open"}}</th><th scope="col">{{t "bills.total_unapproved"}}</th></tr></thead>
+<tbody>
+{{range .Data.R.Totals}}<tr><th scope="row">{{.Currency}}</th><td class="num">{{money .OverdueMinor .Currency}}</td><td class="num">{{money .DueSoonMinor .Currency}}</td><td class="num">{{money .OpenMinor .Currency}}</td><td class="num">{{money .UnapprovedMinor .Currency}}</td></tr>
+{{end}}
+</tbody>
+</table>
+</div>
+{{end}}
+{{$names := .Data.Names}}
+<section aria-labelledby="h-over">
+<h2 id="h-over">{{t "bills.overdue"}}</h2>
+{{if .Data.R.Overdue}}
+<div class="scroll">
+<table>
+<caption>{{t "bills.overdue"}}</caption>
+<thead><tr><th scope="col">{{t "bill.number"}}</th><th scope="col">{{t "bill.vendor"}}</th><th scope="col">{{t "f.status"}}</th><th scope="col">{{t "f.due"}}</th><th scope="col">{{t "f.total"}}</th></tr></thead>
+<tbody>
+{{range .Data.R.Overdue}}<tr><th scope="row"><a href="/bills/{{.ID}}">{{.SupplierNumber}}</a></th><td>{{index $names .VendorID}}</td><td>{{template "billstatus" .Status}}</td><td class="overdue">{{.DueDate}}</td><td class="num">{{amt .TotalMinor .Currency}}</td></tr>
+{{end}}
+</tbody>
+</table>
+</div>
+{{else}}<p class="muted">{{t "bills.nothing_overdue"}}</p>{{end}}
+</section>
+<section aria-labelledby="h-soon">
+<h2 id="h-soon">{{t "bills.due_soon" .Data.R.Days}}</h2>
+{{if .Data.R.DueSoon}}
+<div class="scroll">
+<table>
+<caption>{{t "bills.due_soon" .Data.R.Days}}</caption>
+<thead><tr><th scope="col">{{t "bill.number"}}</th><th scope="col">{{t "bill.vendor"}}</th><th scope="col">{{t "f.status"}}</th><th scope="col">{{t "f.due"}}</th><th scope="col">{{t "f.total"}}</th></tr></thead>
+<tbody>
+{{range .Data.R.DueSoon}}<tr><th scope="row"><a href="/bills/{{.ID}}">{{.SupplierNumber}}</a></th><td>{{index $names .VendorID}}</td><td>{{template "billstatus" .Status}}</td><td>{{.DueDate}}</td><td class="num">{{amt .TotalMinor .Currency}}</td></tr>
+{{end}}
+</tbody>
+</table>
+</div>
+{{else}}<p class="muted">{{t "bills.nothing_due"}}</p>{{end}}
+</section>
+{{end}}

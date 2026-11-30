@@ -183,7 +183,7 @@ func (s *Store) importParty(ctx context.Context, tx *sql.Tx, a *Principal, row c
 	}
 	if !isNew && cur.Kind == "customer" && slices.Contains(changed, "kind") {
 		if err := mustStayVendor(ctx, tx, id); errors.Is(err, errMustStayVendor) {
-			item.Error("kind", "the party has purchase orders and must stay a vendor")
+			item.Error("kind", "the party has purchase orders or bills and must stay a vendor")
 			return nil
 		} else if err != nil {
 			return err
