@@ -182,6 +182,12 @@ func TestCreateApprovalIsIdempotentAndScoped(t *testing.T) {
 		t.Fatalf("no approver: %d", resp.StatusCode)
 	}
 
+	// who the module excludes cannot be asked: the only approver excluded leaves nobody
+	body["requester"], body["exclude"] = "user:emp", []string{"user:boss"}
+	if resp, out = p.call("POST", "/v1/approvals", "tok-expenses", map[string]string{"Idempotency-Key": "k-5"}, body); resp.StatusCode != 422 {
+		t.Fatalf("excluded approver: %d %s", resp.StatusCode, out)
+	}
+
 	// read: the owner sees it, another module gets 404 (not 403: no oracle for ids)
 	if resp, out = p.call("GET", "/v1/approvals/"+created.ID, "tok-expenses", nil, nil); resp.StatusCode != 200 || !strings.Contains(out, `"status":"pending"`) {
 		t.Fatalf("get: %d %s", resp.StatusCode, out)

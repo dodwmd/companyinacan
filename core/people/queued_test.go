@@ -4,6 +4,7 @@ package people
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"log/slog"
 	"strings"
@@ -78,6 +79,9 @@ func TestTimeOffIsDecidedByTheEngine(t *testing.T) {
 	if got := a.Title + string(a.Payload); strings.Contains(got, "2026-03") || strings.Contains(got, "vacation") || strings.Contains(got, "private") {
 		t.Fatalf("leaked: %s", got)
 	}
+	if len(a.Exclude) != 1 || a.Exclude[0] != "user:zed" {
+		t.Fatalf("excluded %v", a.Exclude)
+	}
 	if !strings.Contains(string(a.Payload), `"/timeoff/`+lr.ID+`"`) {
 		t.Fatalf("no link to the module: %s", a.Payload)
 	}
@@ -127,6 +131,27 @@ func TestTimeOffRejectedSelfApprovedAndWithdrawn(t *testing.T) {
 	x.sync()
 	if got := x.core.Requests()[n-1].Status; got != "cancelled" {
 		t.Fatalf("in the inbox: %s", got)
+	}
+}
+
+// The person on leave who lets a delegate approve has not been approved by somebody else.
+func TestADelegationDoesNotApproveOnesOwnLeave(t *testing.T) {
+	x := newEngineEnv(t)
+	lr := x.submit(x.zed, x.vac, "2026-03-23", "2026-03-23")
+	x.sync()
+	ev, ok := x.core.DecideBy(x.core.Requests()[0].ID, "approved", "user:carol")
+	if !ok {
+		t.Fatal("no approval")
+	}
+	var data map[string]any
+	x.must(json.Unmarshal(ev.Data, &data))
+	data["on_behalf_of"] = []string{"user:zed"}
+	var err error
+	ev.Data, err = json.Marshal(data)
+	x.must(err)
+	x.must(x.s.CanEventHandler()(x.ctx, ev))
+	if got := x.get(lr.ID); got.Status != "rejected" {
+		t.Fatalf("%+v", got)
 	}
 }
 

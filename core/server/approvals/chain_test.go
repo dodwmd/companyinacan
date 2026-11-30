@@ -81,6 +81,9 @@ func TestExcludedSubjectsAndDelegation(t *testing.T) {
 	if waiting("user:fin1", r.ID) || !waiting("user:fin2", r.ID) {
 		t.Fatal("offered to the excluded, or not to the others")
 	}
+	if x.notes.to("user:fin1", "approval.requested") != 0 || x.notes.to("user:fin2", "approval.requested") != 1 {
+		t.Fatalf("notified the excluded, or not the others: %+v", x.notes.notices)
+	}
 	if err := x.decide(r.ID, "user:fin1", "approve"); !errors.Is(err, ErrSelfApproval) {
 		t.Fatalf("excluded decided: %v", err)
 	}
@@ -112,6 +115,22 @@ func TestExcludedSubjectsAndDelegation(t *testing.T) {
 	if _, _, err := x.e.Create(ctx, CreateRequest{ModuleID: exp, Type: "expense", Requester: "user:emp", IdempotencyKey: "x3", DefaultChain: []string{"finance"},
 		Exclude: []string{"user:fin1", "user:fin2", "user:fin3"}}); !errors.Is(err, ErrNoApprover) {
 		t.Fatalf("%v", err)
+	}
+}
+
+// The exclusion also staffs the later stages: one that only excluded people could decide is refused.
+func TestExcludedSubjectsInALaterStage(t *testing.T) {
+	x := newEnv(t)
+	r, _, err := x.e.Create(context.Background(), CreateRequest{ModuleID: exp, Type: "expense", Requester: "user:emp", IdempotencyKey: "l1",
+		DefaultChain: []string{"legal", "finance"}, Exclude: []string{"user:fin1", "user:fin2", "user:fin3"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := x.decide(r.ID, "user:lawyer", "approve"); err != nil {
+		t.Fatal(err)
+	}
+	if got := x.status(r.ID); got != "rejected" {
+		t.Fatalf("%s", got)
 	}
 }
 

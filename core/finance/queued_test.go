@@ -7,11 +7,13 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/dodwmd/companyinacan/core/modapproval"
+	"github.com/dodwmd/companyinacan/core/modclient"
 	"github.com/dodwmd/companyinacan/core/modclient/fakecore"
 )
 
@@ -83,6 +85,9 @@ func TestExpenseIsDecidedByTheEngine(t *testing.T) {
 	if err := json.Unmarshal(a.Payload, &payload); err != nil || payload["module_path"] != "/expenses/"+id(x.ID) {
 		t.Fatalf("payload %s", a.Payload)
 	}
+	if len(a.Exclude) != 1 || a.Exclude[0] != "user:alice" {
+		t.Fatalf("excluded %v", a.Exclude)
+	}
 	if strings.Contains(a.Title+string(a.Payload), "Jane") {
 		t.Fatalf("free text left finance: %s %s", a.Title, a.Payload)
 	}
@@ -148,11 +153,28 @@ func TestAnEditorsApprovalIsNotApplied(t *testing.T) {
 	if err := json.Unmarshal(a.Payload, &payload); err != nil || payload["hours"] != "1:30" {
 		t.Fatalf("payload %s", a.Payload)
 	}
+	if len(a.Exclude) != 0 { // none of its module-token subjects is an account
+		t.Fatalf("excluded %v", a.Exclude)
+	}
 	e.decided(core, a.ID, "approved", bootstrapSubject) // the admin token that created the sheet
 	var got Timesheet
 	e.must(200, adminTok, "GET", "/v1/timesheets/"+id(sh.ID), nil, &got)
 	if got.Status == TsApproved {
 		t.Fatalf("the creator's approval was applied: %+v", got)
+	}
+}
+
+// The engine is told whose timesheet it is, so that it neither asks nor offers them.
+func TestATimesheetExcludesItsAccounts(t *testing.T) {
+	e, core := queueEnv(t)
+	var sh Timesheet
+	e.must(201, adminPAT, "POST", "/v1/timesheets", obj{"owner": "user:dora", "week_start": monday(e)}, &sh)
+	e.must(200, adminPAT, "PUT", "/v1/timesheets/"+id(sh.ID)+"/entries", obj{"entries": []obj{{"day": sh.WeekStart, "project": "ACME", "minutes": 90}}}, nil)
+	e.must(200, adminPAT, "POST", "/v1/timesheets/"+id(sh.ID)+"/submit", nil, nil)
+	e.mustSync()
+	got := core.Requests()[0].Exclude
+	if !slices.Contains(got, "user:dora") || !slices.Contains(got, "user:alice") {
+		t.Fatalf("excluded %v", got)
 	}
 }
 
@@ -405,30 +427,43 @@ func TestALostDecisionIsAskedAgain(t *testing.T) {
 	}
 }
 
-// A creator who lets a delegate approve is still the creator; and the engine is told who they are.
+// A creator or requester who lets a delegate approve is still that; and the engine is told who made
+// the record.
 func TestADelegationDoesNotGetRoundTheCreator(t *testing.T) {
-	e, core := queueEnv(t)
-	vendor := e.party(adminTok, "Parts Co", "vendor")
-	var po PurchaseOrder
-	e.must(201, writerPAT, "POST", "/v1/purchase-orders", obj{"vendor_id": vendor, "lines": []obj{line("Widgets", 1000, 5000)}}, &po)
-	var ap CoreApproval
-	e.must(200, bobWriter, "POST", "/v1/purchase-orders/"+id(po.ID)+"/request-approval", nil, &ap)
-	if got := core.Requests()[0].Exclude; len(got) != 1 || got[0] != "user:alice" {
-		t.Fatalf("excluded %v", got)
+	// alice made the draft, bob asked for the approval.
+	for _, delegator := range []string{"user:alice", "user:bob"} {
+		e, core := queueEnv(t)
+		vendor := e.party(adminTok, "Parts Co", "vendor")
+		var po PurchaseOrder
+		e.must(201, writerPAT, "POST", "/v1/purchase-orders", obj{"vendor_id": vendor, "lines": []obj{line("Widgets", 1000, 5000)}}, &po)
+		var ap CoreApproval
+		e.must(200, bobWriter, "POST", "/v1/purchase-orders/"+id(po.ID)+"/request-approval", nil, &ap)
+		if got := core.Requests()[0].Exclude; len(got) != 1 || got[0] != "user:alice" {
+			t.Fatalf("excluded %v", got)
+		}
+		if code := e.deliver(t, onBehalfOf(t, core, ap.ApprovalID, "user:carol", delegator)); code != 204 {
+			t.Fatal(code)
+		}
+		var got PurchaseOrder
+		e.must(200, adminTok, "GET", "/v1/purchase-orders/"+id(po.ID), nil, &got)
+		if got.Status != PoDraft {
+			t.Fatalf("approved on behalf of %s: %+v", delegator, got)
+		}
 	}
-	ev, _ := core.DecideBy(ap.ApprovalID, "approved", "user:carol")
+}
+
+// onBehalfOf is can-core's decision event for an approval that by gave for delegator.
+func onBehalfOf(t *testing.T, core *fakecore.Core, approvalID, by, delegator string) modclient.Event {
+	t.Helper()
+	ev, ok := core.DecideBy(approvalID, "approved", by)
+	if !ok {
+		t.Fatalf("no approval %s", approvalID)
+	}
 	var data map[string]any
 	if err := json.Unmarshal(ev.Data, &data); err != nil {
 		t.Fatal(err)
 	}
-	data["on_behalf_of"] = []string{"user:alice"}
+	data["on_behalf_of"] = []string{delegator}
 	ev.Data, _ = json.Marshal(data)
-	if code := e.deliver(t, ev); code != 204 {
-		t.Fatal(code)
-	}
-	var got PurchaseOrder
-	e.must(200, adminTok, "GET", "/v1/purchase-orders/"+id(po.ID), nil, &got)
-	if got.Status != PoDraft {
-		t.Fatalf("approved for its creator: %+v", got)
-	}
+	return ev
 }

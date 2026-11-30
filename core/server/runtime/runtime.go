@@ -631,8 +631,8 @@ func loginPolicy(cfg Config) auth.Policy {
 	return p
 }
 
-// activeAccount reports whether a user:<name> subject is an account that can sign in: known, set up
-// and not disabled.
+// activeAccount reports whether a user:<name> subject is an account that can sign in: known, not
+// disabled, and set up or linked to an external identity.
 func activeAccount(db *store.DB) func(context.Context, string) (bool, error) {
 	return func(ctx context.Context, subject string) (bool, error) {
 		name, ok := strings.CutPrefix(subject, "user:")
@@ -646,7 +646,7 @@ func activeAccount(db *store.DB) func(context.Context, string) (bool, error) {
 		if err != nil {
 			return false, err
 		}
-		return a.DisabledAt.IsZero() && !a.Pending, nil
+		return a.DisabledAt.IsZero() && (!a.Pending || a.Linked), nil
 	}
 }
 
