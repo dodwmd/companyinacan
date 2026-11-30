@@ -38,6 +38,9 @@ attention, without opening every module.
 3. **Summary grants**: how can-core asks on behalf of a person (below). No new credential is configured,
    stored or rotated.
 
+The "needs attention" table is since defined by [`specs/073-attention-list`](../073-attention-list/spec.md): it holds only
+what the person can act on, and more than the figures above.
+
 ## How can-core authenticates to a module on behalf of a user
 
 A **summary grant** is the launch-ticket and introspection pattern applied to one read:

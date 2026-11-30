@@ -367,6 +367,13 @@ func (s *Service) List(ctx context.Context, limit int) ([]Message, error) {
 	return out, rows.Err()
 }
 
+// Stuck counts the given-up messages that can still be sent again, and the messages waiting to be
+// sent.
+func (s *Service) Stuck(ctx context.Context) (requeueable, pending int, err error) {
+	err = s.db.QueryRowContext(ctx, `SELECT COALESCE(SUM(status='dead' AND recipient<>''), 0), COALESCE(SUM(status='pending'), 0) FROM email_outbox`).Scan(&requeueable, &pending)
+	return requeueable, pending, err
+}
+
 // Requeue gives a dead message that still has its content a fresh set of attempts.
 func (s *Service) Requeue(ctx context.Context, by, id string) error {
 	now := s.Now().Unix()

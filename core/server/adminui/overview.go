@@ -10,12 +10,12 @@ import (
 
 	"github.com/dodwmd/companyinacan/core/backup"
 	"github.com/dodwmd/companyinacan/core/server/overview"
-	"github.com/dodwmd/companyinacan/core/server/rbac"
 )
 
 // The business overview (specs/053-business-overview): a few aggregate figures per module and what
-// needs attention. It is open to every signed-in person and shows each only what they may see: the
-// module figures come from the modules themselves, which apply their own rules to the viewer.
+// needs attention (attention.go). It is open to every signed-in person and shows each only what they
+// may see: the module figures come from the modules themselves, which apply their own rules to the
+// viewer.
 
 // backupStale is how old the last database dump may be before the page says so (dumps run daily).
 const backupStale = 36 * time.Hour
@@ -47,8 +47,10 @@ type overviewRow struct {
 	Amounts   []string
 	Attention bool
 	Link      *overviewLink
-	// Module is set in the "needs attention" list only.
-	Module string
+	// Module (the area) and Unknown are set in the "needs attention" list only. Unknown means the
+	// source could not be read: it is never shown as nothing to do.
+	Module  string
+	Unknown bool
 }
 
 type overviewSection struct {
@@ -65,74 +67,8 @@ type overviewData struct {
 	Failed bool
 	// Incomplete means something that may need attention is missing from the page.
 	Incomplete bool
-}
-
-func (s *Server) overviewPage(w http.ResponseWriter, r *http.Request, sc *sessionCtx) {
-	ctx, me := r.Context(), subjectOf(sc)
-	d := overviewData{}
-	// A part that cannot be read is said to be unavailable, never left out as if there were nothing.
-	platform, err := s.allowed(r, sc, rbac.PermView)
-	if err != nil {
-		s.Log.Error("overview: cannot read the person's rights", "error", err)
-		platform, d.Failed = false, true
-	}
-
-	// What can-core itself knows.
-	if s.Approvals != nil {
-		sec := overviewSection{ID: "approvals", Name: s.msg("nav.approvals")}
-		if waiting, err := s.Approvals.Waiting(ctx, me, maxWaiting); err != nil {
-			s.Log.Error("overview: cannot read approvals", "error", err)
-			sec.Unavailable = true
-		} else {
-			n := strconv.Itoa(len(waiting))
-			if len(waiting) >= maxWaiting {
-				n += "+"
-			}
-			sec.Rows = []overviewRow{{Label: s.msg("ov.approvals"), Value: n, Attention: len(waiting) > 0, Link: &overviewLink{Href: "/approvals", Name: s.msg("nav.approvals")}}}
-		}
-		d.Sections = append(d.Sections, sec)
-	}
-
-	if s.Overview != nil {
-		apps := map[string]string{}
-		if s.Tickets != nil {
-			list, err := s.Tickets.Apps(ctx, me)
-			if err != nil { // only the links are lost
-				s.Log.Error("overview: cannot list the apps", "error", err)
-			}
-			for _, a := range list {
-				apps[a.ID] = a.Name
-			}
-		}
-		mods, err := s.Overview.Collect(ctx, me)
-		if err != nil {
-			s.Log.Error("overview failed", "error", err)
-			d.Failed = true
-		}
-		for _, m := range mods {
-			sec := overviewSection{ID: m.ID, Name: m.Name, Unavailable: m.Unavailable, At: m.At}
-			for _, v := range m.Values {
-				sec.Rows = append(sec.Rows, s.overviewRow(m, v, apps, platform, sc.Session.CSRF))
-			}
-			d.Sections = append(d.Sections, sec)
-		}
-	}
-
-	if platform && s.Mod != nil && s.Mod.LastDump != nil {
-		d.Sections = append(d.Sections, s.backupSection(s.Mod.LastDump))
-	}
-
-	d.Incomplete = d.Failed
-	for _, sec := range d.Sections {
-		d.Incomplete = d.Incomplete || sec.Unavailable
-		for _, row := range sec.Rows {
-			if row.Attention {
-				row.Module = sec.Name
-				d.Attention = append(d.Attention, row)
-			}
-		}
-	}
-	s.render(w, r, http.StatusOK, "overview.html", s.page(r, sc, "overview", s.msg("ov.title"), d))
+	// NotChecked names what no source here covers, told to people who run the platform.
+	NotChecked []string
 }
 
 func (s *Server) overviewRow(m overview.Module, v overview.Value, apps map[string]string, platform bool, csrf string) overviewRow {
@@ -156,11 +92,11 @@ func (s *Server) overviewRow(m overview.Module, v overview.Value, apps map[strin
 }
 
 // backupSection reports the last database dump run, which is all can-core knows about backups: the
-// off-site copy is made on the server and is checked there (can status, docs/backup-restore.md).
-func (s *Server) backupSection(last func() (backup.DumpRun, error)) overviewSection {
+// off-site copy is made on the server and is checked there (can status, docs/backup-restore.md). It
+// is also what the "needs attention" list says about backups.
+func (s *Server) backupSection(run backup.DumpRun, err error) overviewSection {
 	sec := overviewSection{ID: "backup", Name: s.msg("ov.backup")}
 	row := overviewRow{Label: s.msg("ov.backup_last"), Link: &overviewLink{Href: "/status", Name: s.msg("ov.backup_status")}}
-	run, err := last()
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
 		row.Value, row.Attention = s.msg("ov.backup_none"), true
@@ -181,6 +117,8 @@ func (s *Server) backupSection(last func() (backup.DumpRun, error)) overviewSect
 				skipped = append(skipped, k.ID)
 			}
 			row.Value, row.Attention = s.msg("ov.backup_skipped", at, strings.Join(skipped, ", ")), true
+		case len(run.Warnings) > 0:
+			row.Value, row.Attention = s.msg("ov.backup_warnings", at), true
 		default:
 			row.Value = s.msg("ov.backup_ok", at)
 		}

@@ -33,7 +33,7 @@ func newOverviewUI(t *testing.T) (*pui, *int) {
 	p := newPUI(t)
 	ctx := context.Background()
 	for _, id := range []string{"finance", "work"} {
-		m := config.Module{ID: id, Name: strings.ToUpper(id[:1]) + id[1:], Version: "1.0.0", Permissions: []string{id + ".read"}}
+		m := config.Module{ID: id, Name: strings.ToUpper(id[:1]) + id[1:], Version: "1.0.0", Permissions: []string{id + ".read", id + ".write"}}
 		m.Runtime.Subdomain = id
 		m.Runtime.WebLogin = &config.WebLogin{ViaSubdomain: true}
 		if err := p.db.UpsertModule(ctx, store.Module{ID: id, Version: "1.0.0", Namespace: "mod-" + id, ServiceAccount: id, State: store.StateEnabled, HMACSecret: "s", Manifest: m}, nil, nil); err != nil {
@@ -47,13 +47,13 @@ func newOverviewUI(t *testing.T) (*pui, *int) {
 			{"key":"invoices.outstanding","count":5,"amounts":[{"currency":"AUD","minor":999900}]},{"key":"contracts.expiring","count":0}]}`))
 	}))
 	t.Cleanup(fin.Close)
-	rights := map[string]bool{"user:carol finance.read": true, "user:carol work.read": true, "user:alice work.read": true}
+	rights := map[string]bool{"user:carol finance.read": true, "user:carol finance.write": true, "user:carol work.read": true, "user:alice work.read": true}
 	tickets := &ticket.Service{DB: p.db, Audit: p.audit, Now: func() time.Time { return *p.now }, Launcher: ticket.Launcher{Domain: "example.org"},
 		Holds: func(_ context.Context, subject, perm string) (bool, error) { return rights[subject+" "+perm], nil }}
 	p.ui.Tickets = tickets
 	p.ui.Overview = &overview.Service{Registry: providers{{ModuleID: "finance", URL: fin.URL}, {ModuleID: "work", URL: "http://127.0.0.1:1"}},
 		DB: p.db, Grants: tickets, Now: p.ui.Now, Log: p.ui.Log}
-	p.ui.Mod = &modmgr.Service{LastDump: func() (backup.DumpRun, error) { return backup.DumpRun{}, fs.ErrNotExist }}
+	p.ui.Mod = &modmgr.Service{DB: p.db, LastDump: func() (backup.DumpRun, error) { return backup.DumpRun{}, fs.ErrNotExist }}
 	cli := rbac.New(p.db, p.audit, rbac.Options{BreakGlass: true})
 	if err := cli.Grant(ctx, rbac.CLIActor, "user:carol", "auditor", ""); err != nil {
 		t.Fatal(err)

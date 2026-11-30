@@ -1,5 +1,7 @@
 package overview
 
+import "slices"
+
 // Figure describes one key of summary.v1 as can-core shows it. Everything a person reads (labels,
 // links) comes from can-core: a module supplies numbers only.
 type Figure struct {
@@ -14,30 +16,42 @@ type Figure struct {
 	Unit string
 	// Path is the page of the module's own UI that shows the records ("" when it has none).
 	Path string
+	// Act lists the module permissions that let a person resolve what an Attention figure counts: it
+	// is in their "needs attention" list only if they hold one of them (specs/073-attention-list).
+	// Empty means the module reports the figure only to people who can act on it, or that can-core
+	// decides (forms, whose leads are worked in the admin UI).
+	Act []string
 }
 
 // Figures are the keys of summary.v1 in display order (modules in the order shown). A test keeps
 // them equal to schemas/capabilities/summary.v1.json.
 var Figures = []Figure{
 	{Key: "leads.new", Module: "forms", Attention: true},
-	{Key: "invoices.overdue", Module: "finance", Attention: true, Money: true, Path: "/invoices"},
+	{Key: "invoices.overdue", Module: "finance", Attention: true, Money: true, Path: "/invoices", Act: financeAct},
 	{Key: "invoices.outstanding", Module: "finance", Money: true, Path: "/reports/aging"},
-	{Key: "contracts.awaiting_signature", Module: "finance", Attention: true, Path: "/contracts"},
-	{Key: "contracts.expiring", Module: "finance", Attention: true, Path: "/contracts"},
-	{Key: "work.urgent_overdue", Module: "work", Attention: true, Path: "/"},
+	{Key: "contracts.awaiting_signature", Module: "finance", Attention: true, Path: "/contracts", Act: financeAct},
+	{Key: "contracts.expiring", Module: "finance", Attention: true, Path: "/contracts", Act: financeAct},
+	{Key: "work.urgent_overdue", Module: "work", Attention: true, Path: "/", Act: []string{"work.write", "work.admin"}},
 	{Key: "work.urgent_open", Module: "work", Path: "/"},
 	{Key: "people.headcount", Module: "people", Path: "/people"},
 	{Key: "people.off_today", Module: "people", Path: "/timeoff/calendar"},
 	{Key: "requisitions.open", Module: "jobs", Path: "/jobs"},
-	{Key: "applications.new", Module: "jobs", Attention: true, Path: "/jobs"},
-	{Key: "interviews.due", Module: "jobs", Attention: true, Path: "/interviews"},
-	{Key: "grants.pending_approval", Module: "equity", Attention: true, Path: "/company"},
+	{Key: "applications.new", Module: "jobs", Attention: true, Path: "/jobs", Act: []string{"ats.write", "jobs.admin"}},
+	{Key: "interviews.due", Module: "jobs", Attention: true, Path: "/interviews", Act: []string{"ats.interview", "ats.write", "jobs.admin"}},
+	{Key: "grants.pending_approval", Module: "equity", Attention: true, Path: "/company", Act: []string{"equity.board"}},
 	{Key: "vesting.upcoming", Module: "equity", Path: "/company"},
 	{Key: "storage.company", Module: "files", Unit: "MiB", Path: "/admin/files"},
 	{Key: "storage.managed", Module: "files", Unit: "MiB", Path: "/"},
 	{Key: "files.retention_ending", Module: "files", Attention: true, Path: "/"},
 	{Key: "filings.overdue", Module: "entity", Attention: true},
 	{Key: "filings.upcoming", Module: "entity", Attention: true},
+}
+
+var financeAct = []string{"finance.write", "finance.admin"}
+
+// ActionableBy reports whether someone holding permissions in the figure's module can resolve it.
+func (f Figure) ActionableBy(permissions []string) bool {
+	return len(f.Act) == 0 || slices.ContainsFunc(f.Act, func(p string) bool { return slices.Contains(permissions, p) })
 }
 
 func figureOf(module, key string) (Figure, int, bool) {

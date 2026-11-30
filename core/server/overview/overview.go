@@ -77,6 +77,8 @@ type Module struct {
 	ID, Name string
 	// Unavailable means the module did not give a usable answer in time.
 	Unavailable bool
+	// Permissions are what the viewer holds in the module; nil when that could not be read.
+	Permissions []string
 	Values      []Value
 	// At is when the figures were obtained.
 	At time.Time
@@ -194,7 +196,9 @@ func (s *Service) Collect(ctx context.Context, subject string) ([]Module, error)
 		wg.Add(1)
 		go func(i int, id, name string) {
 			defer wg.Done()
-			out[i] = s.shared(ctx, client, subject, id, name, url, key)
+			m := s.shared(ctx, client, subject, id, name, url, key)
+			m.Permissions = perms
+			out[i] = m
 		}(i, p.ModuleID, name)
 	}
 	wg.Wait()
