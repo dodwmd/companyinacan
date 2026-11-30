@@ -78,6 +78,8 @@ type createApprovalBody struct {
 	// Manager is the requester's manager (user:<name>). Only the provider of `directory`, which owns
 	// the reporting lines, may say it.
 	Manager string `json:"manager,omitempty"`
+	// Exclude names who made or owns the record: they may not decide, like the requester.
+	Exclude []string `json:"exclude,omitempty"`
 }
 
 type approvalView struct {
@@ -130,7 +132,7 @@ func (s *Server) createApproval(w http.ResponseWriter, r *http.Request, m store.
 		return
 	}
 	req, created, err := s.Approvals.Create(r.Context(), approvals.CreateRequest{
-		Manager:  b.Manager,
+		Manager: b.Manager, Exclude: b.Exclude,
 		ModuleID: m.ID, Type: b.Type, Requester: b.Requester, Ref: b.Ref, Title: b.Title, Amount: b.Amount, Payload: b.Payload,
 		IdempotencyKey: r.Header.Get("Idempotency-Key"), DefaultChain: decl.chain,
 	})

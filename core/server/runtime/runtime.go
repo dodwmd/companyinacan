@@ -310,7 +310,7 @@ func Run(ctx context.Context, cfg Config, log *slog.Logger) error {
 	ntf := notify.New(db, notify.Options{Bus: bus, Roles: rb, Log: log, Mailer: email.NotifyMailer{S: mail}, Webhook: notify.HTTPWebhook{}, VAPIDKeyFile: cfg.VAPIDKeyFile, PushEndpointAllow: cfg.PushEndpointAllow, PushContact: pushContact(cfg.CompanyDomain)})
 	bus.SubscribeAll(ntf.HandleEvent)
 	lines := &approvals.DirectoryReportingLine{Resolver: reg, Token: adminui.FileToken(cfg.DirectoryTokenFile)}
-	eng := approvals.New(db, al, approvals.Deps{Roles: rb, Perms: rb, Lines: lines, Notifier: ntf, Bus: bus, Log: log})
+	eng := approvals.New(db, al, approvals.Deps{Roles: rb, Perms: rb, Lines: lines, Notifier: ntf, Bus: bus, Log: log, Active: activeAccount(db)})
 
 	pats := pat.New(db, al)
 	if d, err := strconv.Atoi(os.Getenv("CAN_PAT_MAX_TTL_DAYS")); err == nil && d >= 1 && d <= 365 {
@@ -629,6 +629,25 @@ func loginPolicy(cfg Config) auth.Policy {
 	p := auth.DefaultPolicy
 	p.HardLock = cfg.TrustProxy
 	return p
+}
+
+// activeAccount reports whether a user:<name> subject is an account that can sign in: known, set up
+// and not disabled.
+func activeAccount(db *store.DB) func(context.Context, string) (bool, error) {
+	return func(ctx context.Context, subject string) (bool, error) {
+		name, ok := strings.CutPrefix(subject, "user:")
+		if !ok {
+			return false, nil
+		}
+		a, err := db.AccountByName(ctx, name)
+		if errors.Is(err, store.ErrNotFound) {
+			return false, nil
+		}
+		if err != nil {
+			return false, err
+		}
+		return a.DisabledAt.IsZero() && !a.Pending, nil
+	}
 }
 
 // pushContact is the VAPID `sub` claim: an https URL on the company's own domain when it is known

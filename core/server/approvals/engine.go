@@ -52,8 +52,10 @@ type Deps struct {
 	Lines    ReportingLine
 	Notifier Notifier
 	Bus      Publisher
-	Log      *slog.Logger
-	Now      func() time.Time
+	// Active reports whether a subject is an account that can sign in. nil: every subject is.
+	Active func(ctx context.Context, subject string) (bool, error)
+	Log    *slog.Logger
+	Now    func() time.Time
 }
 
 // Engine is the approval engine.
@@ -128,7 +130,7 @@ func contains(l []string, s string) bool {
 
 // resolve turns approver specs into a set and reports whether enough people could act: at least
 // quorum distinct approvers other than the requester.
-func (e *Engine) resolve(ctx context.Context, module string, specs []config.Approver, requester string, quorum int) (approverSet, bool, error) {
+func (e *Engine) resolve(ctx context.Context, module string, specs []config.Approver, requester string, quorum int, excluded ...string) (approverSet, bool, error) {
 	var set approverSet
 	people := map[string]bool{}
 	big := false
@@ -166,15 +168,18 @@ func (e *Engine) resolve(ctx context.Context, module string, specs []config.Appr
 		}
 	}
 	delete(people, requester)
+	for _, x := range excluded {
+		delete(people, x)
+	}
 	return set, big || len(people) >= quorum, nil
 }
 
-func (e *Engine) resolveStep(ctx context.Context, module string, s config.ApprovalStep, requester string) (approverSet, error) {
+func (e *Engine) resolveStep(ctx context.Context, module string, s config.ApprovalStep, requester string, excluded []string) (approverSet, error) {
 	q := s.Quorum
 	if q < 1 {
 		q = 1
 	}
-	set, ok, err := e.resolve(ctx, module, s.Approvers, requester, q)
+	set, ok, err := e.resolve(ctx, module, s.Approvers, requester, q, excluded...)
 	if err != nil {
 		return set, err
 	}
@@ -182,7 +187,7 @@ func (e *Engine) resolveStep(ctx context.Context, module string, s config.Approv
 		return set, nil
 	}
 	if len(s.Fallback) > 0 {
-		set, ok, err = e.resolve(ctx, module, s.Fallback, requester, q)
+		set, ok, err = e.resolve(ctx, module, s.Fallback, requester, q, excluded...)
 		if err != nil {
 			return set, err
 		}
@@ -217,6 +222,9 @@ func requestHash(r CreateRequest) string {
 	if r.Manager != "" { // only then, so a repeat of a request made before this field still matches
 		parts = append(parts, r.Manager)
 	}
+	if len(r.Exclude) > 0 {
+		parts = append(parts, r.Exclude)
+	}
 	b, _ := json.Marshal(parts)
 	h := sha256.Sum256(b)
 	return hex.EncodeToString(h[:])
@@ -231,6 +239,14 @@ func (r *CreateRequest) validate() error {
 	}
 	if r.Manager != "" && !rbac.ValidSubject(r.Manager) {
 		return fmt.Errorf("%w: manager must be user:<name> or party:<id>", ErrInvalid)
+	}
+	if len(r.Exclude) > maxExcluded {
+		return fmt.Errorf("%w: at most %d excluded subjects", ErrInvalid, maxExcluded)
+	}
+	for _, x := range r.Exclude {
+		if !rbac.ValidSubject(x) {
+			return fmt.Errorf("%w: excluded subjects are user:<name> or party:<id>", ErrInvalid)
+		}
 	}
 	if r.IdempotencyKey == "" || len(r.IdempotencyKey) > 200 {
 		return fmt.Errorf("%w: idempotency key is required (at most 200 characters)", ErrInvalid)
@@ -250,6 +266,8 @@ func (r *CreateRequest) validate() error {
 	}
 	return nil
 }
+
+const maxExcluded = 20
 
 // The most new approval requests one module may open.
 const (
@@ -297,8 +315,19 @@ func (e *Engine) Create(ctx context.Context, cr CreateRequest) (Request, bool, e
 		return Request{}, false, err
 	}
 	if cr.Manager != "" {
-		pol = nameManager(pol, cr.Manager)
+		// A manager without an account that can sign in would leave the request waiting for nobody:
+		// the policy's fallback decides instead.
+		active := true
+		if e.d.Active != nil {
+			if active, err = e.d.Active(ctx, cr.Manager); err != nil {
+				return Request{}, false, fmt.Errorf("%w: %v", ErrResolver, err)
+			}
+		}
+		if active {
+			pol = nameManager(pol, cr.Manager)
+		}
 	}
+	pol.Excluded = cr.Exclude
 	// Build the steps and staff the first stage before writing anything.
 	var rows []stepRow
 	stage := -1
@@ -321,7 +350,7 @@ func (e *Engine) Create(ctx context.Context, cr CreateRequest) (Request, bool, e
 	}
 	for i := range rows {
 		if rows[i].stage == first && rows[i].status == "waiting" {
-			set, err := e.resolveStep(ctx, cr.ModuleID, pol.Steps[i], cr.Requester)
+			set, err := e.resolveStep(ctx, cr.ModuleID, pol.Steps[i], cr.Requester, pol.Excluded)
 			if err != nil {
 				return Request{}, false, err
 			}
@@ -425,6 +454,14 @@ func (e *Engine) notifyApprovers(ctx context.Context, r Request, step int, set a
 		}
 	}
 	delete(subjects, r.Requester)
+	excluded, err := e.excluded(ctx, r.ID)
+	if err != nil {
+		e.d.Log.Error("reading who may not decide failed", "request", r.ID, "error", err)
+		return
+	}
+	for _, x := range excluded {
+		delete(subjects, x)
+	}
 	for s := range subjects {
 		_, _, err := e.d.Notifier.Notify(ctx, notify.Notice{Subject: s, Type: typ, DedupeKey: fmt.Sprintf("%s:%s:%d", r.ID, typ, step),
 			Data: map[string]string{"request_id": r.ID, "approval_type": r.Type}, Link: "/approvals/" + r.ID, Module: r.ModuleID, Platform: true})
@@ -482,11 +519,31 @@ func (e *Engine) activeDelegators(ctx context.Context, subject string) ([]string
 	return out, rows.Err()
 }
 
+// excluded lists who, besides the requester, may not decide the request.
+func (e *Engine) excluded(ctx context.Context, id string) ([]string, error) {
+	var js string
+	if err := e.db.QueryRowContext(ctx, `SELECT policy_json FROM approval_requests WHERE id=?`, id).Scan(&js); err != nil {
+		return nil, err
+	}
+	var p config.ApprovalPolicy
+	if err := json.Unmarshal([]byte(js), &p); err != nil {
+		return nil, err
+	}
+	return p.Excluded, nil
+}
+
 // route finds the active step actor may vote on and on whose behalf.
 func (e *Engine) route(ctx context.Context, req Request, steps []Step, actor string) (step Step, onBehalf string, err error) {
 	delegators, err := e.activeDelegators(ctx, actor)
 	if err != nil {
 		return Step{}, "", err
+	}
+	excluded, err := e.excluded(ctx, req.ID)
+	if err != nil {
+		return Step{}, "", err
+	}
+	if contains(excluded, actor) {
+		return Step{}, "", ErrExcluded
 	}
 	selfBlocked := false
 	for _, s := range steps {
@@ -506,7 +563,7 @@ func (e *Engine) route(ctx context.Context, req Request, steps []Step, actor str
 			if err != nil {
 				return Step{}, "", err
 			}
-			if ok && d == req.Requester {
+			if ok && (d == req.Requester || contains(excluded, d)) {
 				selfBlocked = true
 			} else if ok {
 				return s, d, nil
@@ -591,7 +648,7 @@ func (e *Engine) Decide(ctx context.Context, id, actor, decision, comment string
 						if s.Stage != next || s.Status != "waiting" {
 							continue
 						}
-						set, err := e.resolveStep(ctx, req.ModuleID, pol.Steps[i], req.Requester)
+						set, err := e.resolveStep(ctx, req.ModuleID, pol.Steps[i], req.Requester, pol.Excluded)
 						if errors.Is(err, ErrNoApprover) {
 							final, reason, activate = "rejected", "no_approver", nil
 							break
@@ -678,6 +735,23 @@ func (e *Engine) Decide(ctx context.Context, id, actor, decision, comment string
 	return req, nil
 }
 
+func (e *Engine) onBehalf(ctx context.Context, id string) []string {
+	rows, err := e.db.QueryContext(ctx, `SELECT DISTINCT on_behalf_of FROM approval_decisions WHERE request_id=? AND kind='approve' AND on_behalf_of<>'' ORDER BY on_behalf_of LIMIT 50`, id)
+	if err != nil {
+		e.d.Log.Error("reading delegated votes failed", "request", id, "error", err)
+		return nil
+	}
+	defer func() { _ = rows.Close() }()
+	var out []string
+	for rows.Next() {
+		var s string
+		if rows.Scan(&s) == nil {
+			out = append(out, s)
+		}
+	}
+	return out
+}
+
 // finished publishes the decided event and tells the requester.
 func (e *Engine) finished(ctx context.Context, r Request) {
 	approvers := []string{}
@@ -692,6 +766,10 @@ func (e *Engine) finished(ctx context.Context, r Request) {
 		_ = rows.Close()
 	}
 	extra := map[string]any{"outcome": r.Status, "approvers": approvers}
+	// Whom a delegate approved for: a module's rules about who may approve apply to them too.
+	if behalf := e.onBehalf(ctx, r.ID); len(behalf) > 0 {
+		extra["on_behalf_of"] = behalf
+	}
 	if r.DecidedAt != nil {
 		extra["decided_at"] = r.DecidedAt.UTC().Format(time.RFC3339)
 	}

@@ -144,6 +144,12 @@ Say this in the release notes of the first release that has it (specs/070-approv
 - Records already waiting are sent to the inbox by themselves, at most 90 an hour for each module, and the
   approvers are notified of each. Draft purchase orders need **Request approval**.
 - Integrations calling `/approve` or `/reject` get 409 while the engine has the record.
+- A time off request in the inbox carries only its id: **the dates and type are seen in People**, through
+  the request's "Open People" button. Give approvers a `people` role (`people:manager`, `people:hr`) and
+  expose People's web UI before approving the upgrade, or they decide without seeing the dates.
+- A manager without an account that can sign in is skipped when the request is made: HR or the owners
+  decide. A manager disabled later keeps the request: withdraw it in the inbox (it returns to draft) and
+  submit again.
 
 ## Cutting a release
 

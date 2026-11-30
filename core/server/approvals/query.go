@@ -231,12 +231,29 @@ func (e *Engine) Waiting(ctx context.Context, actor string, limit int) ([]Reques
 		args = append(args, argsOf(roles)...)
 	}
 	q += `))
+		AND NOT EXISTS (SELECT 1 FROM json_each(r.policy_json,'$.excluded') x WHERE x.value = ?)
 		AND NOT EXISTS (SELECT 1 FROM approval_decisions d WHERE d.request_id=r.id AND d.kind IN ('approve','reject') AND (d.actor IN (` + placeholders(len(subjects)) + `) OR d.on_behalf_of IN (` + placeholders(len(subjects)) + `)))
 		ORDER BY r.created_at DESC, r.id LIMIT ?`
+	args = append(args, actor)
 	args = append(args, argsOf(subjects)...)
 	args = append(args, argsOf(subjects)...)
 	args = append(args, clampLimit(limit))
-	return e.listRequests(ctx, q, args...)
+	out, err := e.listRequests(ctx, q, args...)
+	if err != nil || len(delegators) == 0 {
+		return out, err
+	}
+	// A delegation does not offer what its delegator may not decide.
+	kept := out[:0]
+	for _, r := range out {
+		d, err := e.load(ctx, r.ID)
+		if err != nil {
+			return nil, err
+		}
+		if e.CanAct(ctx, d.Detail, actor) {
+			kept = append(kept, r)
+		}
+	}
+	return kept, nil
 }
 
 func argsOf(l []string) []any {

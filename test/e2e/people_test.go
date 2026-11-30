@@ -134,13 +134,14 @@ func TestPeopleOneOnOneAndTimeOff(t *testing.T) {
 	if lid == "" {
 		t.Fatalf("could not find a free day for a leave request after 15 tries")
 	}
+	// The manager needs an account before the request is made: one without is not asked.
+	inbox := approverSession(t, "e2e-manager")
 	ann.Post(t, "/v1/leave-requests/"+lid+"/submit", nil).Expect(t, "ann submits", 200)
 	ben.Get(t, "/v1/leave-requests/"+lid).Expect(t, "a colleague cannot see the request", 404)
 	ann.Post(t, "/v1/leave-requests/"+lid+"/decision", map[string]any{"approve": true}).Expect(t, "nobody approves their own leave", 403)
 	// The decision is taken in can-core's approvals inbox (specs/070-approvals-inbox), by the manager the
 	// directory names; people does not decide around it.
 	mgr.Post(t, "/v1/leave-requests/"+lid+"/decision", map[string]any{"approve": true}).Expect(t, "not around the approval engine", 409)
-	inbox := approverSession(t, "e2e-manager")
 	decideInInbox(t, inbox, inInbox(t, inbox, "Time off request "+lid), "approve")
 	reaches(t, ann, "/v1/leave-requests/"+lid, "approved")
 	ben.Get(t, "/v1/people/"+annID+"/leave-balances").Expect(t, "a colleague cannot read balances", 403, 404)

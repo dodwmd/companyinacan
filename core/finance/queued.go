@@ -177,6 +177,7 @@ func (s *Store) approvalInput(ctx context.Context, r modapproval.Row) (modclient
 			return in, false, err
 		}
 		in.Title = fmt.Sprintf("Timesheet %d, week of %s", id, t.WeekStart)
+		in.Exclude = modapproval.Accounts(t.Owner, t.CreatedBy, t.updatedBy, t.submittedBy)
 		payload = map[string]string{"week_start": t.WeekStart, "hours": fmt.Sprintf("%d:%02d", t.TotalMinutes/60, t.TotalMinutes%60), "module_path": fmt.Sprintf("/timesheets/%d", id)}
 	case apExpense:
 		e, err := s.loadExpense(ctx, s.db, &Principal{}, id)
@@ -187,6 +188,7 @@ func (s *Store) approvalInput(ctx context.Context, r modapproval.Row) (modclient
 			return in, false, err
 		}
 		in.Title, in.Amount = fmt.Sprintf("Expense %d", id), e.AmountMinor
+		in.Exclude = modapproval.Accounts(e.Owner)
 		payload = map[string]string{"currency": e.Currency, "category": e.Category, "incurred_on": e.IncurredOn, "module_path": fmt.Sprintf("/expenses/%d", id)}
 	case apPurchaseOrder:
 		po, err := s.loadPO(ctx, s.db, &Principal{}, id)
@@ -197,6 +199,7 @@ func (s *Store) approvalInput(ctx context.Context, r modapproval.Row) (modclient
 			return in, false, err
 		}
 		in.Title, in.Amount = fmt.Sprintf("Purchase order draft %d", id), po.TotalMinor
+		in.Exclude = modapproval.Accounts(po.CreatedBy, po.updatedBy)
 		payload = map[string]string{"currency": po.Currency, "module_path": fmt.Sprintf("/purchase-orders/%d", id)}
 	default:
 		return in, false, nil
@@ -316,14 +319,14 @@ func (s *Store) applyDecision(ctx context.Context, d modapproval.Decision) error
 		if d.Outcome != "approved" && d.Outcome != "rejected" { // cancelled or expired: ask again
 			return s.giveBack(ctx, tx, row, id, d)
 		}
-		if approve && (by == "" || slices.ContainsFunc(d.Approvers, func(x string) bool { return sameSubject(x, row.Requester) })) {
+		if approve && (by == "" || slices.ContainsFunc(d.Everyone(), func(x string) bool { return sameSubject(x, row.Requester) })) {
 			approve, reason, kept.status = false, sodReason, modapproval.Rejected
 		}
 		if by == "" {
 			by = "can-core"
 		}
 		sentBack := func(involved ...string) {
-			if approve && slices.ContainsFunc(d.Approvers, func(x string) bool {
+			if approve && slices.ContainsFunc(d.Everyone(), func(x string) bool {
 				return slices.ContainsFunc(involved, func(y string) bool { return y != "" && sameSubject(x, y) })
 			}) {
 				approve, reason, kept.status = false, sodReason, modapproval.Rejected

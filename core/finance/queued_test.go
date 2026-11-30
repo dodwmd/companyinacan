@@ -404,3 +404,31 @@ func TestALostDecisionIsAskedAgain(t *testing.T) {
 		t.Fatalf("approved without a delivered decision: %+v", got)
 	}
 }
+
+// A creator who lets a delegate approve is still the creator; and the engine is told who they are.
+func TestADelegationDoesNotGetRoundTheCreator(t *testing.T) {
+	e, core := queueEnv(t)
+	vendor := e.party(adminTok, "Parts Co", "vendor")
+	var po PurchaseOrder
+	e.must(201, writerPAT, "POST", "/v1/purchase-orders", obj{"vendor_id": vendor, "lines": []obj{line("Widgets", 1000, 5000)}}, &po)
+	var ap CoreApproval
+	e.must(200, bobWriter, "POST", "/v1/purchase-orders/"+id(po.ID)+"/request-approval", nil, &ap)
+	if got := core.Requests()[0].Exclude; len(got) != 1 || got[0] != "user:alice" {
+		t.Fatalf("excluded %v", got)
+	}
+	ev, _ := core.DecideBy(ap.ApprovalID, "approved", "user:carol")
+	var data map[string]any
+	if err := json.Unmarshal(ev.Data, &data); err != nil {
+		t.Fatal(err)
+	}
+	data["on_behalf_of"] = []string{"user:alice"}
+	ev.Data, _ = json.Marshal(data)
+	if code := e.deliver(t, ev); code != 204 {
+		t.Fatal(code)
+	}
+	var got PurchaseOrder
+	e.must(200, adminTok, "GET", "/v1/purchase-orders/"+id(po.ID), nil, &got)
+	if got.Status != PoDraft {
+		t.Fatalf("approved for its creator: %+v", got)
+	}
+}

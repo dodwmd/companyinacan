@@ -18,6 +18,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"time"
 
 	"github.com/dodwmd/companyinacan/core/server/notify"
@@ -37,7 +38,9 @@ var (
 	ErrSelfApproval = errors.New("a requester cannot decide their own request")
 	ErrAlreadyVoted = errors.New("you have already voted on this request")
 	ErrNoManager    = errors.New("requester has no manager")
-	ErrResolver     = errors.New("reporting line lookup failed")
+	// ErrExcluded: the module said this subject made or owns the record.
+	ErrExcluded = fmt.Errorf("%w: nor may anyone who made or owns the record", ErrSelfApproval)
+	ErrResolver = errors.New("reporting line lookup failed")
 )
 
 // Limits.
@@ -133,6 +136,9 @@ type CreateRequest struct {
 	// the `directory` provider may say so, see moduleapi): it stands for `manager_of_requester` in
 	// this request's copy of the policy.
 	Manager string
+	// Exclude names subjects who, like the requester, may not decide the request, directly or through
+	// a delegation: whoever made or owns the record. It only ever narrows who may.
+	Exclude []string
 }
 
 // Delegation lets Delegate act for Delegator during [From, To).

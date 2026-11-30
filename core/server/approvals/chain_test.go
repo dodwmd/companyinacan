@@ -3,7 +3,9 @@ package approvals
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
+	"time"
 )
 
 // A default chain entry `a|b` is a step for a with b as its fallback, and a manager named by the
@@ -48,5 +50,81 @@ func TestDefaultChainFallbackAndNamedManager(t *testing.T) {
 	// The same key with another manager is another request.
 	if _, err := open("k4", "user:emp", "user:other", "manager|finance"); !errors.Is(err, ErrIdempotencyConflict) {
 		t.Fatalf("idempotency: %v", err)
+	}
+}
+
+// Who made or owns a record cannot decide it, is not offered it, and a delegation does not get round
+// that either way; whom a delegate approved for is named in the event.
+func TestExcludedSubjectsAndDelegation(t *testing.T) {
+	x := newEnv(t)
+	ctx := context.Background()
+	open := func(key string, exclude ...string) Request {
+		r, _, err := x.e.Create(ctx, CreateRequest{ModuleID: exp, Type: "expense", Requester: "user:emp", IdempotencyKey: key, DefaultChain: []string{"finance"}, Exclude: exclude})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return r
+	}
+	waiting := func(who, id string) bool {
+		l, err := x.e.Waiting(ctx, who, 50)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, r := range l {
+			if r.ID == id {
+				return true
+			}
+		}
+		return false
+	}
+	r := open("x1", "user:fin1")
+	if waiting("user:fin1", r.ID) || !waiting("user:fin2", r.ID) {
+		t.Fatal("offered to the excluded, or not to the others")
+	}
+	if err := x.decide(r.ID, "user:fin1", "approve"); !errors.Is(err, ErrSelfApproval) {
+		t.Fatalf("excluded decided: %v", err)
+	}
+	// fin1 delegates to someone without the role: the delegation gives nothing here.
+	if _, err := x.e.Delegate(ctx, "user:fin1", "user:helper", x.now, x.now.Add(time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	if waiting("user:helper", r.ID) {
+		t.Fatal("offered through the excluded delegator")
+	}
+	if err := x.decide(r.ID, "user:helper", "approve"); !errors.Is(err, ErrSelfApproval) {
+		t.Fatalf("delegate of the excluded decided: %v", err)
+	}
+	// Without the exclusion the delegate may, and the event says for whom.
+	r2 := open("x2")
+	if !waiting("user:helper", r2.ID) {
+		t.Fatal("the delegate is not offered an ordinary request")
+	}
+	if err := x.decide(r2.ID, "user:helper", "approve"); err != nil {
+		t.Fatal(err)
+	}
+	if got := x.e.onBehalf(ctx, r2.ID); len(got) != 1 || got[0] != "user:fin1" {
+		t.Fatalf("on behalf of %v", got)
+	}
+	if ev := x.decidedEvents(); !strings.Contains(strings.Join(ev, " "), `"on_behalf_of":["user:fin1"]`) {
+		t.Fatalf("events %v", ev)
+	}
+	// Excluding everyone who could leaves nobody: refused.
+	if _, _, err := x.e.Create(ctx, CreateRequest{ModuleID: exp, Type: "expense", Requester: "user:emp", IdempotencyKey: "x3", DefaultChain: []string{"finance"},
+		Exclude: []string{"user:fin1", "user:fin2", "user:fin3"}}); !errors.Is(err, ErrNoApprover) {
+		t.Fatalf("%v", err)
+	}
+}
+
+// A named manager who cannot sign in is not waited for.
+func TestAnInactiveManagerFallsBack(t *testing.T) {
+	x := newEnv(t)
+	x.e.d.Active = func(_ context.Context, s string) (bool, error) { return s != "user:gone", nil }
+	r, _, err := x.e.Create(context.Background(), CreateRequest{ModuleID: exp, Type: "expense", Requester: "user:stranger", IdempotencyKey: "g1", DefaultChain: []string{"manager|finance"}, Manager: "user:gone"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	d, err := x.e.Get(context.Background(), r.ID)
+	if err != nil || len(d.Steps[0].Users) != 0 || len(d.Steps[0].Roles) != 1 {
+		t.Fatalf("%+v %v", d.Steps, err)
 	}
 }

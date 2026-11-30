@@ -24,7 +24,8 @@ On an installation with can-core (`CAN_API_URL`); standalone modules behave as b
   chain. finance: `approver|owner` (the `finance:approver` role; the owners when nobody but the
   requester holds it). people: `manager|hr|owner`: the requester's manager when the directory links
   their account, else HR or the owners.
-- **Engine changes.** A default chain entry `a|b|c` is a step for `a` with `b`, `c` as fallback. The
+- **Engine changes.** `exclude` on `POST /v1/approvals` only narrows who may decide. A named manager who
+  has no account that can sign in is ignored (the fallback decides). A default chain entry `a|b|c` is a step for `a` with `b`, `c` as fallback. The
   provider of the `directory` capability, and only it, may name the requester's `manager` in
   `POST /v1/approvals`; it stands for `manager_of_requester` in that request. Roles named in a chain
   with `|` count as approval roles (only an owner or a holder assigns them).
@@ -35,8 +36,9 @@ On an installation with can-core (`CAN_API_URL`); standalone modules behave as b
   not there (queued, refused). Editing or cancelling a purchase order and cancelling time off withdraw
   the request. A request cancelled or expired in the inbox returns the record to draft.
 - **Separation of duties.** The engine refuses the requester. The module also refuses an approval when
-  any approver owns, created, edited or submitted the record (it records a rejection), and one that
-  names no approver. A module token's subject is sent as `party:<subject>`, which no account matches.
+  any approver, or anyone a delegate approved for (`on_behalf_of` in the event), owns, created, edited
+  or submitted the record (it records a rejection), and one that names no approver. Those accounts are
+  also sent as `exclude` with the request, so the inbox neither asks them nor offers them the decision. A module token's subject is sent as `party:<subject>`, which no account matches.
 - **Fail closed.** Records wait in the module's `approval_queue`, written with the submission. While
   can-core is unreachable the submission is accepted, nothing can approve the record, and it is sent
   when can-core answers (every 15 s). A refusal (422: nobody but the requester could approve) is shown

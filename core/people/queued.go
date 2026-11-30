@@ -147,6 +147,12 @@ func (s *Service) approvalInput(ctx context.Context, row modapproval.Row) (modcl
 		return in, false, err
 	}
 	in.Title = "Time off request " + r.ID
+	// The person on leave may not decide it, whoever asked.
+	var subject sql.NullString
+	if err := s.db.QueryRowContext(ctx, `SELECT sso_subject FROM people WHERE id = ?`, r.PersonID).Scan(&subject); err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return in, false, err
+	}
+	in.Exclude = modapproval.Accounts(subject.String)
 	in.Payload, err = json.Marshal(map[string]string{"module_path": "/timeoff/" + r.ID})
 	return in, true, err
 }
@@ -198,7 +204,7 @@ func (s *Service) applyDecision(ctx context.Context, d modapproval.Decision) err
 		approver := s.engineActor(ctx, tx, by)
 		if approve {
 			chain := append(s.idents(ctx, tx, r.PersonID), r.submittedBy, row.Requester)
-			if len(d.Approvers) == 0 || slices.ContainsFunc(d.Approvers, func(x string) bool { return !sodOK(s.engineActor(ctx, tx, x), chain...) }) {
+			if len(d.Approvers) == 0 || slices.ContainsFunc(d.Everyone(), func(x string) bool { return !sodOK(s.engineActor(ctx, tx, x), chain...) }) {
 				approve = false // separation of duties, or nobody named: nothing is approved
 				if err := s.auditIn(ctx, tx, core, "leave.approval_refused_sod", resource, nil); err != nil {
 					return err

@@ -295,6 +295,8 @@ type ApprovalInput struct {
 	Key       string // Idempotency-Key: required, so a retry never opens a second request
 	// Manager names the requester's manager (user:<name>); only the `directory` provider may.
 	Manager string
+	// Exclude names subjects who may not decide, besides the requester.
+	Exclude []string
 }
 
 // Approval is the module's view of a request.
@@ -325,6 +327,9 @@ func (c *Client) CreateApproval(ctx context.Context, in ApprovalInput) (Approval
 	}
 	if in.Manager != "" {
 		body["manager"] = in.Manager
+	}
+	if len(in.Exclude) > 0 {
+		body["exclude"] = in.Exclude
 	}
 	status, b, err := c.do(ctx, http.MethodPost, "/v1/approvals", body, map[string]string{"Idempotency-Key": in.Key})
 	if err != nil {

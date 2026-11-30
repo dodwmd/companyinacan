@@ -19,6 +19,7 @@ import (
 	"errors"
 	"log/slog"
 	"regexp"
+	"slices"
 	"sync"
 	"time"
 
@@ -170,6 +171,24 @@ type Decision struct {
 	Ref        string   `json:"ref"`
 	Outcome    string   `json:"outcome"` // approved, rejected, cancelled or expired
 	Approvers  []string `json:"approvers"`
+	// OnBehalfOf names those a delegate approved for.
+	OnBehalfOf []string `json:"on_behalf_of"`
+}
+
+// Everyone lists who approved and for whom: a module's rule about who may approve applies to all.
+func (d Decision) Everyone() []string {
+	return append(append([]string{}, d.Approvers...), d.OnBehalfOf...)
+}
+
+// Accounts keeps the can-core accounts among subjects, once each: what a request may exclude.
+func Accounts(subjects ...string) []string {
+	var out []string
+	for _, s := range subjects {
+		if IsAccount(s) && !slices.Contains(out, s) {
+			out = append(out, s)
+		}
+	}
+	return out
 }
 
 // Decode reads a can-core decision event; ok is false for anything else.

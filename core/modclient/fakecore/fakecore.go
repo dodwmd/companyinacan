@@ -46,6 +46,7 @@ type Approval struct {
 	Amount                                       int64
 	Manager                                      string
 	Payload                                      json.RawMessage
+	Exclude                                      []string
 }
 
 // Core is the fake.
@@ -351,6 +352,7 @@ func (c *Core) createApproval(w http.ResponseWriter, r *http.Request) {
 		Type, Requester, Ref, Title, Manager string
 		Amount                               int64
 		Payload                              json.RawMessage
+		Exclude                              []string
 	}
 	_ = json.NewDecoder(r.Body).Decode(&in)
 	key := r.Header.Get("Idempotency-Key")
@@ -370,7 +372,7 @@ func (c *Core) createApproval(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, `{"detail":"refused by the test"}`, c.ApprovalStatus)
 		return
 	}
-	a := &Approval{Manager: in.Manager, Payload: in.Payload, ID: "apr_" + strconv.Itoa(len(c.Approvals)+1), Type: in.Type, Requester: in.Requester, Ref: in.Ref, Title: in.Title, Amount: in.Amount, Key: key, Status: "pending"}
+	a := &Approval{Exclude: in.Exclude, Manager: in.Manager, Payload: in.Payload, ID: "apr_" + strconv.Itoa(len(c.Approvals)+1), Type: in.Type, Requester: in.Requester, Ref: in.Ref, Title: in.Title, Amount: in.Amount, Key: key, Status: "pending"}
 	c.Approvals = append(c.Approvals, a)
 	w.WriteHeader(http.StatusCreated)
 	_ = json.NewEncoder(w).Encode(map[string]string{"id": a.ID, "status": a.Status})
