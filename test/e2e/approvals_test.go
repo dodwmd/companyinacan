@@ -37,7 +37,13 @@ func approverSession(t *testing.T, name string, roles ...string) *harness.Client
 		env.Run(t, "exec", "-T", "core", "/can-core", "admin", "roles", "grant", name, role)
 	}
 	s := harness.NewSession(env)
-	loginAt(t, s, "admin.localhost", env.Port, name, secret)
+	login := s.Do(t, harness.Req{Host: "admin.localhost", Path: "/login"}).Expect(t, "login page", 200)
+	code, err := harness.TOTP(secret, time.Now()) // a new secret: no code of it has been used
+	if err != nil {
+		t.Fatalf("%v", err)
+	}
+	s.Do(t, harness.Req{Method: "POST", Host: "admin.localhost", Path: "/login", Headers: adminOrigin(),
+		Body: url.Values{"csrf": {harness.CSRF(login.String())}, "username": {name}, "password": {pw}, "totp": {code}}}).Expect(t, name+" signs in", 303)
 	return s
 }
 
