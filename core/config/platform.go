@@ -11,6 +11,9 @@ type ApprovalPolicy struct {
 	// EscalateAfter: once, the EscalateTo approvers are added to the active steps.
 	EscalateAfter string     `yaml:"escalate_after,omitempty" json:"escalate_after,omitempty"`
 	EscalateTo    []Approver `yaml:"escalate_to,omitempty" json:"escalate_to,omitempty"`
+	// Excluded is not configuration: the engine records here, in a request's copy of the policy,
+	// who besides the requester may not decide it (the module said so).
+	Excluded []string `yaml:"-" json:"excluded,omitempty"`
 }
 
 // ApprovalStep is one step of a chain.
