@@ -102,8 +102,6 @@ issue stands, unfinished actions come up in the next 1:1, and nothing else of th
 | `people` `action_items.work_ref` (migration 008) | random reference, empty until a create is asked for | `performance-oneonone` |
 | `work` `action_links` (migration 006): `ref`, `issue_id`, `created_at` | new table; no personal data | `work-issue` (it is kept after the issue is deleted) |
 
-People migration 007 is taken by the open approvals-inbox change.
-
 ## Threat model
 
 - **A compromised `people`** can make any number of tasks in the configured project with any title, assignee,

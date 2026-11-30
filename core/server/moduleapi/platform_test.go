@@ -182,6 +182,12 @@ func TestCreateApprovalIsIdempotentAndScoped(t *testing.T) {
 		t.Fatalf("no approver: %d", resp.StatusCode)
 	}
 
+	// who the module excludes cannot be asked: the only approver excluded leaves nobody
+	body["requester"], body["exclude"] = "user:emp", []string{"user:boss"}
+	if resp, out = p.call("POST", "/v1/approvals", "tok-expenses", map[string]string{"Idempotency-Key": "k-5"}, body); resp.StatusCode != 422 {
+		t.Fatalf("excluded approver: %d %s", resp.StatusCode, out)
+	}
+
 	// read: the owner sees it, another module gets 404 (not 403: no oracle for ids)
 	if resp, out = p.call("GET", "/v1/approvals/"+created.ID, "tok-expenses", nil, nil); resp.StatusCode != 200 || !strings.Contains(out, `"status":"pending"`) {
 		t.Fatalf("get: %d %s", resp.StatusCode, out)
@@ -228,5 +234,14 @@ func TestModuleNotifications(t *testing.T) {
 	bad := map[string]any{"subject": "user:fin", "type": "expenses.x", "link": "https://evil.example/"}
 	if resp, _ = p.call("POST", "/v1/notifications", "tok-expenses", nil, bad); resp.StatusCode != 400 {
 		t.Fatalf("absolute link: %d", resp.StatusCode)
+	}
+}
+
+// Only the provider of `directory` may name a requester's manager (specs/070-approvals-inbox).
+func TestOnlyTheDirectoryNamesAManager(t *testing.T) {
+	p := newPlatform(t, true)
+	body := map[string]any{"type": "expense", "requester": "user:emp", "manager": "user:fin"}
+	if resp, out := p.call("POST", "/v1/approvals", "tok-expenses", map[string]string{"Idempotency-Key": "m-1"}, body); resp.StatusCode != 403 {
+		t.Fatalf("a module that is not the directory named a manager: %d %s", resp.StatusCode, out)
 	}
 }
