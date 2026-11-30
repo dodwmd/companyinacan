@@ -36,6 +36,12 @@ POST /v1/approvals            Idempotency-Key: <your key>
   publish `approval.*` or `notification.*` events (the module API refuses them and manifests that
   declare them are rejected), but receivers should still not act on an event whose source is not
   can-core, and should match `request_id` to a request they created.
+- **Check `on_behalf_of` too.** `approvers` names who voted, `on_behalf_of` whom a delegate voted for.
+  A rule about who may approve applies to both (`modapproval.Decision.Everyone()`). Better still, name
+  who made or owns the record in `exclude` when creating the request: the engine then refuses them,
+  and their delegates, at decision time. The `exclude` list is part of the body an `Idempotency-Key`
+  stands for. A request never ends with an incomplete list: if the engine cannot read who voted, the
+  vote, cancellation or expiry fails and can be repeated.
 - Events carry identifiers only. Titles and payloads stay in can-core and are shown to approvers.
 - Permission checks: `POST /v1/check {"subject":"user:bob","permission":"expenses.approve","resource":""}`
   answers `{"allowed":true|false}`. You may ask about permissions your manifest declares. Errors answer

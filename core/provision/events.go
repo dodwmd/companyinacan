@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/dodwmd/companyinacan/core/modclient"
@@ -150,8 +151,9 @@ func (e *Engine) cancelWaitingLeaver(ctx context.Context, party string) error {
 }
 
 // approvalDecided applies a signed decision to the step waiting for it. Approval needs a second
-// person twice over: the engine's own check, and here a check that no approver is the person the
-// run is about or whoever started the run. Anything else is rejected.
+// person twice over: the engine's own check, and here a check that no approver, and nobody a
+// delegate approved for, is the person the run is about or whoever started the run. Anything else is
+// rejected.
 func (e *Engine) approvalDecided(ctx context.Context, ev modclient.Event) error {
 	var d struct {
 		ID        string   `json:"request_id"`
@@ -159,6 +161,8 @@ func (e *Engine) approvalDecided(ctx context.Context, ev modclient.Event) error 
 		Type      string   `json:"type"`
 		Outcome   string   `json:"outcome"`
 		Approvers []string `json:"approvers"`
+		// OnBehalfOf names those a delegate approved for.
+		OnBehalfOf []string `json:"on_behalf_of"`
 	}
 	if json.Unmarshal(ev.Data, &d) != nil || d.ID == "" || d.Type != "privileged-leaver" && d.Type != "privileged-access" {
 		return nil
@@ -190,7 +194,7 @@ func (e *Engine) approvalDecided(ctx context.Context, ev modclient.Event) error 
 	if d.Outcome != "approved" {
 		return e.markStep(ctx, run, st, StepRejected, "approval_"+d.Outcome, "run.step.rejected", true)
 	}
-	if e.approverIsInvolved(ctx, run, d.Approvers) {
+	if e.approverIsInvolved(ctx, run, d.Approvers, d.OnBehalfOf) {
 		return e.markStep(ctx, run, st, StepRejected, "separation_of_duties", "run.step.rejected", true)
 	}
 	err = e.Store.tx(ctx, func(ctx context.Context, tx *sql.Tx) error {
@@ -208,9 +212,10 @@ func (e *Engine) approvalDecided(ctx context.Context, ev modclient.Event) error 
 	return err
 }
 
-// approverIsInvolved reports whether any approver is the subject of the run (by person id or by
-// the account linked to them) or the initiator who started it.
-func (e *Engine) approverIsInvolved(ctx context.Context, run Run, approvers []string) bool {
+// approverIsInvolved reports whether any approver, or anyone a delegate approved for, is the subject
+// of the run (by person id or by the account linked to them) or the initiator who started it. A
+// decision that names no approver counts as involved.
+func (e *Engine) approverIsInvolved(ctx context.Context, run Run, approvers, onBehalfOf []string) bool {
 	involved := map[string]bool{canon("party:" + run.PartyID): true, canon("user:" + run.PartyID): true}
 	if run.Initiator != "" {
 		involved[canon(run.Initiator)] = true
@@ -225,7 +230,7 @@ func (e *Engine) approverIsInvolved(ctx context.Context, run Run, approvers []st
 	if len(approvers) == 0 {
 		return true
 	}
-	for _, a := range approvers {
+	for _, a := range slices.Concat(approvers, onBehalfOf) {
 		if involved[canon(a)] {
 			return true
 		}

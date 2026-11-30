@@ -105,8 +105,8 @@ func TestExcludedSubjectsAndDelegation(t *testing.T) {
 	if err := x.decide(r2.ID, "user:helper", "approve"); err != nil {
 		t.Fatal(err)
 	}
-	if got := x.e.onBehalf(ctx, r2.ID); len(got) != 1 || got[0] != "user:fin1" {
-		t.Fatalf("on behalf of %v", got)
+	if got, err := readVoters(ctx, x.db, r2.ID); err != nil || len(got.onBehalf) != 1 || got.onBehalf[0] != "user:fin1" {
+		t.Fatalf("on behalf of %v %v", got.onBehalf, err)
 	}
 	if ev := x.decidedEvents(); !strings.Contains(strings.Join(ev, " "), `"on_behalf_of":["user:fin1"]`) {
 		t.Fatalf("events %v", ev)

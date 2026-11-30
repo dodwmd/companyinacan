@@ -74,7 +74,11 @@ left.
 - SR-6 Outbound calls are SSRF-safe (`core/server/netguard`), no redirects, no proxies.
 - SR-7 No personal data in events, audit entries or errors; secrets never logged or stored in clear.
 - SR-8 Separation of duties: a person never approves their own access or removal or flags their own
-  termination; checklist identity actions are never self-assigned or completed by this module.
+  termination; checklist identity actions are never self-assigned or completed by this module. Neither
+  the person nor whoever started the run gets such a step approved through a delegation: their
+  accounts are sent as `exclude` with the approval request, and the decision is refused when an
+  approver or anyone approved for (`on_behalf_of`) is one of them. A request nobody else could decide
+  is refused (fail closed) and can be retried once someone else can.
 - SR-9 Scope clauses in code are parenthesised (no unparenthesised `AND`/`OR` mixes).
 
 ## Out of scope

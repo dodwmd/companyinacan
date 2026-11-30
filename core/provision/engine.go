@@ -2,6 +2,7 @@ package provision
 
 import (
 	"context"
+	"crypto/sha256"
 	"database/sql"
 	"encoding/hex"
 	"errors"
@@ -11,6 +12,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/dodwmd/companyinacan/core/modapproval"
 	"github.com/dodwmd/companyinacan/core/modclient"
 )
 
@@ -456,17 +458,50 @@ func (e *Engine) finish(ctx context.Context, run Run, steps []stepRow) error {
 	})
 }
 
+// exclusions lists the can-core accounts that may not decide a run's approval, directly or through a
+// delegation: the one linked to the person and the initiator's. The requester sent to can-core is
+// party:<id>, from which it can tell neither. A person the directory does not know has no account to
+// name (the check on the decision refuses such a run); any other directory failure is returned.
+func (e *Engine) exclusions(ctx context.Context, run Run) ([]string, error) {
+	p, err := e.Dir.Get(ctx, run.PartyID)
+	if errors.Is(err, ErrNotFound) {
+		p = Person{}
+	} else if err != nil {
+		return nil, err
+	}
+	account := func(s string) string { return "user:" + strings.TrimPrefix(strings.TrimSpace(s), "user:") }
+	// Accounts drops what is not an account name: no link, no initiator, a service token.
+	return modapproval.Accounts(account(p.SSOSubject), account(run.Initiator)), nil
+}
+
+// approvalKey is the idempotency key of a step's request. can-core refuses a key repeated with
+// another body, and the exclusions are part of the body, so they are part of the key too: a retry
+// after an account link changed opens a new request instead of being refused.
+func approvalKey(run Run, st *stepRow, exclude []string) string {
+	key := fmt.Sprintf("prov:%s:%d:%d", run.ID, st.Ord, st.gen)
+	if len(exclude) > 0 {
+		sum := sha256.Sum256([]byte(strings.Join(exclude, "\n")))
+		key += ":" + hex.EncodeToString(sum[:8])
+	}
+	return key
+}
+
 // gate opens (or checks) the approval of a sensitive step. The step proceeds only after a signed
-// approval.decided.v1 with approvers that are not the person and not whoever started the run.
+// approval.decided.v1 in which neither an approver nor anyone approved for is the person or whoever
+// started the run.
 func (e *Engine) gate(ctx context.Context, run Run, st *stepRow) error {
 	if st.ApprovalID == "" {
 		if e.Approvals == nil {
 			// Fail closed: no approvals engine, no sensitive step.
 			return e.markStep(ctx, run, st, StepRejected, "no_approvals", "run.step.rejected", true)
 		}
+		exclude, err := e.exclusions(ctx, run)
+		if err != nil {
+			return err // the directory cannot say who the person is: try again next pass
+		}
 		a, err := e.Approvals.CreateApproval(ctx, modclient.ApprovalInput{
 			Type: approvalType(run.Kind), Requester: "party:" + run.PartyID, Ref: fmt.Sprintf("%s#%d", run.ID, st.Ord),
-			Title: fmt.Sprintf("%s %s for %s", st.Op, st.Connector, run.PartyID), Key: fmt.Sprintf("prov:%s:%d:%d", run.ID, st.Ord, st.gen),
+			Title: fmt.Sprintf("%s %s for %s", st.Op, st.Connector, run.PartyID), Key: approvalKey(run, st, exclude), Exclude: exclude,
 		})
 		if errors.Is(err, modclient.ErrApprovalRefused) {
 			return e.markStep(ctx, run, st, StepRejected, "approval_refused", "run.step.rejected", true)

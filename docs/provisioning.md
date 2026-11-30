@@ -104,11 +104,22 @@ releases the run at once (removal was never gated; deletion still is). The flag 
 A step is **sensitive** when it grants a privileged group (`workflows.privileged_groups`), creates an
 account on a `privileged: true` connector, or **deletes** the account of a leaver who is privileged (or
 whose connector is). A sensitive step opens a can-core approval (`privileged-access`, or
-`privileged-leaver` for a deletion) whose requester is the person the run is about, so can-core's
-separation of duties keeps them from approving their own access or removal. The module checks again on
-the signed `approval.decided.v1`: it rejects the decision if any approver is the person, their linked
-account, or whoever started the run. Without an approvals engine a sensitive step is rejected (fail
-closed).
+`privileged-leaver` for a deletion) whose requester is the person the run is about (`party:<id>`). The
+module also sends the person's linked account (`sso_subject`) and the account of whoever started the run
+as `exclude`, so can-core refuses them at decision time, directly and through a delegation in either
+direction. The module checks again on the signed `approval.decided.v1`: it rejects the decision if any
+approver, **or anyone a delegate approved for** (`on_behalf_of`), is the person, their linked account,
+or whoever started the run. Without an approvals engine a sensitive step is rejected (fail closed).
+
+* While the directory cannot be reached no approval is asked for: the step waits.
+* If excluding them leaves a step with fewer possible approvers than its quorum (for example the only
+  holder of the `admin` role started the run, or is the person) and the policy has no usable `fallback`,
+  can-core refuses the request and the step is rejected (`approval_refused`). Give a second person the
+  role (an owner can, or `can-core admin roles grant` inside the pod), then retry the run.
+* The exclusions are part of the request's idempotency key, so a retry after an account link changed
+  opens a new request. If can-core had accepted an earlier request that the module never recorded (a
+  crash), that one stays in the inbox; deciding it changes nothing.
+* Requests opened by an earlier version carry no `exclude`; the check on the decision covers them.
 
 **Access removal is never gated.** A leaver's group removals, account disables and the can-core kill
 switch run on the last day whatever the state of any approval: a pending, refused or expired approval can
