@@ -88,8 +88,7 @@ func overrides(name, script string) string {
 // run at all fails the test: it must never be read as "blocked".
 func rprobe(t *testing.T, ns, name, labels, script string) string {
 	t.Helper()
-	out, err := kubectl("-n", ns, "run", name, "--rm", "-i", "--restart=Never", "--quiet",
-		"--image=busybox:1.37.0", "--labels="+labels, "--overrides="+overrides(name, script))
+	out, err := runPod(ns, name, "--labels="+labels, "--overrides="+overrides(name, script))
 	if err != nil {
 		t.Fatalf("probe pod %s/%s failed to run: %v\n%s", ns, name, err, out)
 	}
@@ -100,10 +99,8 @@ func rprobe(t *testing.T, ns, name, labels, script string) string {
 // error, never "blocked": the callers decide whether to retry it or fail.
 func tryReachPort(ns, name, host string, port int) (reached bool, err error) {
 	script := fmt.Sprintf("if nc -z -w 3 %s %d; then echo REACHED; else echo BLOCKED; fi", host, port)
-	out, kerr := kubectl("-n", ns, "run", name, "--rm", "-i", "--restart=Never", "--quiet",
-		"--image=busybox:1.37.0", "--labels=app=probe", "--overrides="+overrides(name, script))
+	out, kerr := runPod(ns, name, "--labels=app=probe", "--overrides="+overrides(name, script))
 	if kerr != nil {
-		_, _ = kubectl("-n", ns, "delete", "pod", name, "--now", "--ignore-not-found")
 		return false, fmt.Errorf("probe pod %s/%s failed to run: %v\n%s", ns, name, kerr, out)
 	}
 	switch {

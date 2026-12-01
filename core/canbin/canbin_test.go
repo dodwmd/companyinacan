@@ -19,6 +19,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 )
 
 // shellHost runs the real scripts with this machine's bash, against a temporary directory.
@@ -312,6 +313,69 @@ func TestReleaseArchiveIsVerifiedAgainstTheManifest(t *testing.T) {
 	r.Build.Version = "v1.0.0"
 	if b, err = r.Binary(ctx, "arm64"); err != nil || len(b.Notes) != 1 {
 		t.Fatal(err, b.Notes)
+	}
+}
+
+func TestReleaseDownloadIsRetried(t *testing.T) {
+	tgz := archive(t, "the arm64 can")
+	sum := sha256.Sum256(tgz)
+	const file = "can_v1.2.3_linux_arm64.tar.gz"
+	for name, tc := range map[string]struct {
+		statuses []int // answered in turn, the last one repeating
+		body     []byte
+		requests int
+		want     string // in the error; "" for success
+	}{
+		"transient statuses then the file": {statuses: []int{618, 503, 200}, body: tgz, requests: 3},
+		"rate limited then the file":       {statuses: []int{429, 200}, body: tgz, requests: 2},
+		"keeps failing":                    {statuses: []int{618}, requests: 5, want: "HTTP 618, after 5 attempts"},
+		"not there":                        {statuses: []int{404}, requests: 1, want: "HTTP 404"},
+		"wrong digest":                     {statuses: []int{200}, body: archive(t, "evil"), requests: 1, want: "refusing to install"},
+	} {
+		requests := 0
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			status := tc.statuses[min(requests, len(tc.statuses)-1)]
+			requests++
+			w.WriteHeader(status)
+			if status == http.StatusOK {
+				_, _ = w.Write(tc.body)
+			}
+		}))
+		var pauses []time.Duration
+		r := &Resolver{
+			Build: Build{Version: "v1.2.3"}, Assets: map[string]Asset{"linux/arm64": {File: file, SHA256: hex.EncodeToString(sum[:])}},
+			ReleaseVersion: "v1.2.3", ReleaseDir: t.TempDir(), BaseURL: srv.URL, HTTP: srv.Client(),
+			Sleep: func(_ context.Context, d time.Duration) error { pauses = append(pauses, d); return nil },
+		}
+		b, err := r.Binary(context.Background(), "arm64")
+		srv.Close()
+		switch {
+		case tc.want == "" && (err != nil || string(b.Data) != "the arm64 can"):
+			t.Errorf("%s: %v %q", name, err, b.Data)
+		case tc.want != "" && (err == nil || !strings.Contains(err.Error(), tc.want)):
+			t.Errorf("%s: want %q, got %v", name, tc.want, err)
+		}
+		if requests != tc.requests || len(pauses) != tc.requests-1 {
+			t.Errorf("%s: %d requests and pauses %v, want %d requests", name, requests, pauses, tc.requests)
+		}
+	}
+}
+
+func TestReleaseDownloadStopsWhenCancelled(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	requests := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		requests++
+		w.WriteHeader(http.StatusBadGateway)
+	}))
+	defer srv.Close()
+	r := &Resolver{HTTP: srv.Client(), Sleep: func(ctx context.Context, d time.Duration) error {
+		cancel()
+		return sleepContext(ctx, d)
+	}}
+	if _, err := r.download(ctx, srv.URL); !errors.Is(err, context.Canceled) || requests != 1 {
+		t.Fatalf("%v after %d requests", err, requests)
 	}
 }
 
