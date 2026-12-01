@@ -220,7 +220,7 @@ Say this in the release notes (behaviour: [provisioning.md](provisioning.md)):
 - A compensated joiner or mover run can no longer be retried. One retried before may read `succeeded` with the account
   still disabled: check those accounts.
 - Nothing is given back automatically when an offboarding is called off.
-- A call-off now clears the urgent flag. Flag a later offboarding again if it is urgent.
+- provisioning 0.2.1: a call-off now clears the urgent flag. Flag a later offboarding again if it is urgent.
 
 ## Upgrade note: equity 0.4.0
 
