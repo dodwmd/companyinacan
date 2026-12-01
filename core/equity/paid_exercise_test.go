@@ -295,6 +295,60 @@ func TestLeaverWithAPaidExercise(t *testing.T) {
 	}
 }
 
+// After the window and before the sweep the pool counts the units as free: a payment dated back
+// into the window is recorded only if the plan still has them.
+func TestLatePaymentRecordNeedsThePool(t *testing.T) {
+	e := newEnv(t).base()
+	grant := e.active(e.eveStk.ID, q(4800))
+	e.advance("2027-01-15")
+	first := e.approvedEx(grant, q(100))
+	second := e.approvedEx(grant, q(50))
+	m(e.s.TerminateGrant(e.ctx, e.hr2, grant, "2027-01-15", false))
+	e.advance("2027-04-20") // past the window, no sweep yet
+	avail := func() Qty { return m(e.s.Pool(e.ctx, e.hr, e.plan.ID, "")).Available }
+	record := func(id string) error {
+		x := m(e.s.loadExercise(e.ctx, e.s.db, id))
+		_, err := e.s.RecordPayment(e.ctx, e.fin, id, PaymentInput{AmountMinor: x.DueMinor, PaidOn: "2027-04-10"})
+		return err
+	}
+	// leave 120 in the pool: room for the first, then not for the second
+	e.active(e.founder.ID, avail()-q(120))
+	e.must(record(first))
+	if err := record(second); !isErr(err, ErrConflict) || !strings.Contains(err.Error(), "return the money") {
+		t.Fatalf("recording more than the plan has: %v", err)
+	}
+	if got := e.exercise(second); got != ExApproved {
+		t.Fatalf("exercise = %s", got)
+	}
+	// what was recorded can be issued, and the pool never goes below zero
+	m(e.s.IssueShares(e.ctx, e.fin2, first))
+	if got := avail(); got != q(20) {
+		t.Fatalf("available = %s", got)
+	}
+}
+
+func TestRecordedPaymentIsWriteOnce(t *testing.T) {
+	e := newEnv(t).base()
+	grant := e.active(e.eveStk.ID, q(4800))
+	e.advance("2027-01-15")
+	paid := e.paidEx(grant, q(10))
+	refunded := e.paidEx(grant, q(10))
+	issued := e.paidEx(grant, q(10))
+	e.refund(refunded)
+	m(e.s.IssueShares(e.ctx, e.fin2, issued))
+	for _, id := range []string{paid, refunded, issued} {
+		for _, set := range []string{"paid_minor = NULL", "paid_minor = 1", "paid_on = NULL", "paid_on = '2027-01-01'", "payment_by = NULL", "payment_by = 'x'"} {
+			if _, err := e.s.db.Exec(`UPDATE exercises SET `+set+` WHERE id = ?`, id); err == nil {
+				t.Errorf("%s: the database allowed %s", e.exercise(id), set)
+			}
+		}
+		// erasure and retention clear the sealed reference
+		if _, err := e.s.db.Exec(`UPDATE exercises SET sens_payment_ref = NULL WHERE id = ?`, id); err != nil {
+			t.Errorf("clearing the reference: %v", err)
+		}
+	}
+}
+
 func TestUIRecordsARefund(t *testing.T) {
 	u := newUIEnv(t)
 	u.base()

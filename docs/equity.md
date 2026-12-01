@@ -215,7 +215,8 @@ page; `finance` or `admin`, not the requester or the holder). The service moves 
 - The grant does not expire until the exercise is issued or refunded, and the units stay out of the plan's
   available pool.
 - A payment is not recorded when it could not become shares (grant not active, paid after the window, or not
-  vested): return the money.
+  vested): return the money. The same applies to a payment recorded after the window has ended when the plan
+  no longer has the quantity available.
 
 ### When someone leaves
 

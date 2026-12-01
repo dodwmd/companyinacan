@@ -33,7 +33,8 @@ the sweep stopped at the first such grant, leaving every later grant unprocessed
   audited, with a recent sign-in in the UI. The exercise becomes `cancelled` with `refunded_on`. The service
   moves no money.
 - **FR-008** A payment that could not become shares is not recorded: the grant is not active, the payment date
-  is after the window, or the quantity is not vested and unpaid today. The money goes back.
+  is after the window, or the quantity is not vested and unpaid today. Recorded after the window has ended, it
+  also needs the plan to still have that quantity available. The money goes back.
 - **FR-009** The leaver preview shows `paid_unissued`, leaves it out of `vested_unexercised` and
   `for_cause_forfeits`, and warns `paid_exercise`. The web confirmation does not offer for cause then.
 
@@ -41,7 +42,8 @@ the sweep stopped at the first such grant, leaving every later grant unprocessed
 
 Migration `008_exercise_refund.sql` adds `refunded_on` and `refunded_by`, and **one** lifecycle transition,
 `payment_recorded` to `cancelled`, allowed only with both columns set. A second trigger refuses a refund by the
-requester, a rewritten refund and a changed payment record. The other triggers are as before.
+requester, a rewritten refund and a changed payment record. A third makes the amount, date and recorder of a
+payment write-once; the sealed reference can still be re-sealed and cleared. The other triggers are as before.
 
 ## For the owner to decide
 

@@ -247,7 +247,7 @@ func TestMigrationClearsOldAttestations(t *testing.T) {
 		`ALTER TABLE stakeholders DROP COLUMN person_verified_on`, `ALTER TABLE stakeholders DROP COLUMN identity_by`,
 		`ALTER TABLE stakeholders DROP COLUMN erased_by`, `DROP TRIGGER exercises_assign_seq`, `DROP INDEX exercises_seq`, `ALTER TABLE exercises DROP COLUMN seq`,
 		`DROP TABLE approval_queue`, `ALTER TABLE grants DROP COLUMN inbox_approvers`, `DROP TABLE leavers`, `DROP TABLE leaver_events`,
-		`DROP TRIGGER exercises_refund`, `DROP TRIGGER exercises_lifecycle`, `ALTER TABLE exercises DROP COLUMN refunded_on`, `ALTER TABLE exercises DROP COLUMN refunded_by`,
+		`DROP TRIGGER exercises_payment_frozen`, `DROP TRIGGER exercises_refund`, `DROP TRIGGER exercises_lifecycle`, `ALTER TABLE exercises DROP COLUMN refunded_on`, `ALTER TABLE exercises DROP COLUMN refunded_by`,
 		`CREATE TRIGGER exercises_lifecycle BEFORE UPDATE ON exercises BEGIN SELECT 1; END`,
 		`DELETE FROM schema_migrations WHERE version >= 4`,
 		`INSERT INTO entities (id, name, currency, created_at) VALUES ('ent_1', 'E', 'USD', 1)`,

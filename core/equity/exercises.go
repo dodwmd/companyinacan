@@ -524,6 +524,16 @@ func (s *Service) RecordPayment(ctx context.Context, a Actor, id string, in Paym
 		if open < e.Quantity {
 			return conflict("only %s is vested and not exercised or paid for: return the money", open)
 		}
+		// past the window the pool counts these units as free, and may have granted them again
+		if end := windowEnd(&g.Grant); s.today() > end {
+			avail, err := s.poolAvailable(ctx, tx, g.PlanID, s.today(), "")
+			if err != nil {
+				return err
+			}
+			if avail < e.Quantity {
+				return conflict("the exercise window ended on %s and the plan no longer has %s available (it has %s): return the money", end, e.Quantity, avail)
+			}
+		}
 		var ref any
 		if in.Reference != "" {
 			if ref, err = s.keys.Seal(in.Reference, id+":payment_ref"); err != nil {

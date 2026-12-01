@@ -21,3 +21,10 @@ WHEN (IFNULL(NEW.refunded_on, '') != IFNULL(OLD.refunded_on, '') OR IFNULL(NEW.r
   AND NOT (OLD.status = 'payment_recorded' AND NEW.status = 'cancelled' AND IFNULL(NEW.refunded_by, '') != OLD.requested_by
     AND NEW.paid_minor IS OLD.paid_minor AND NEW.paid_on IS OLD.paid_on AND NEW.payment_by IS OLD.payment_by)
 BEGIN SELECT RAISE(ABORT, 'a refund is recorded once, on a paid exercise, and not by its requester'); END;
+
+-- The record of a payment is written once. sens_payment_ref is not part of this: key rotation
+-- re-seals it, and erasure and retention clear it.
+CREATE TRIGGER exercises_payment_frozen BEFORE UPDATE ON exercises
+WHEN OLD.paid_on IS NOT NULL
+  AND (NEW.paid_minor IS NOT OLD.paid_minor OR NEW.paid_on IS NOT OLD.paid_on OR NEW.payment_by IS NOT OLD.payment_by)
+BEGIN SELECT RAISE(ABORT, 'a recorded payment cannot be changed'); END;
