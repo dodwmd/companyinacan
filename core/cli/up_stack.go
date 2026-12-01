@@ -353,7 +353,7 @@ func (t *target) finishStack(ctx context.Context, cmd *cobra.Command, g *globalO
 	o := launch.Options{
 		Dir: t.dir, Company: t.company, CompanyYAML: prep.companyYAML, Images: prep.images, Routes: routes,
 		ACMEEmail: f.acmeEmail, DefaultBundle: !f.noDefaultBundle, ForceCompany: f.forceCompany, SiteBaseURL: base, SiteForms: prep.siteForms, Backup: prep.backup, Mods: prep.mods, SMTP: prep.smtp, IMAP: prep.imap,
-		CLI: prep.cli,
+		CLI: prep.cli, Stamp: platformStamp(prep.cli),
 	}
 	d := launch.Deps{
 		Kube: lifecycle.kube(provider.KubeconfigPath(t.dir), kubeName(t.company.Name)), Loader: launch.SSHImageLoader{Host: host}, Host: host,
@@ -367,6 +367,16 @@ func (t *target) finishStack(ctx context.Context, cmd *cobra.Command, g *globalO
 	}
 	if runErr != nil {
 		return t.fail(runErr)
+	}
+	// A whole `can up` ends an unfinished upgrade: a later `can upgrade` must not take its old
+	// snapshot for the way back.
+	if err := t.store.Mutate(func(s *provider.State) error {
+		if s.Upgrade != nil && s.Upgrade.FinishedAt == "" {
+			s.Upgrade = nil
+		}
+		return nil
+	}); err != nil {
+		return t.fail(err)
 	}
 	res.Warnings = append(res.Warnings, lr.Warnings...)
 	if m, _ := config.SupportMailOf(t.company); m.Enabled {

@@ -176,6 +176,8 @@ type CoreOptions struct {
 	// RestoreID deploys can-core in restore mode (specs/042-restore); RestoreOverwrite, the same
 	// id, lets it replace an existing state database.
 	RestoreID, RestoreOverwrite string
+	// Stamp is recorded on the Deployment (specs/078-can-upgrade); nil records nothing.
+	Stamp *Stamp
 }
 
 func setEnv(c map[string]any, name, value string) {
@@ -222,6 +224,7 @@ func CoreManifests(o CoreOptions) ([]byte, error) {
 			continue
 		}
 		stampImage(d, o.ImageSHA256)
+		stampCore(d, o.Stamp)
 		for _, c := range containersOf(d, "containers") {
 			cm := c.(map[string]any)
 			cm["image"] = o.Image

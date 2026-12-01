@@ -78,6 +78,7 @@ func Execute(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		newPullCmd(g),
 		newDevCmd(g),
 		newUpCmd(g),
+		newUpgradeCmd(g),
 		newDownCmd(g),
 		newStatusCmd(g),
 		newLicencesCmd(g),

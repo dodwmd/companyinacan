@@ -48,6 +48,22 @@ type State struct {
 	// Launch is the checkpoint record of the in-cluster phases of `can up` (epic E24, core/launch).
 	// Like everything here it never holds a secret: only that something happened, and a digest.
 	Launch *LaunchState `json:"launch,omitempty"`
+
+	// Upgrade records the last `can upgrade` that began to change the server (specs/078-can-upgrade).
+	Upgrade *UpgradeState `json:"upgrade,omitempty"`
+}
+
+// UpgradeState records an upgrade. FinishedAt is empty while it has not finished, which lets the
+// same command resume it.
+type UpgradeState struct {
+	Version   string `json:"version"`
+	Commit    string `json:"commit,omitempty"`
+	StartedAt string `json:"started_at"`
+	// Snapshot is the verified backup taken before the first change ("" if none was taken);
+	// LaterSnapshot is the one a resumed run took of the partly upgraded server.
+	Snapshot      string `json:"snapshot,omitempty"`
+	LaterSnapshot string `json:"later_snapshot,omitempty"`
+	FinishedAt    string `json:"finished_at,omitempty"`
 }
 
 // LaunchState records which `can up` phases finished, so a run interrupted at any point resumes

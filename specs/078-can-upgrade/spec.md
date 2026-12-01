@@ -1,0 +1,50 @@
+# Feature 078: `can upgrade`
+
+Status: built. Checks and backup steps unit tested with fake SSH and kubectl; the in-cluster steps run on k3d in
+`make-up-e2e` with the images already installed. No upgrade between two different versions has happened (no release
+or image is published), and nothing has run on a real server.
+
+## Why
+
+SPEC.md 6.4/6.5 promise updates that snapshot first. Until now the only way was `can up` again: no backup, no
+refusal of an older version, and it also pushes the local `company.yaml` and republishes the site.
+
+## Requirements
+
+- The target is the `can` being run, with images the operator supplies (`--images-from`, `--release-manifest`).
+  No daemon, no download of `can`.
+- `--plan` runs every check and prints the steps without changing anything. Applying needs `--yes`.
+- Refuse a downgrade: a database migration mark higher than this `can` knows (no override), or an older release.
+  When the direction cannot be told, require `--allow-unknown-version`.
+- Preflight: build direction, release manifest version, cluster `company.yaml` accepted, module images, disk,
+  health, backups.
+- A new, verified backup before the first change; without backups, only with `--without-backup`.
+- Apply with the idempotent phases of `can up`. Change software only: not `company.yaml`, admin accounts, site
+  content or routed hosts.
+- Never approve a module upgrade.
+- Never claim or attempt a rollback. Document recovery: [docs/upgrading.md](../../docs/upgrading.md).
+
+## Design
+
+- `can up` and `can upgrade` record on the can-core Deployment `can.dev/installed-version`,
+  `can.dev/installed-commit` and `can.dev/schema-high` (the highest can-core migration the deploying `can` carries;
+  never lowered). `can up` warns when it is older than the mark. `can restore` records nothing.
+- `core/launch.RunUpgrade`: base, images, routing facts (re-rendered from the cluster's), can-core, CLI, site
+  image, ready. Company name, domain, cookie security, ACME address and site digest come from the cluster.
+- Backup: `can-core dump-request --wait`, `systemctl start can-backup.service`, `can backup verify` on the server,
+  then the verified snapshot must carry the dump run's `run-<id>` tag (one retry, for a backup already running).
+- `.can/state.json` `upgrade` holds the target, start time and snapshot ids until finished, so a rerun resumes.
+  A finished `can up` drops an unfinished record.
+- After applying, can-core's module plan is polled until nothing is left to run. A failed module upgrade exits 1.
+- No new table or migration.
+
+## Limits
+
+- The version record is the deploying tool's word, not a reading of the database. `make images` tarballs carry no
+  version.
+- Module database migrations are not compared; an older release is refused by version only.
+- `can up` still does not refuse an older `can`; it only warns.
+- Not done: upgrading one module (`can upgrade <id>`), k3s, Traefik's chart, the backup script and timers, route
+  changes, automatic or assisted rollback, release discovery or update notices.
+- The in-cluster steps do not roll back on failed readiness: can-core is a plain Deployment, not a Helm release.
+  Module upgrades are Helm releases and keep their existing behaviour.

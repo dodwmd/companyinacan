@@ -1,0 +1,702 @@
+package cli
+
+// `can upgrade` (specs/078-can-upgrade, docs/upgrading.md): replace the software of a running
+// company by that of this `can`. It checks, takes a verified backup, applies the same idempotent
+// steps as `can up` and checks again. It never changes company.yaml, never approves a module
+// upgrade and never rolls back: database migrations only go forward.
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"os/signal"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/spf13/cobra"
+
+	"github.com/dodwmd/companyinacan/core/backup"
+	"github.com/dodwmd/companyinacan/core/config"
+	"github.com/dodwmd/companyinacan/core/launch"
+	"github.com/dodwmd/companyinacan/core/problem"
+	"github.com/dodwmd/companyinacan/core/provider"
+	"github.com/dodwmd/companyinacan/core/server/reconcile"
+	"github.com/dodwmd/companyinacan/core/server/store"
+	"github.com/dodwmd/companyinacan/core/validate"
+)
+
+type upgradeFlags struct {
+	stack                                                              stackFlags
+	plan, yes, withoutBackup, allowUnknownVersion, acceptBackupWarning bool
+}
+
+// upgradeLoader ships images to the server; tests replace it.
+var upgradeLoader = func(host provider.Runner) launch.ImageLoader { return launch.SSHImageLoader{Host: host} }
+
+// platformStamp is what is recorded on the server about the `can` that deploys it.
+func platformStamp(src canSource) *launch.Stamp {
+	s := launch.Stamp{Version: version, Schema: store.LatestMigration()}
+	if c := src.Identity().Commit; c != "none" {
+		s.Commit = c
+	}
+	return &s
+}
+
+func newUpgradeCmd(g *globalOpts) *cobra.Command {
+	f := &upgradeFlags{}
+	cmd := &cobra.Command{
+		Use:   "upgrade [dir]",
+		Short: "Upgrade a running company to this version of can (verified backup first; no automatic rollback)",
+		Long: `Replace the software of the company on its server by that of the can you are running: the platform
+base, can-core, the site server, the modules built into can-core and /usr/local/bin/can. It downloads no
+can binary: get the new one first and give its images with --images-from or --release-manifest.
+
+Checks first (build direction, the cluster's company.yaml, module images, disk, health), then takes a
+backup and verifies it, then applies the same steps as ` + "`can up`" + `. company.yaml, admin accounts, the site's
+content and the routed hosts are not changed. A module upgrade that widens what a module may do stays held.
+
+THERE IS NO AUTOMATIC ROLLBACK. Database migrations only go forward. To go back you restore the backup
+taken before the upgrade, with the previous can and images (docs/upgrading.md).
+
+Use --plan to run the checks and print the steps without changing anything. Applying needs --yes.
+Exit codes: 0 upgraded (or a plan with no blocker), 1 failure or blocked, 2 usage.`,
+		Args: cobra.MaximumNArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			dir := "."
+			if len(args) == 1 {
+				dir = args[0]
+			}
+			t, err := load(cmd, g, dir, f.stack.modulesDir)
+			if err != nil {
+				return err
+			}
+			ctx, stop := signal.NotifyContext(cmd.Context(), os.Interrupt)
+			defer stop()
+			return t.upgrade(ctx, cmd, g, f)
+		},
+	}
+	fl := cmd.Flags()
+	fl.BoolVar(&f.plan, "plan", false, "check and print what would be done; change nothing")
+	fl.BoolVar(&f.yes, "yes", false, "confirm the upgrade")
+	fl.StringVar(&f.stack.imagesFrom, "images-from", "", "directory written by `make images` from the same source as this can")
+	fl.StringVar(&f.stack.releaseManifest, "release-manifest", "", "release manifest of this can's version (default deploy/release-images.json when present)")
+	fl.StringVar(&f.stack.canBinary, "can-binary", "", "static linux can to install on the server (as for `can up`)")
+	fl.StringVar(&f.stack.acmeEmail, "acme-email", "", "Let's Encrypt registration address (default: keep what the server has)")
+	fl.StringVar(&f.stack.modulesDir, "modules-dir", "", "modules directory (default: ./modules, else the manifests built into can)")
+	fl.BoolVar(&f.stack.skipImageCheck, "skip-image-check", false, skipImageCheckHelp)
+	fl.DurationVar(&f.stack.moduleWait, "module-wait", defaultModuleWait, "at most how long to wait for can-core to finish upgrading modules (0: do not wait)")
+	fl.BoolVar(&f.withoutBackup, "without-backup", false, "upgrade WITHOUT a backup: if it goes wrong there is nothing to go back to")
+	fl.BoolVar(&f.acceptBackupWarning, "accept-backup-warnings", false, "go on although the backup run says it left something out")
+	fl.BoolVar(&f.allowUnknownVersion, "allow-unknown-version", false, "go on although it cannot be told whether this can is newer than what is installed")
+	return cmd
+}
+
+type upgradeCheck struct {
+	Name   string `json:"name"`
+	OK     bool   `json:"ok"`
+	Detail string `json:"detail,omitempty"`
+}
+
+type upgradeResult struct {
+	Planned   bool           `json:"planned"`
+	Installed launch.Stamp   `json:"installed"`
+	Target    launch.Stamp   `json:"target"`
+	Checks    []upgradeCheck `json:"checks"`
+	Steps     []string       `json:"steps,omitempty"`
+	Phases    []phaseJSON    `json:"phases,omitempty"`
+	// Snapshot is the verified backup of the company as it was before anything changed.
+	Snapshot      string   `json:"snapshot,omitempty"`
+	LaterSnapshot string   `json:"later_snapshot,omitempty"`
+	Upgraded      bool     `json:"upgraded"`
+	Warnings      []string `json:"warnings,omitempty"`
+}
+
+func (r *upgradeResult) check(name string, ok bool, format string, a ...any) {
+	r.Checks = append(r.Checks, upgradeCheck{Name: name, OK: ok, Detail: fmt.Sprintf(format, a...)})
+}
+
+func (r *upgradeResult) blocked() []string {
+	var out []string
+	for _, c := range r.Checks {
+		if !c.OK {
+			out = append(out, c.Name+": "+c.Detail)
+		}
+	}
+	return out
+}
+
+// upgradePrep is what the checks found out.
+type upgradePrep struct {
+	state      *provider.State
+	company    *config.Company
+	live       launch.Live
+	options    launch.Options
+	host       provider.Runner
+	kube       launch.Kube
+	hasBackups bool
+	resuming   bool
+}
+
+func (t *target) upgrade(ctx context.Context, cmd *cobra.Command, g *globalOpts, f *upgradeFlags) error {
+	out, flush := t.writers(cmd, g)
+	defer flush()
+	if !f.plan {
+		release, err := t.store.LockOperation()
+		if err != nil {
+			return t.fail(err)
+		}
+		defer release()
+	}
+	state, err := t.store.Load()
+	if err != nil {
+		return t.fail(err)
+	}
+	if state.Launch == nil || state.Server == nil {
+		return failure("no company was deployed from this directory (.can/state.json): `can upgrade` upgrades what `can up` made; run `can up`")
+	}
+	if _, err := lifecycle.lookPath("kubectl"); err != nil {
+		return failure("kubectl was not found in PATH; nothing was changed")
+	}
+	set, err := launch.ResolveImages(launch.ImageOptions{FromDir: f.stack.imagesFrom, ReleaseManifest: f.stack.releaseManifest})
+	if err != nil {
+		return failure("%v (nothing was changed)", err)
+	}
+	tgt, err := provider.TargetFor(t.spec, t.store, t.deps)
+	if err != nil {
+		return t.fail(err)
+	}
+	runner := t.deps.Runner
+	if runner == nil {
+		runner = func(tg provider.Target) provider.Runner { return provider.NewSSHRunner(tg) }
+	}
+	closeTunnel, err := lifecycle.access(ctx, tgt)
+	if err != nil {
+		return t.fail(fmt.Errorf("cannot reach the cluster API through the SSH tunnel: %w (nothing was changed)", err))
+	}
+	defer closeTunnel()
+	p := &upgradePrep{state: state, host: runner(tgt), kube: lifecycle.kube(provider.KubeconfigPath(t.dir), kubeName(t.company.Name))}
+	res := &upgradeResult{Planned: f.plan}
+	if err := t.upgradeChecks(ctx, cmd.ErrOrStderr(), f, set, p, res); err != nil {
+		return t.fail(fmt.Errorf("%w (nothing was changed)", err))
+	}
+	res.Steps = upgradeSteps(f, p)
+
+	if !g.json() {
+		fmt.Fprintf(out, "installed: %s\ntarget:    %s\n\nchecks:\n", res.Installed, res.Target)
+		for _, c := range res.Checks {
+			mark := "ok  "
+			if !c.OK {
+				mark = "FAIL"
+			}
+			fmt.Fprintf(out, "  [%s] %s: %s\n", mark, c.Name, c.Detail)
+		}
+		for _, w := range res.Warnings {
+			fmt.Fprintf(out, "warning: %s\n", w)
+		}
+		fmt.Fprintln(out, "\nsteps:")
+		for i, s := range res.Steps {
+			fmt.Fprintf(out, "%2d. %s\n", i+1, s)
+		}
+		fmt.Fprintln(out, "\nNo automatic rollback: database migrations only go forward (docs/upgrading.md).")
+	}
+	blocked := res.blocked()
+	if f.plan || len(blocked) > 0 || !f.yes {
+		if g.json() {
+			if err := t.emitJSON(cmd, res); err != nil {
+				return err
+			}
+		}
+		switch {
+		case len(blocked) > 0:
+			return failure("the upgrade is blocked; nothing was changed:\n  %s", t.redact.Redact(strings.Join(blocked, "\n  ")))
+		case f.plan:
+			return nil
+		}
+		return usage("refusing to upgrade without --yes (--plan shows what would be done); nothing was changed")
+	}
+
+	err = t.runUpgrade(ctx, out, f, p, res)
+	if g.json() {
+		if jerr := t.emitJSON(cmd, res); jerr != nil {
+			return jerr
+		}
+	}
+	return err
+}
+
+// upgradeChecks fills res with the preflight checks. It changes nothing. An error means the checks
+// themselves could not be made.
+func (t *target) upgradeChecks(ctx context.Context, warn io.Writer, f *upgradeFlags, set launch.ImageSet, p *upgradePrep, res *upgradeResult) error {
+	live, err := launch.ReadLive(ctx, p.kube)
+	if err != nil {
+		return err
+	}
+	if !live.Installed {
+		return errors.New("there is no can-core in the cluster: run `can up`")
+	}
+	if live.Restoring {
+		return errors.New("this server is in the middle of a restore: finish `can restore` first")
+	}
+	p.live = live
+	src := newCanSource(f.stack.canBinary, set)
+	stamp := platformStamp(src)
+	res.Installed, res.Target = live.Stamp, *stamp
+
+	down, unknown := launch.Direction(live.Stamp, *stamp)
+	switch {
+	case down != "":
+		res.check("version", false, "downgrade refused: %s", down)
+	case unknown != "" && !f.allowUnknownVersion:
+		res.check("version", false, "%s; check it yourself and pass --allow-unknown-version", unknown)
+	case unknown != "":
+		res.check("version", true, "%s (--allow-unknown-version)", unknown)
+	default:
+		res.check("version", true, "not a downgrade")
+	}
+	switch {
+	case set.Source == launch.SourceRelease && set.Version != version:
+		res.check("images", false, "the release manifest is for %s and this can is %s: use the can of that release", set.Version, version)
+	case set.Source == launch.SourceDir && launch.IsRelease(set.Version) && set.Version != version:
+		res.check("images", false, "the images are %s and this can is %s", set.Version, version)
+	case set.Source == launch.SourceDir && !launch.IsRelease(set.Version):
+		res.check("images", true, "local tarballs, checksums verified; they carry no version, so make sure `make images` ran on the same source as this can")
+	default:
+		res.check("images", true, "release %s, pinned by digest", set.Version)
+	}
+
+	// The company in force, read with this can's rules: what the new can-core will be given.
+	company, md, err := t.clusterCompanyFor(f, live.CompanyYAML, res)
+	if err != nil {
+		return err
+	}
+	p.company = company
+	mods := map[string]*config.Module{}
+	if company != nil {
+		tc := *t
+		tc.company = company
+		sf := f.stack
+		sf.noDefaultBundle = true
+		narrowed, err := tc.preflightImages(ctx, warn, md, set, live.CompanyYAML, &sf)
+		if err != nil {
+			res.check("module images", false, "%v", err)
+		} else {
+			set = narrowed
+			res.check("module images", true, "every enabled module's images are available")
+		}
+		for id := range company.Modules {
+			if m, err := loadModule(md, id); err == nil {
+				mods[id] = m
+			}
+		}
+	}
+
+	st := p.state
+	p.resuming = st.Upgrade != nil && st.Upgrade.FinishedAt == ""
+	healthy := live.CoreAvailable && live.SiteAvailable
+	detail := fmt.Sprintf("can-core available: %v, site available: %v", live.CoreAvailable, live.SiteAvailable)
+	switch {
+	case healthy:
+		res.check("health", true, "%s", detail)
+		for _, w := range launch.ModuleWarnings(ctx, p.kube) {
+			res.Warnings = append(res.Warnings, "before the upgrade: "+w)
+		}
+	case p.resuming:
+		res.check("health", true, "%s; resuming the upgrade started %s", detail, st.Upgrade.StartedAt)
+	default:
+		res.check("health", false, "%s: an upgrade starts from a working company; fix it first (`can status`, `can up`)", detail)
+	}
+
+	upload := set.Upload()
+	if st.Launch.ImagesFingerprint == set.Fingerprint() {
+		upload = nil
+	}
+	diskCheck(ctx, p.host, upload, res)
+
+	settings := backup.DefaultSettings()
+	onHost, err := launch.TimerOnHost(ctx, p.host, settings)
+	if err != nil {
+		return err
+	}
+	p.hasBackups = onHost
+	switch {
+	case f.withoutBackup:
+		res.check("backup", true, "SKIPPED (--without-backup): there will be nothing to go back to")
+	case !live.CoreAvailable && p.resuming:
+		// can-core cannot dump; the backup of the first attempt is the one to go back to.
+		res.check("backup", true, "can-core is down, so no new backup; the one from before the upgrade: %s", orNoSnapshot(st.Upgrade.Snapshot))
+	case onHost:
+		res.check("backup", true, "a new backup is taken and verified before anything changes")
+	case st.Launch.BackupInstalled:
+		res.check("backup", false, "this directory installed a backup timer but the server has none working: run `can up` with the --backup-* flags, or pass --without-backup")
+	default:
+		res.check("backup", false, "backups are off, so there would be no way back: turn them on with `can up --backup-*`, or accept that with --without-backup")
+	}
+
+	if err := src.Available(); err != nil {
+		if p.hasBackups || st.Launch.BackupInstalled {
+			res.check("server can", false, "%v", err)
+		} else {
+			res.Warnings = append(res.Warnings, err.Error())
+		}
+	}
+	if st.Launch.BackupInstalled && st.Launch.BackupVersion < launch.BackupInstallVersion {
+		res.Warnings = append(res.Warnings, "the backup script on the server is from an older version and `can upgrade` does not rewrite it: afterwards run `can up` with the --backup-* flags")
+	}
+	if st.Launch.BackupInstalled && !st.Launch.KitShown {
+		res.Warnings = append(res.Warnings, "this directory never handed you the recovery kit: without it the backup cannot be restored (`can up` offers it again)")
+	}
+	if w := firewallWarning(ctx, p.host); w != "" {
+		res.Warnings = append(res.Warnings, w)
+	}
+
+	p.options = launch.Options{
+		Dir: t.dir, Company: company, CompanyYAML: live.CompanyYAML, Images: set, ACMEEmail: f.stack.acmeEmail,
+		CLI: src, Mods: mods, Stamp: stamp,
+	}
+	return nil
+}
+
+// clusterCompanyFor decodes and validates the company.yaml of the cluster with this can's schema
+// and module manifests. The company is nil when it does not pass (the check says so).
+func (t *target) clusterCompanyFor(f *upgradeFlags, raw []byte, res *upgradeResult) (*config.Company, string, error) {
+	md := resolveModulesDir(f.stack.modulesDir, t.dir)
+	if len(strings.TrimSpace(string(raw))) == 0 {
+		res.check("company.yaml", false, "there is none in the cluster: run `can up`")
+		return nil, md, nil
+	}
+	tmp, err := os.MkdirTemp("", "can-upgrade-")
+	if err != nil {
+		return nil, md, err
+	}
+	defer func() { _ = os.RemoveAll(tmp) }()
+	file := filepath.Join(tmp, "company.yaml")
+	if err := os.WriteFile(file, raw, 0o600); err != nil {
+		return nil, md, err
+	}
+	for _, pr := range validate.CompanyFile(file, md) {
+		if pr.Severity == problem.Error {
+			res.check("company.yaml", false, "this version does not accept the cluster's company.yaml (`can pull`, fix, `can apply` with the installed version): %s", strings.ReplaceAll(pr.String(), tmp+string(os.PathSeparator), ""))
+			return nil, md, nil
+		}
+	}
+	doc, ps := config.Load(file)
+	if problem.HasErrors(ps) {
+		return nil, md, errors.New("the company.yaml in the cluster cannot be read")
+	}
+	c, err := config.DecodeCompany(doc)
+	if err != nil {
+		return nil, md, fmt.Errorf("the company.yaml in the cluster: %w", err)
+	}
+	res.check("company.yaml", true, "the cluster's copy is accepted by this version; it is not changed")
+	return c, md, nil
+}
+
+// Free space asked for before an upgrade. They are fixed margins, not a measurement of what the
+// upgrade needs.
+const (
+	gib = int64(1 << 20) // in KiB, as df -Pk reports
+
+	diskImagesKiB = 2 * gib
+	diskStateKiB  = 1 * gib
+	diskBinKiB    = gib / 5
+)
+
+const upgradeDiskScript = `# can: upgrade disk
+for d in /var/lib/rancher /var/lib/can /usr/local/bin; do
+  p=$d; while [ ! -d "$p" ]; do p=$(dirname "$p"); done
+  echo "CAN_DISK $d $(df -Pk "$p" | awk 'NR==2 {print $4}')"
+done
+`
+
+func diskCheck(ctx context.Context, host provider.Runner, upload []launch.Image, res *upgradeResult) {
+	out, err := host.Run(ctx, upgradeDiskScript)
+	if err != nil {
+		res.check("disk", false, "free space on the server cannot be read")
+		return
+	}
+	var tarKiB int64
+	for _, i := range upload {
+		tarKiB += i.Size() >> 10
+	}
+	// A tarball is on disk once while it is imported and then unpacked by containerd.
+	need := map[string]int64{"/var/lib/rancher": diskImagesKiB + 3*tarKiB, "/var/lib/can": diskStateKiB, "/usr/local/bin": diskBinKiB}
+	free := map[string]int64{}
+	for _, l := range strings.Split(out, "\n") {
+		if f := strings.Fields(l); len(f) == 3 && f[0] == "CAN_DISK" {
+			if n, err := strconv.ParseInt(f[2], 10, 64); err == nil {
+				free[f[1]] = n
+			}
+		}
+	}
+	var short []string
+	for _, d := range []string{"/var/lib/rancher", "/var/lib/can", "/usr/local/bin"} {
+		n, ok := free[d]
+		switch {
+		case !ok:
+			short = append(short, d+": free space unknown")
+		case n < need[d]:
+			short = append(short, fmt.Sprintf("%s: %d MiB free, %d MiB wanted", d, n>>10, need[d]>>10))
+		}
+	}
+	if len(short) > 0 {
+		res.check("disk", false, "%s", strings.Join(short, "; "))
+		return
+	}
+	res.check("disk", true, "%d MiB free for images", free["/var/lib/rancher"]>>10)
+}
+
+func orNoSnapshot(s string) string {
+	if s == "" {
+		return "none was taken"
+	}
+	return "snapshot " + s
+}
+
+func upgradeSteps(f *upgradeFlags, p *upgradePrep) []string {
+	var out []string
+	if !f.withoutBackup && p.hasBackups && p.live.CoreAvailable {
+		out = append(out,
+			"ask can-core for new database dumps",
+			"run the backup on the server and wait for it",
+			"verify the new snapshot (restic check, sample hashes, the checks a restore makes)")
+	}
+	return append(out, launch.UpgradeSteps(len(p.options.Images.Upload()) > 0)...)
+}
+
+const dumpWait = "20m"
+
+var (
+	reDumpRun = regexp.MustCompile(`(?m)^dump run ([A-Za-z0-9._-]{1,64}) complete\s*$`)
+	reDumpMsg = regexp.MustCompile(`(?m)^WARNING: (.*)$`)
+)
+
+const upgradeBackupScript = `# can: upgrade backup
+systemctl start can-backup.service
+`
+
+const upgradeVerifyScript = `# can: upgrade verify
+/usr/local/bin/can backup verify --output json
+`
+
+func upgradeSnapshotScript(run string) string {
+	s := backup.DefaultSettings()
+	// run matched reDumpRun, so it needs no quoting.
+	return fmt.Sprintf(`# can: upgrade snapshot
+set -eu
+set -a; . %s/%s; set +a
+export RESTIC_PASSWORD_FILE=%s/%s
+restic snapshots --json --tag run-%s
+`, s.ConfigDir, backup.EnvFileName, s.ConfigDir, backup.PasswordFileName, run)
+}
+
+// jsonLine returns the first line of out that starts with open: a server command's stderr is
+// mixed into its output.
+func jsonLine(out, open string) string {
+	for _, l := range strings.Split(out, "\n") {
+		if strings.HasPrefix(l, open) {
+			return l
+		}
+	}
+	return ""
+}
+
+// verifiedBackup takes a backup of the company as it is now and returns the id of its snapshot,
+// which has passed `can backup verify`.
+func (t *target) verifiedBackup(ctx context.Context, out io.Writer, f *upgradeFlags, p *upgradePrep) (string, error) {
+	fmt.Fprintln(out, "backup: asking can-core for new dumps")
+	msg, err := p.kube.Run(ctx, nil, "-n", launch.SystemNS, "exec", "deploy/can-core", "--", "/can-core", "dump-request", "--wait", dumpWait)
+	if err != nil {
+		return "", fmt.Errorf("can-core did not produce the dumps: %w", err)
+	}
+	m := reDumpRun.FindStringSubmatch(msg)
+	if m == nil {
+		return "", errors.New("can-core did not say which dump run it completed")
+	}
+	run := m[1]
+	if w := reDumpMsg.FindAllStringSubmatch(msg, -1); len(w) > 0 {
+		var lines []string
+		for _, x := range w {
+			lines = append(lines, x[1])
+			fmt.Fprintf(out, "backup: warning: %s\n", x[1])
+		}
+		if !f.acceptBackupWarning {
+			return "", fmt.Errorf("the backup would leave something out:\n  %s\nfix it, or pass --accept-backup-warnings", strings.Join(lines, "\n  "))
+		}
+	}
+	// A backup already running (the nightly timer) has older dumps: run once more in that case.
+	for attempt := 1; ; attempt++ {
+		fmt.Fprintln(out, "backup: running it on the server")
+		if o, err := p.host.Run(ctx, upgradeBackupScript); err != nil {
+			return "", fmt.Errorf("the backup on the server failed (journalctl -u can-backup): %w %s", err, strings.TrimSpace(o))
+		}
+		fmt.Fprintln(out, "backup: verifying")
+		o, err := p.host.Run(ctx, upgradeVerifyScript)
+		if err != nil {
+			return "", fmt.Errorf("the backup did not pass `can backup verify`: %w %s", err, strings.TrimSpace(o))
+		}
+		var rep backup.VerifyReport
+		if json.Unmarshal([]byte(jsonLine(o, "{")), &rep) != nil || !rep.CheckOK || rep.Snapshot == "" || len(rep.Incomplete)+len(rep.Missing)+len(rep.Mismatched) > 0 {
+			return "", errors.New("`can backup verify` on the server did not report a good snapshot")
+		}
+		o, err = p.host.Run(ctx, upgradeSnapshotScript(run))
+		if err != nil {
+			return "", fmt.Errorf("list the snapshot of this backup: %w %s", err, strings.TrimSpace(o))
+		}
+		var snaps []backup.Snapshot
+		if err := json.Unmarshal([]byte(jsonLine(o, "[")), &snaps); err != nil {
+			return "", errors.New("the server's snapshot list is not readable")
+		}
+		if slices.ContainsFunc(backup.UsableSnapshots(snaps), func(s backup.Snapshot) bool { return s.ID == rep.Snapshot }) {
+			fmt.Fprintf(out, "backup: snapshot %s verified\n", rep.Snapshot)
+			return rep.Snapshot, nil
+		}
+		if attempt == 2 {
+			return "", fmt.Errorf("the verified snapshot %s is not the one of dump run %s", rep.Snapshot, run)
+		}
+	}
+}
+
+// How often can-core is asked whether it is done with the modules. Asking renders their charts in
+// the can-core pod, so not often.
+const convergeEvery = 20 * time.Second
+
+// converge waits until can-core has no module step left to run, and returns the last plan.
+func converge(ctx context.Context, kube launch.Kube, company []byte, timeout time.Duration) (reconcile.Result, []reconcile.Action, error) {
+	var last error
+	var plan reconcile.Result
+	var pending []reconcile.Action
+	rounds := int(timeout/convergeEvery) + 1
+	for i := 0; i < rounds; i++ {
+		if i > 0 {
+			sleep := moduleWaitSleep
+			if sleep == nil {
+				sleep = func(ctx context.Context, d time.Duration) {
+					select {
+					case <-ctx.Done():
+					case <-time.After(d):
+					}
+				}
+			}
+			sleep(ctx, convergeEvery)
+		}
+		if err := ctx.Err(); err != nil {
+			return plan, pending, err
+		}
+		out, err := kube.Run(ctx, nil, planArgs(company)...)
+		if err == nil {
+			plan, err = parsePlan(out)
+		}
+		if last = err; err != nil {
+			continue
+		}
+		if pending, _ = reconcile.SplitHeld(plan.Actions); len(pending) == 0 {
+			return plan, nil, nil
+		}
+	}
+	return plan, pending, last
+}
+
+func (t *target) runUpgrade(ctx context.Context, out io.Writer, f *upgradeFlags, p *upgradePrep, res *upgradeResult) error {
+	prior := p.state.Upgrade
+	if !p.resuming {
+		prior = nil
+	}
+	snapshot := ""
+	if !f.withoutBackup && p.hasBackups && p.live.CoreAvailable {
+		var err error
+		if snapshot, err = t.verifiedBackup(ctx, out, f, p); err != nil {
+			return t.fail(fmt.Errorf("%w\nNothing was upgraded", err))
+		}
+	}
+	rec := provider.UpgradeState{Version: res.Target.Version, Commit: res.Target.Commit, StartedAt: lifecycle.now().UTC().Format(time.RFC3339), Snapshot: snapshot}
+	if prior != nil {
+		// The snapshot to go back to is the one from before the first change.
+		rec.StartedAt, rec.Snapshot, rec.LaterSnapshot = prior.StartedAt, prior.Snapshot, prior.LaterSnapshot
+		if snapshot != "" {
+			rec.LaterSnapshot = snapshot
+		}
+	}
+	res.Snapshot, res.LaterSnapshot = rec.Snapshot, rec.LaterSnapshot
+	if err := t.store.Mutate(func(s *provider.State) error { s.Upgrade = &rec; return nil }); err != nil {
+		return t.fail(err)
+	}
+	back := fmt.Sprintf("to go back: %s (the upgrade started %s); see docs/upgrading.md", orNoSnapshot(rec.Snapshot), rec.StartedAt)
+
+	d := launch.Deps{
+		Kube: p.kube, Loader: upgradeLoader(p.host), Host: p.host, Store: t.store, Redactor: t.redact,
+		Out: t.redact.Writer(out), Now: lifecycle.now,
+	}
+	lr, err := launch.RunUpgrade(ctx, p.options, d, p.live)
+	if lr != nil {
+		for _, ph := range lr.Phases {
+			res.Phases = append(res.Phases, phaseJSON{Name: ph.Name, Skipped: ph.Skipped, Seconds: ph.Duration.Seconds(), Note: ph.Note, Finished: true})
+		}
+		res.Warnings = append(res.Warnings, lr.Warnings...)
+	}
+	if err != nil {
+		return t.fail(fmt.Errorf("%w\n  %s", err, back))
+	}
+	if err := t.store.Mutate(func(s *provider.State) error {
+		s.Upgrade.FinishedAt = lifecycle.now().UTC().Format(time.RFC3339)
+		return nil
+	}); err != nil {
+		return t.fail(err)
+	}
+	res.Upgraded = true
+	said := len(res.Warnings)
+
+	var failed []string
+	var notApplied error
+	if f.stack.moduleWait > 0 {
+		fmt.Fprintf(out, "waiting for can-core to finish with the modules (at most %s)\n", f.stack.moduleWait)
+		plan, pending, err := converge(ctx, p.kube, p.options.CompanyYAML, f.stack.moduleWait)
+		switch {
+		case err != nil:
+			res.Warnings = append(res.Warnings, fmt.Sprintf("can-core could not be asked about the modules (%v): check `can status`", err))
+		case len(pending) > 0:
+			for _, a := range pending {
+				res.Warnings = append(res.Warnings, fmt.Sprintf("module %q is not done yet (%s: %s): check `can status`", a.Module, a.Kind, a.Reason))
+			}
+		}
+		_, held := reconcile.SplitHeld(plan.Actions)
+		printActions(out, "planned", held)
+		for _, a := range held {
+			switch a.Held {
+			case reconcile.HeldApproval:
+				res.Warnings = append(res.Warnings, fmt.Sprintf("module %q: its upgrade is HELD for your approval and it keeps running as before. Two ways out: %s", a.Module, reconcile.WaysOut))
+			case reconcile.HeldRetry:
+				failed = append(failed, a.Module)
+			}
+		}
+		notApplied = notAppliedError(held)
+		res.Warnings = append(res.Warnings, launch.ModuleWarnings(ctx, p.kube)...)
+	} else {
+		res.Warnings = append(res.Warnings, "modules were not checked (--module-wait 0): `can apply --plan` shows held upgrades, `can status` failures")
+	}
+
+	fmt.Fprintf(out, "\nThe platform now runs %s. %s.\n", res.Target, back)
+	if rec.LaterSnapshot != "" {
+		fmt.Fprintf(out, "A later backup, of the partly upgraded company: snapshot %s.\n", rec.LaterSnapshot)
+	}
+	// Warnings of the checks were printed before the steps.
+	for _, w := range res.Warnings[said:] {
+		fmt.Fprintf(out, "warning: %s\n", t.redact.Redact(w))
+	}
+	for _, w := range lr.Warnings {
+		fmt.Fprintf(out, "warning: %s\n", t.redact.Redact(w))
+	}
+	if len(failed) > 0 {
+		return t.fail(fmt.Errorf("the platform was upgraded, but the upgrade of these modules failed and can-core will retry: %s (`can status`)", strings.Join(failed, ", ")))
+	}
+	if notApplied != nil {
+		return t.fail(fmt.Errorf("the platform was upgraded, but not everything in company.yaml is in effect:\n%w", notApplied))
+	}
+	return nil
+}
