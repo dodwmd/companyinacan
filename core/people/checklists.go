@@ -217,11 +217,24 @@ func (s *Service) instantiate(ctx context.Context, q querier, personID, template
 }
 
 // autoChecklists instantiates the templates configured for a status, once per person and template.
-func (s *Service) autoChecklists(ctx context.Context, q querier, personID string, st Status, a Actor) error {
+func (s *Service) autoChecklists(ctx context.Context, q *sqlTx, personID string, st Status, a Actor) error {
 	if st != StOnboarding && st != StOffboarding {
 		return nil
 	}
-	rows, err := q.QueryContext(ctx, `SELECT id FROM checklist_templates WHERE auto_status = ? AND id NOT IN (SELECT template_id FROM checklists WHERE person_id = ?)`, string(st), personID)
+	if st == StOffboarding {
+		if err := s.defaultOffboardingChecklist(ctx, q, personID, a); err != nil {
+			return err
+		}
+	}
+	// The default onboarding template (hire.go) is stored as an automatic one, and templates cannot
+	// be removed: it is passed over once the company has another automatic onboarding template.
+	def, err := json.Marshal(defaultOnboarding.Items)
+	if err != nil {
+		return err
+	}
+	rows, err := q.QueryContext(ctx, `SELECT id FROM checklist_templates t WHERE auto_status = ? AND id NOT IN (SELECT template_id FROM checklists WHERE person_id = ?)
+		AND NOT (name = ? AND items = ? AND EXISTS (SELECT 1 FROM checklist_templates o WHERE o.auto_status = t.auto_status AND o.id <> t.id))`,
+		string(st), personID, defaultOnboarding.Name, string(def))
 	if err != nil {
 		return err
 	}

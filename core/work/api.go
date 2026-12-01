@@ -29,6 +29,8 @@ type api struct {
 
 	linkHash      *[32]byte // the people module's credential (actionlinks.go); nil: none
 	actionProject string    // where its issues go; empty: nowhere
+
+	canEvents http.Handler // can-core's signed events (leavers.go); nil standalone
 }
 
 func (a *api) handler() http.Handler {
@@ -61,6 +63,11 @@ func (a *api) handler() http.Handler {
 	mux.HandleFunc("GET /v1/reports/workload", a.guard(read, a.workload))
 	mux.HandleFunc("GET /v1/reports/ageing", a.guard(read, a.ageing))
 	mux.HandleFunc("GET /v1/reports/stale", a.guard(read, a.staleWork))
+	mux.HandleFunc("GET /v1/reports/leavers", a.guard(admin, a.leaversReport))
+	mux.HandleFunc("POST /v1/reports/leavers/{party_id}/dismiss", a.guard(admin, a.dismissLeaver))
+	if a.canEvents != nil { // the receiver authenticates can-core's signature itself
+		mux.Handle("POST /v1/can/events", a.canEvents)
+	}
 
 	mux.HandleFunc("GET /v1/filters", a.guard(read, a.listFilters))
 	mux.HandleFunc("POST /v1/filters", a.guard(write, a.createFilter))

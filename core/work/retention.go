@@ -33,6 +33,12 @@ func (s *Store) Purge(ctx context.Context, retentionDays, auditDays int) (int64,
 				}
 			}
 		}
+		// Records of who left (specs/079-hire-leave) go with the same period.
+		if retentionDays > 0 {
+			if _, err := tx.ExecContext(ctx, `DELETE FROM leavers WHERE received_at < ?`, ts(now.AddDate(0, 0, -retentionDays))); err != nil {
+				return err
+			}
+		}
 		if auditDays > 0 {
 			if _, err := tx.ExecContext(ctx, `DELETE FROM audit_log WHERE at < ?`, ts(now.AddDate(0, 0, -auditDays))); err != nil {
 				return err
