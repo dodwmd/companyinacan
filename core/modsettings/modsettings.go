@@ -90,7 +90,7 @@ var platformKeys = []string{
 	"listen", "api_listen", "db_path", "resume_dir", "staging_dir", "keyring_path", "keyring_file", "path_prefix",
 	"ui.enabled", "ui.insecure_cookies", "ui.force_secure", "ui.token_login", "ui.share_links",
 	"share.base_url", "share.published", "company.base_url", "sign_base_url",
-	"backend", "webhook", "introspect", "directory", "connectors", "email",
+	"backend", "webhook", "introspect", "directory", "work", "connectors", "email",
 }
 
 var (

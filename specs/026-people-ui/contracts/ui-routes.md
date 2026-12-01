@@ -52,6 +52,7 @@ Every response carries `Cache-Control: no-store` (static files excepted) and no 
 | `POST /meetings/{id}/actions` | yes | `AddAction` | 1on1.write | Fields `text`, `assignee_id`, `due_date` |
 | `POST /meetings/{id}/status` | yes | `SetMeetingStatus` | 1on1.write | Field `status` (`scheduled`, `held`, `cancelled`) |
 | `POST /actions/{id}/status` | yes | `UpdateAction` | 1on1.write | Field `status` (`open`, `done`) |
+| `POST /actions/{id}/work-issue` | yes | `CreateActionIssue` | 1on1.write | Make a work issue of an action item (specs/072-oneonone-action-issues); only offered while the work tracker is connected |
 | `GET /goals` | yes | `ListGoals`, `ListOrgUnits` | goal.list_own, goal.read | My goals; query `owner` (a person id) or `scope` (`team`, `company`) |
 | `POST /goals` | yes | `CreateGoal` | goal.create | Fields `scope`, `team_id`, `title`, `description`, `period`, `visibility` |
 | `GET /goals/{id}` | yes | `GetGoal`, `ListUpdates`, `ListGoals`, `CanWriteGoal` | goal.read, goal.write | A goal with key results, alignment and the progress log; 404 when not visible |
