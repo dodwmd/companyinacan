@@ -117,7 +117,10 @@ approvals:
 `can apply` validates and stores the policies. Requests already in flight keep the policy they started
 under. Rules that cannot be configured away:
 
-1. A requester can never approve or reject their own request, nor through a delegation.
+1. A requester can never approve or reject their own request, nor through a delegation. The same holds
+   for the subjects a module names in `exclude`, matched without regard to case. Only a step's
+   `approvers` and `fallback` count when deciding whether it can be staffed: `escalate_to` adds people
+   to an open step later and never makes a request possible.
 2. A person counts once per request: the same person cannot approve two steps or twice in a quorum.
 3. If a step has fewer than `quorum` possible approvers other than the requester (and no usable
    fallback), the request is refused at creation; if a later step cannot be staffed, the request is

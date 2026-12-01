@@ -201,11 +201,15 @@ type fakeApprovals struct {
 	created []modclient.ApprovalInput
 	status  map[string]string
 	refuse  bool
+	down    bool
 }
 
 func (a *fakeApprovals) CreateApproval(_ context.Context, in modclient.ApprovalInput) (modclient.Approval, error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
+	if a.down {
+		return modclient.Approval{}, modclient.ErrUnavailable
+	}
 	if a.refuse {
 		return modclient.Approval{}, modclient.ErrApprovalRefused
 	}

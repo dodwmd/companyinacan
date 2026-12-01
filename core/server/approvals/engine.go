@@ -10,7 +10,9 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -168,10 +170,18 @@ func (e *Engine) resolve(ctx context.Context, module string, specs []config.Appr
 		}
 	}
 	delete(people, requester)
-	for _, x := range excluded {
-		delete(people, x)
-	}
+	deleteFold(people, excluded)
 	return set, big || len(people) >= quorum, nil
+}
+
+// containsFold and deleteFold match excluded subjects whatever their case: account names are unique
+// without regard to case, and a module may know them in another one (a directory's sso_subject).
+func containsFold(l []string, s string) bool {
+	return slices.ContainsFunc(l, func(x string) bool { return strings.EqualFold(x, s) })
+}
+
+func deleteFold(set map[string]bool, names []string) {
+	maps.DeleteFunc(set, func(s string, _ bool) bool { return containsFold(names, s) })
 }
 
 func (e *Engine) resolveStep(ctx context.Context, module string, s config.ApprovalStep, requester string, excluded []string) (approverSet, error) {
@@ -459,9 +469,7 @@ func (e *Engine) notifyApprovers(ctx context.Context, r Request, step int, set a
 		e.d.Log.Error("reading who may not decide failed", "request", r.ID, "error", err)
 		return
 	}
-	for _, x := range excluded {
-		delete(subjects, x)
-	}
+	deleteFold(subjects, excluded)
 	for s := range subjects {
 		_, _, err := e.d.Notifier.Notify(ctx, notify.Notice{Subject: s, Type: typ, DedupeKey: fmt.Sprintf("%s:%s:%d", r.ID, typ, step),
 			Data: map[string]string{"request_id": r.ID, "approval_type": r.Type}, Link: "/approvals/" + r.ID, Module: r.ModuleID, Platform: true})
@@ -542,7 +550,7 @@ func (e *Engine) route(ctx context.Context, req Request, steps []Step, actor str
 	if err != nil {
 		return Step{}, "", err
 	}
-	if contains(excluded, actor) {
+	if containsFold(excluded, actor) {
 		return Step{}, "", ErrExcluded
 	}
 	selfBlocked := false
@@ -563,7 +571,7 @@ func (e *Engine) route(ctx context.Context, req Request, steps []Step, actor str
 			if err != nil {
 				return Step{}, "", err
 			}
-			if ok && (d == req.Requester || contains(excluded, d)) {
+			if ok && (d == req.Requester || containsFold(excluded, d)) {
 				selfBlocked = true
 			} else if ok {
 				return s, d, nil
@@ -748,7 +756,8 @@ type querier interface {
 }
 
 // voters are who approved a request and for whom a delegate approved. A module's rules about who may
-// approve apply to both, so an incomplete list must never be published: any failure is an error.
+// approve apply to both, so an incomplete list must never be published: any failure is an error, and
+// the lists are not cut short (a policy bounds them: 12 steps of a quorum of at most 10).
 type voters struct{ approvers, onBehalf []string }
 
 func readVoters(ctx context.Context, q querier, id string) (voters, error) {
@@ -770,10 +779,10 @@ func readVoters(ctx context.Context, q querier, id string) (voters, error) {
 	}
 	var v voters
 	var err error
-	if v.approvers, err = column(`SELECT DISTINCT actor FROM approval_decisions WHERE request_id=? AND kind='approve' ORDER BY actor LIMIT 50`); err != nil {
+	if v.approvers, err = column(`SELECT DISTINCT actor FROM approval_decisions WHERE request_id=? AND kind='approve' ORDER BY actor`); err != nil {
 		return voters{}, fmt.Errorf("reading approvers: %w", err)
 	}
-	if v.onBehalf, err = column(`SELECT DISTINCT on_behalf_of FROM approval_decisions WHERE request_id=? AND kind='approve' AND on_behalf_of<>'' ORDER BY on_behalf_of LIMIT 50`); err != nil {
+	if v.onBehalf, err = column(`SELECT DISTINCT on_behalf_of FROM approval_decisions WHERE request_id=? AND kind='approve' AND on_behalf_of<>'' ORDER BY on_behalf_of`); err != nil {
 		return voters{}, fmt.Errorf("reading delegated votes: %w", err)
 	}
 	return v, nil

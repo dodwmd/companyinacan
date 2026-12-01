@@ -160,6 +160,7 @@ func (e *Engine) approvalDecided(ctx context.Context, ev modclient.Event) error 
 		Module    string   `json:"module_id"`
 		Type      string   `json:"type"`
 		Outcome   string   `json:"outcome"`
+		Reason    string   `json:"reason"`
 		Approvers []string `json:"approvers"`
 		// OnBehalfOf names those a delegate approved for.
 		OnBehalfOf []string `json:"on_behalf_of"`
@@ -191,6 +192,9 @@ func (e *Engine) approvalDecided(ctx context.Context, ev modclient.Event) error 
 	if st == nil || st.State != StepAwaiting {
 		return nil // already decided: a redelivery
 	}
+	if d.Outcome == "rejected" && d.Reason == holdNoApprover {
+		return e.hold(ctx, run, st, holdNoApprover, true) // a later stage found nobody: ask again
+	}
 	if d.Outcome != "approved" {
 		return e.markStep(ctx, run, st, StepRejected, "approval_"+d.Outcome, "run.step.rejected", true)
 	}
@@ -213,13 +217,19 @@ func (e *Engine) approvalDecided(ctx context.Context, ev modclient.Event) error 
 }
 
 // approverIsInvolved reports whether any approver, or anyone a delegate approved for, is the subject
-// of the run (by person id or by the account linked to them) or the initiator who started it. A
-// decision that names no approver counts as involved.
+// of the run (by person id or by the account linked to them), the initiator who started it or someone
+// who retried it. A decision that names no approver counts as involved.
 func (e *Engine) approverIsInvolved(ctx context.Context, run Run, approvers, onBehalfOf []string) bool {
 	involved := map[string]bool{canon("party:" + run.PartyID): true, canon("user:" + run.PartyID): true}
-	if run.Initiator != "" {
-		involved[canon(run.Initiator)] = true
-		involved[canon("user:"+strings.TrimPrefix(run.Initiator, "user:"))] = true
+	retriers, err := e.Store.retriers(ctx, run.ID)
+	if err != nil {
+		return true // fail closed: cannot tell who retried
+	}
+	for _, s := range append(retriers, run.Initiator) {
+		if s != "" {
+			involved[canon(s)] = true
+			involved[canon("user:"+strings.TrimPrefix(s, "user:"))] = true
+		}
 	}
 	if p, err := e.Dir.Get(ctx, run.PartyID); err == nil && p.SSOSubject != "" {
 		involved[canon(p.SSOSubject)] = true

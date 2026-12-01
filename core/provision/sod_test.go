@@ -101,14 +101,22 @@ func TestNoApprovalIsAskedWhileTheDirectoryIsDown(t *testing.T) {
 	h.dir.down = true
 	h.clk.add(48 * time.Hour)
 	h.settle()
-	if st := deletionStep(t, h); len(h.appr.created) != 0 || st.State != StepPending {
+	st := deletionStep(t, h)
+	if len(h.appr.created) != 0 || st.State != StepPending || st.ErrorCode != "dependency_unavailable" || st.NextAt == "" {
 		t.Fatalf("approvals %+v, step %+v", h.appr.created, st)
 	}
-	h.dir.down = false
+	// can-core being down is said too, and the wait grows
+	h.dir.down, h.appr.down = false, true
 	h.clk.add(time.Minute)
 	h.settle()
-	if len(h.appr.created) != 1 || len(h.appr.created[0].Exclude) != 1 {
-		t.Fatalf("approvals %+v", h.appr.created)
+	if got := deletionStep(t, h); got.State != StepPending || got.ErrorCode != "core_unavailable" || got.NextAt <= st.NextAt {
+		t.Fatalf("step %+v", got)
+	}
+	h.appr.down = false
+	h.clk.add(time.Minute)
+	h.settle()
+	if got := deletionStep(t, h); len(h.appr.created) != 1 || len(h.appr.created[0].Exclude) != 1 || got.ErrorCode != "" || got.NextAt != "" {
+		t.Fatalf("approvals %+v, step %+v", h.appr.created, got)
 	}
 }
 
@@ -232,31 +240,6 @@ func TestEngineRefusesDelegatesOfTheSubjectAndTheInitiator(t *testing.T) {
 	h.settle()
 	if h.a.count("delete_account") != 1 || h.onlyRun().State != RunSucceeded {
 		t.Fatalf("deletes %d, state %s", h.a.count("delete_account"), h.onlyRun().State)
-	}
-}
-
-// With nobody but the initiator to ask, the step is refused rather than left waiting, and a retry
-// succeeds once someone else holds the role.
-func TestSoleAdminInitiatorIsRefusedAndRetryable(t *testing.T) {
-	ctx := context.Background()
-	h := newHarness(t, func(p *Policy) { p.DeleteAfterDays = 1 })
-	c := newCore(t, h, "user:ops")
-	leaverDeletion(t, h, "user:ops")
-	if st := deletionStep(t, h); st.State != StepRejected || st.ErrorCode != "approval_refused" || h.a.count("disable_account") != 1 {
-		t.Fatalf("step %+v, disables %d", st, h.a.count("disable_account"))
-	}
-	c.grant("user:boss")
-	if err := h.eng.RetryRun(ctx, "user:ops", h.onlyRun().ID); err != nil {
-		t.Fatal(err)
-	}
-	h.settle()
-	if _, err := c.eng.Decide(ctx, deletionStep(t, h).ApprovalID, "user:boss", "approve", ""); err != nil {
-		t.Fatal(err)
-	}
-	c.deliver()
-	h.settle()
-	if h.a.count("delete_account") != 1 {
-		t.Fatalf("step %+v", deletionStep(t, h))
 	}
 }
 

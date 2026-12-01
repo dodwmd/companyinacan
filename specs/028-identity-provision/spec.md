@@ -75,10 +75,11 @@ left.
 - SR-7 No personal data in events, audit entries or errors; secrets never logged or stored in clear.
 - SR-8 Separation of duties: a person never approves their own access or removal or flags their own
   termination; checklist identity actions are never self-assigned or completed by this module. Neither
-  the person nor whoever started the run gets such a step approved through a delegation: their
-  accounts are sent as `exclude` with the approval request, and the decision is refused when an
-  approver or anyone approved for (`on_behalf_of`) is one of them. A request nobody else could decide
-  is refused (fail closed) and can be retried once someone else can.
+  the person, whoever started the run nor whoever retried it gets such a step approved, also through a
+  delegation: their accounts are sent as `exclude` with the approval request, and the decision is
+  refused when an approver or anyone approved for (`on_behalf_of`) is one of them. While nobody else
+  could decide, the step waits with an error code and backoff (fail closed, nothing compensated), the
+  request is opened once someone can, and the run can be cancelled.
 - SR-9 Scope clauses in code are parenthesised (no unparenthesised `AND`/`OR` mixes).
 
 ## Out of scope

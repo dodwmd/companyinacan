@@ -192,6 +192,9 @@ func clampLimit(n int) int {
 
 func placeholders(n int) string { return strings.TrimSuffix(strings.Repeat("?,", n), ",") }
 
+// delegatePage is how many candidates a delegate's waiting list reads at a time.
+const delegatePage = 200
+
 // Waiting lists the pending requests actor can act on now: an active step names them (directly, by
 // role, or through a delegation) and they have not voted and are not the requester. At most limit
 // rows, newest first: what a delegate cannot act on is left out before counting, so it never hides
@@ -202,39 +205,37 @@ func (e *Engine) Waiting(ctx context.Context, actor string, limit int) ([]Reques
 		return nil, err
 	}
 	subjects := append([]string{actor}, delegators...)
-	roleSet := map[string]bool{}
+	// notExcluded takes the subject as its argument; case does not matter (see containsFold).
+	const notExcluded = `NOT EXISTS (SELECT 1 FROM json_each(r.policy_json,'$.excluded') x WHERE lower(x.value)=lower(?))`
+	// One alternative per subject: an open step names them and they themselves may decide. So a
+	// delegator who is the requester or excluded offers nothing, however many requests they match.
+	var may []string
+	var mayArgs []any
 	for _, s := range subjects {
 		as, err := e.d.Roles.SubjectAssignments(ctx, s)
 		if err != nil {
 			return nil, err
 		}
+		var roles []string
 		for _, a := range as {
 			if a.Scope == "" { // scoped assignments are not role membership here (see rbac.HasRole)
-				roleSet[a.Role] = true
+				roles = append(roles, a.Role)
 			}
 		}
-	}
-	args := []any{}
-	for _, s := range subjects {
-		args = append(args, s)
+		c := `(r.requester<>? AND ` + notExcluded + ` AND EXISTS (SELECT 1 FROM approval_steps s WHERE s.request_id=r.id AND s.status='active' AND (
+			EXISTS (SELECT 1 FROM json_each(s.approvers,'$.users') u WHERE u.value=?)`
+		mayArgs = append(mayArgs, s, s, s)
+		if len(roles) > 0 {
+			c += ` OR EXISTS (SELECT 1 FROM json_each(s.approvers,'$.roles') x WHERE x.value IN (` + placeholders(len(roles)) + `))`
+			mayArgs = append(mayArgs, argsOf(roles)...)
+		}
+		may = append(may, c+`)))`)
 	}
 	q := `SELECT ` + prefixCols("r.") + ` FROM approval_requests r WHERE r.status='pending'
-		AND r.requester NOT IN (` + placeholders(len(subjects)) + `)
-		AND EXISTS (SELECT 1 FROM approval_steps s WHERE s.request_id=r.id AND s.status='active' AND (
-			EXISTS (SELECT 1 FROM json_each(s.approvers,'$.users') u WHERE u.value IN (` + placeholders(len(subjects)) + `))`
-	args = append(args, argsOf(subjects)...)
-	if len(roleSet) > 0 {
-		roles := make([]string, 0, len(roleSet))
-		for r := range roleSet {
-			roles = append(roles, r)
-		}
-		q += ` OR EXISTS (SELECT 1 FROM json_each(s.approvers,'$.roles') x WHERE x.value IN (` + placeholders(len(roles)) + `))`
-		args = append(args, argsOf(roles)...)
-	}
-	q += `))
-		AND NOT EXISTS (SELECT 1 FROM json_each(r.policy_json,'$.excluded') x WHERE x.value = ?)
+		AND r.requester<>? AND ` + notExcluded + `
+		AND (` + strings.Join(may, ` OR `) + `)
 		AND NOT EXISTS (SELECT 1 FROM approval_decisions d WHERE d.request_id=r.id AND d.kind IN ('approve','reject') AND (d.actor IN (` + placeholders(len(subjects)) + `) OR d.on_behalf_of IN (` + placeholders(len(subjects)) + `)))`
-	args = append(args, actor)
+	args := append([]any{actor, actor}, mayArgs...)
 	args = append(args, argsOf(subjects)...)
 	args = append(args, argsOf(subjects)...)
 	const order = ` ORDER BY r.created_at DESC, r.id LIMIT ?`
@@ -242,8 +243,10 @@ func (e *Engine) Waiting(ctx context.Context, actor string, limit int) ([]Reques
 	if len(delegators) == 0 {
 		return e.listRequests(ctx, q+order, append(args, want)...)
 	}
-	// A delegation does not offer what its delegator may not decide. The query cannot tell, so read
-	// page after page (each starting after the last row of the one before) until enough are kept.
+	// What is left for CanAct to refuse (which delegation a vote would use, and whether that one has
+	// voted) is not in the query, so read page after page, each starting after the last row of the one
+	// before, until enough are kept. A page does not shrink with a small limit.
+	size := max(want, delegatePage)
 	out := []Request{}
 	var after *Request
 	for {
@@ -252,7 +255,7 @@ func (e *Engine) Waiting(ctx context.Context, actor string, limit int) ([]Reques
 			pq += ` AND (r.created_at < ? OR (r.created_at = ? AND r.id > ?))`
 			pargs = append(pargs, after.CreatedAt.Unix(), after.CreatedAt.Unix(), after.ID)
 		}
-		page, err := e.listRequests(ctx, pq+order, append(pargs, want)...)
+		page, err := e.listRequests(ctx, pq+order, append(pargs, size)...)
 		if err != nil {
 			return nil, err
 		}
@@ -267,7 +270,7 @@ func (e *Engine) Waiting(ctx context.Context, actor string, limit int) ([]Reques
 				}
 			}
 		}
-		if len(page) < want {
+		if len(page) < size {
 			return out, nil
 		}
 		after = &page[len(page)-1]
