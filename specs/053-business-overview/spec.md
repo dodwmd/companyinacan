@@ -130,6 +130,9 @@ Views are not audited one by one in can-core (they would flood the log); failure
 
 ## Not covered
 
+**Later:** timesheet, expense, time off and (directory mode) equity approvals are engine approvals (specs/070, 076), and
+`equity` and `entity` have charts that can-core installs.
+
 - The wrapped apps report nothing.
 - "Approvals waiting" is can-core's engine only: leave, timesheet and expense approvals that a module decides
   itself are not counted.

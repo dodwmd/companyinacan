@@ -91,6 +91,9 @@ a form POST creating a lead, the kit parsing, no secrets on disk, an idempotent 
 
 ## Out of scope / known gaps
 
+**Later:** the backup item below no longer holds: dumps and restore were built (specs/037, specs/042) and have passed
+on k3d with a local repository only.
+
 - Provisioning a real server and the real five-minute budget (human-gated, docs/make-up.md).
 - The backup script expects can-core to write dumps to `/var/lib/can/dumps` on the host; the can-system
   namespace's Pod Security level (baseline) forbids the hostPath mount, so a backup run exits 10 (marker

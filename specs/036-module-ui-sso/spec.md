@@ -39,7 +39,7 @@ have to do it all over again for every module.
   account is gone; logging out of the module ends the module session only).
 - A module that is not in this repository (third-party modules with a UI) can adopt the same two module-API
   calls; nothing here is specific to in-house modules.
-- Hosting: today no in-house module is routed to a public host by its chart (work, people, finance: none;
+- Hosting (**later:** specs/040 routes module pages when `company.yaml` asks): today no in-house module is routed to a public host by its chart (work, people, finance: none;
   jobs: only `/careers`). The launcher lists a module only when its UI address is configured
   (the manifest declares `runtime.web_login`, and the operator gives `CAN_MODULE_UI_URLS` or the manifest says
   the subdomain serves the UI), so on a stock install the Apps page is empty. Exposing the module UIs through the ingress is a separate decision (see

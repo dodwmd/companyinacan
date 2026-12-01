@@ -10,7 +10,8 @@ https site has been tried in a browser.** Do not put real company data in it yet
 |---|---|
 | Try it on your own computer | Works: the Docker Compose stack ([getting-started.md](getting-started.md)). Insecure on purpose |
 | Put a company website and a contact form on a server | Built (`make up`) and exercised on a local test cluster; never run on a real server or provider account. The site's `contact` section links to the form's own page ([site-contact.md](site-contact.md)) |
-| Run the business modules (tracker, people, finance, ...) on a server | Unverified. No image is published; from a source checkout `make images` builds them all and `make up` ships what `company.yaml` enables. Shown on a test cluster (`work`), never on a real server |
+| Run the business modules (tracker, people, finance, ...) on a server | Unverified. No image is published; from a source checkout `make images` builds them all and `make up` ships what `company.yaml` enables. Installed on throwaway test clusters ([table](#modules)), never on a real server |
+| Upgrade an installed company | Built (`can upgrade`), never run between two different versions or on a real server. No automatic rollback ([upgrading.md](upgrading.md)) |
 | Rely on backups | No. Backup and restore have passed on a local test cluster only, never against a real server or bucket |
 
 ## Modules
@@ -29,12 +30,12 @@ Columns:
 |---|---|---|---|---|---|---|
 | site | - | CI (published by `make up`) | the public site; browser | rebuilt from your company repository, not backed up | same | no personal data |
 | can-core | - | CI | admin UI; browser | CI | CI | its own copies are cleared at restore (unit) |
-| `forms` | ready | CI | a hosted form page (browser). The admin Leads page works in no shipped setup (no credential is wired) | CI | CI | CI |
+| `forms` | ready | CI | a hosted form page (browser). The admin Leads page reads the forms token from the cluster on an install (unit tests with a fake cluster API only); in compose it has no credential | CI | CI | CI |
 | `work` | experimental | CI | yes; browser | CI | CI | CI (a person's identifier; texts and the audit log are kept) |
 | `people` | experimental | CI | yes; browser | CI (restore test) | CI | CI |
-| `files` | experimental | CI; **uploads are refused** (no virus scanner, and no supported way to configure one or switch the requirement off) | yes; browser | CI | CI (into a fresh instance, not through `can restore`) | unit |
+| `files` | experimental | CI; **uploads are refused by default** (no virus scanner ships and a cluster has no supported way to add one; `scanner_required: false` accepts unscanned files, after approval on an installed module; not run on a cluster) | yes; browser | CI | CI (into a fresh instance, not through `can restore`) | unit |
 | `finance` | experimental | CI | yes; browser, with contract signing | CI (restore test) | CI | CI (a customer or vendor; what legal retention keeps stays) |
-| `jobs` | experimental | CI; resume uploads are refused (same scanner requirement) | yes; browser, with a careers application | unit | unit | unit |
+| `jobs` | experimental | CI; resume uploads are refused by default (same scanner requirement and setting) | yes; browser, with a careers application | unit | unit | unit |
 | `provisioning` | experimental | CI; reads `people` on k3d. **Cannot yet do its job**: connector credentials cannot be supplied | none | unit | unit | **no** |
 | `equity` | experimental | CI | yes; browser (off by default; grant approval needs `equity:board` and directory mode) | unit | unit | unit |
 | `board` | experimental | CI | yes, off by default; **in-process tests only**; can-core secretaries and directors sign in; voting and minutes approval need `identity: directory` (off by default, never run on a cluster) | unit | unit | unit |
@@ -69,6 +70,7 @@ applications are not in it.
 
 | Feature | Evidence | Not verified |
 |---|---|---|
+| Timesheet, expense, purchase order and time off approvals in the approvals inbox ([specs/070](../specs/070-approvals-inbox/spec.md)) | unit tests against a fake can-core; the compose end-to-end suite | a cluster, the upgrade of an installed system. Review releases, board resolutions, manual journals and voiding are not routed |
 | Option grant and exercise approvals in the approvals inbox (`equity`, directory mode; a grant keeps its board step and recent sign-in in equity) ([specs/076](../specs/076-equity-approvals/spec.md)) | unit tests against a fake can-core; one grant through the real approval engine in `test/wiring` | the compose and browser suites, a cluster. Rejection in the inbox is confirmed in equity. Under the default policy `board` and `admin` no longer approve exercises |
 | The equity of people who leave (`equity`): their grants with what would vest and lapse and a proposed exercise deadline, for `hr` or `admin` to confirm one by one; no event changes a grant; the upgrade waits for approval ([specs/080](../specs/080-equity-leavers/spec.md)) | unit tests; the real people service, event bus and equity manifest together in `test/wiring` | the compose and browser suites, a cluster. A recorded termination cannot be corrected in place (cancel and re-grant) |
 | Supplier bills (accounts payable) in `finance`: record, purchase order match, duplicate refusal, approval, mark paid, due and overdue ([specs/074](../specs/074-supplier-bills/spec.md)) | unit tests, approval against a fake can-core | the real approval engine end to end, the compose and browser suites, a cluster. Attachments are metadata only; bills are not posted to the ledger; no payments are made |
@@ -81,6 +83,8 @@ applications are not in it.
 | Website editor (preview, publish, rollback, `can pull`) | unit tests against a fake Kubernetes API; admission policies by dry run on k3d; compose end-to-end and browser suites | publishing from can-core to a site pod on a cluster ([site-editor.md](site-editor.md)) |
 | Users and roles, onboarding wizard, module catalogue | unit tests; the catalogue in compose records state only | enabling a module from the admin UI on a cluster |
 | OIDC single sign-on, Web Push, SCIM, CSV import, accounting | unit tests against fakes | any real identity provider, push service, SCIM client or accounting system |
+| `can export`: company data in open formats, from the CLI and the admin UI ([export.md](export.md)) | unit tests; k3d: forms, work and files (`module-backup`), analytics, support and newsletter (`wrapped-backup`) | a real server or ssh; the other in-house modules' export Jobs on a cluster; large data. **wiki, status and crm are not exported** (the manifest says `complete: false`); there is no import of an export |
+| Website leads to the support inbox and the newsletter ([specs/069](../specs/069-lead-adapters/spec.md)) | `lead-adapters` on k3d with the pinned FreeScout and Listmonk images and an in-memory mail server | a real mail provider, an upgrade of a real installation, volume |
 | 1:1 action items as work issues | unit tests, and the real `people` and `work` services against each other in-process; the connection against a fake Kubernetes API ([specs/072](../specs/072-oneonone-action-issues/spec.md)) | any cluster (the NetworkPolicies and admission pair), the compose stack (not wired), a browser |
 | Hire and leave follow-through ([specs/079](../specs/079-hire-leave/spec.md)): a default offboarding checklist in `people`, and the tracker's list of open issues of people who left | unit tests, and the real `people` service, event bus and tracker together in-process | k3d, the compose stack, a browser. **Equity vesting does not stop by itself** (equity lists leavers for a person to confirm, [specs/080](../specs/080-equity-leavers/spec.md)); assets, final timesheets and expenses are checklist tasks only. The list matches an assignee only when it is the person's `sso_subject` exactly |
 | Contracts signed by emailed link | unit tests; signed in a browser through the compose SMTP sink | a real relay, legal review |
@@ -106,15 +110,18 @@ gaps, with `can verify --server` for the automatic checks.
 |---|---|---|
 | `ci` (`lint`, `unit`, `contract`, `licences`, `dco`) | every pull request and `main` | red; intended to be required, but `main` has no branch protection yet |
 | `security` | pull requests, `main`, weekly | red (not required); `dependency-review` is informational |
-| `modules-k3d`, `module-backup`, `restore-e2e`, `wrapped-backup`, `node-isolation`, `make-up-e2e`, `support-mail` | pull requests touching their paths, on demand. **Not scheduled** | red (not required) |
+| `modules-k3d`, `module-backup`, `restore-e2e`, `wrapped-backup`, `node-isolation`, `make-up-e2e`, `support-mail`, `lead-adapters` | pull requests touching their paths, on demand. **Not scheduled** | red (not required) |
 | `dev-cluster`, `module-routing`, `wrapped-modules` | pull requests touching their paths, on demand. **Not scheduled** | job marked `continue-on-error`: the run can look green while the job failed |
 | `acceptance` | pull requests touching its paths, on demand, weekly | red (not required) |
 | `e2e` (jobs `e2e` and `browser-e2e`) | pull requests touching their paths, on demand, nightly | same `continue-on-error` caveat |
 | `footprint`, `footprint-budgets` | pull requests touching their paths, on demand. Not scheduled | same `continue-on-error` caveat |
 | `flaky-hunt` | nightly and on demand, never on pull requests | red (not required): the unit suite repeated under load to find unreliable tests |
 
-Apart from `ci`, `security`, `e2e` and `flaky-hunt`, nothing runs again after a merge, on `main` or on a timer. So
-"CI" above means a run on a pull request passed (the latest seen on 2026-11-27), not that `main` is re-checked.
+Apart from `ci`, `security`, `acceptance`, `e2e` and `flaky-hunt`, nothing runs again after a merge, on `main` or on
+a timer. So "CI" above means a run on a pull request passed, not that `main` is re-checked. The latest checked: the
+jobs of PRs 113 and 117 on 2026-12-01 passed, apart from the informational `dependency-review` and `release-check`;
+neither pull request ran `support-mail` or `wrapped-modules`. The `integration` job belongs to `dev-cluster` and is
+not one of the `ci` checks.
 
 ## Known defects an operator would hit
 
@@ -122,18 +129,52 @@ Apart from `ci`, `security`, `e2e` and `flaky-hunt`, nothing runs again after a 
   install then fails; a first install that failed is reported by the backup and does not stop it.
 - The release workflow's `release-images.json` ([make-up.md](make-up.md#getting-the-images)) has not been produced by a
   real release yet.
-- The admin UI's Leads page has no credential on an install. Messages arrive by notification email (needs a relay)
-  or are read through the forms API.
 - Most settings of the wrapped modules, and the forms definitions, are not applied from `company.yaml`
   ([module-wiring.md](module-wiring.md#settings)).
 - Security weaknesses are listed in [security-model.md](security-model.md#known-residual-risks).
+
+### Known defects recorded by pull requests and not fixed
+
+- `equity`: a grant with an exercise whose payment is recorded but whose shares are not issued cannot be cancelled,
+  terminated for cause or amended (the database refuses the change), and the expiry sweep stops at the first such grant,
+  leaving later ones unprocessed. A fix is proposed in
+  [PR 119](https://github.com/dodwmd/companyinacan/pull/119), not merged.
+- Fixes to `finance`, `jobs` and `provisioning` were merged without a new module or image version. A source-built
+  installation may keep running the old pods, since can-core upgrades a module when its version or settings change
+  ([releasing.md](releasing.md#image-versions), [PR 103](https://github.com/dodwmd/companyinacan/pull/103)).
+- `provisioning` offboarding ([PR 109](https://github.com/dodwmd/companyinacan/pull/109)): an account enabled by hand
+  and not linked can be missed; a lost call-off event leaves the old dates; accounts disabled by a called-off leaver are
+  not later scheduled for deletion; a directory that is behind can make a due deletion be skipped for good; a second
+  administrator who causes steps to be added to a run is not barred from approving them. A mover skips a
+  recorded-disabled account and can still end `succeeded`, and leaver retries do not re-check the person
+  ([PR 105](https://github.com/dodwmd/companyinacan/pull/105)).
+- A delegate of the person a step is about can still cast the vote in can-core; the module then rejects the step, and
+  the request is over ([PR 103](https://github.com/dodwmd/companyinacan/pull/103)).
+- `equity` in the inbox: the requester is told "approved" while the grant still needs the step in equity, and the vote
+  of a holder equity had not recorded is refused only after it is cast
+  ([specs/076](../specs/076-equity-approvals/spec.md#known-limits)).
+- Leavers: a recorded termination cannot be corrected in place; events arriving out of order can leave an old state; a
+  restore of an older `equity` or `work` backup can bring back the leaver record of a person erased since
+  ([specs/080](../specs/080-equity-leavers/spec.md#limits), [specs/079](../specs/079-hire-leave/spec.md#limits)).
+- A supplier bill marked paid by mistake cannot be undone. Erasing a person in `people` leaves the work issues made
+  from their 1:1s.
+- Export: a module whose export Job finds no database file reports no data even if the volume holds other files; a
+  backup dump starting during an export is not held back; wrapped applications' secrets are excluded by name only
+  ([specs/071](../specs/071-company-export/spec.md#not-verified--out-of-scope)).
+- `can up` only warns when it is older than the installed version, and the version `can upgrade` reads is what the
+  deploying `can` said about itself ([specs/078](../specs/078-can-upgrade/spec.md#limits)).
+- `board` and `entity`: an entity director sees no entity on an install; board officers, observers, employees and audit
+  viewers cannot sign in; most person ids are not checked against the directory
+  ([specs/077](../specs/077-board-directory-link/spec.md#not-built)).
+- Two cluster network proofs have failed intermittently in CI: `TestModuleEgressDeniedToNodeAndAPI` and
+  `TestDiagnosePodToNodeEgress` ([PR 112](https://github.com/dodwmd/companyinacan/pull/112)).
 
 ## Decisions waiting on the maintainer
 
 | Decision | Why it matters | Where |
 |---|---|---|
-| **Protect the repository.** Apply branch protection, the `release-tags` ruleset and the `release` environment (`scripts/gh-protect-main.sh` prints the calls; `--apply` runs them) | On 2026-11-26 `main` was unprotected, with no ruleset and no environment: the five "required" checks are not enforced | [maintainers.md](maintainers.md) |
-| **Enable repository security settings**: private vulnerability reporting, secret scanning with push protection, Dependabot alerts and updates, dependency graph, approval for outside contributors' workflow runs | On 2026-11-26 private reporting, secret scanning and Dependabot security updates were off; [SECURITY.md](../SECURITY.md) sends reporters to a button that is not there | [maintainers.md](maintainers.md) |
+| **Protect the repository.** Apply branch protection, the `release-tags` ruleset and the `release` environment (`scripts/gh-protect-main.sh` prints the calls; `--apply` runs them) | On 2026-12-01 `main` was still unprotected, with no ruleset and no environment: the five "required" checks are not enforced | [maintainers.md](maintainers.md) |
+| **Enable repository security settings**: private vulnerability reporting, secret scanning with push protection, Dependabot alerts and updates, dependency graph, approval for outside contributors' workflow runs | On 2026-12-01 private reporting, secret scanning and Dependabot security updates were still off; [SECURITY.md](../SECURITY.md) sends reporters to a button that is not there. The advisory `dependency-review` check fails on pull requests | [maintainers.md](maintainers.md) |
 | **Publish a first release**, including the `can-hooks` image | Without it module images have to be built from a source checkout (`make images`). Make the new packages public | [releasing.md](releasing.md) |
 | **Provide a real server** (and a test bucket, domain and mail relay) for one verification run | Nearly every "not verified" line above depends on it; it costs money (the runbook estimates about US$5 plus a domain) and needs accounts | [real-server-verification.md](real-server-verification.md) |
 | **Keep, replace or drop the third-party FreeScout image** (PikaPods) | It is a supply-chain dependency on another party's build, amd64 only, with their patch delay; nothing updates pinned digests automatically | [specs/041](../specs/041-wrapped-modules-live/spec.md) |
@@ -142,3 +183,31 @@ Apart from `ci`, `security`, `e2e` and `flaky-hunt`, nothing runs again after a 
 | **CSV import behaviour** (no web page; work import needs `work.admin`; imported active people start no joiner run) | Flagged for confirmation when it was merged | [PR 65](https://github.com/dodwmd/companyinacan/pull/65) |
 | **Outside contributions**: open or not, and DCO only or a CLA | The repository is public; SPEC says any CLA must come before the first external pull request | [SPEC.md](../SPEC.md#12-open-source-plan) |
 | **Open product questions**: the name; payment links only or a billing module | Listed as open in SPEC | [SPEC.md](../SPEC.md#11-risks--open-questions) |
+
+### Product behaviour to confirm or change
+
+These were built one way and flagged for review, or left open.
+
+- **Approval defaults** ([PR 97](https://github.com/dodwmd/companyinacan/pull/97)): HR can no longer decide time off
+  when the manager has an account, a `finance.approve` token no longer approves timesheets, expenses or purchase orders,
+  and only an owner or a holder can assign `finance:approver` and `people:hr`. Confirm these defaults.
+- **Equity approvals** ([PR 110](https://github.com/dodwmd/companyinacan/pull/110)): by default `board` and `admin` no
+  longer approve exercises, and a grant needs both an inbox decision and a step in equity. Confirm, and decide whether
+  the engine should name who rejected so equity can apply an inbox rejection itself.
+- **Attention list** ([PR 100](https://github.com/dodwmd/companyinacan/pull/100)): it lists only what the reader can
+  act on, so readers are no longer asked to chase overdue items, and backups also need `platform.operate`. Confirm.
+- **Supplier bills** ([PR 101](https://github.com/dodwmd/companyinacan/pull/101)): whoever recorded a bill can never
+  mark it paid, with no small-company override, so a second person needs `finance.write`. Confirm.
+- **1:1 action items** ([PR 102](https://github.com/dodwmd/companyinacan/pull/102)): everyone with `work.read` sees
+  these issues, their assignee and that they came from `people`, and the `people` upgrade is held even for companies
+  that do not use the feature. Confirm.
+- **Offboarding in `provisioning`** ([PR 109](https://github.com/dodwmd/companyinacan/pull/109)): webhook receivers no
+  longer get `account.active` on updates, and nothing is given back automatically after an offboarding is called off.
+  Confirm.
+- **Export with applications that have none** ([PR 111](https://github.com/dodwmd/companyinacan/pull/111)): with wiki,
+  status or crm installed the export succeeds and says `complete: false`, instead of failing. Confirm.
+- **Board and entity roles** ([PR 114](https://github.com/dodwmd/companyinacan/pull/114)): platform owners gain the
+  entity officer and director roles. Confirm, and decide whether entity directors and the other board roles get a way
+  in.
+- **Leavers' equity** ([PR 117](https://github.com/dodwmd/companyinacan/pull/117)): `SPEC.md` says offboarding stops
+  vesting; the code only lists the grants for a person to confirm. Confirm, or change one of the two.
