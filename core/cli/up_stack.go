@@ -368,16 +368,6 @@ func (t *target) finishStack(ctx context.Context, cmd *cobra.Command, g *globalO
 	if runErr != nil {
 		return t.fail(runErr)
 	}
-	// A whole `can up` ends an unfinished upgrade: a later `can upgrade` must not take its old
-	// snapshot for the way back.
-	if err := t.store.Mutate(func(s *provider.State) error {
-		if s.Upgrade != nil && s.Upgrade.FinishedAt == "" {
-			s.Upgrade = nil
-		}
-		return nil
-	}); err != nil {
-		return t.fail(err)
-	}
 	res.Warnings = append(res.Warnings, lr.Warnings...)
 	if m, _ := config.SupportMailOf(t.company); m.Enabled {
 		res.Warnings = append(res.Warnings, "support is installed by can-core: `can support credentials` shows its sign-in, `can support status` the state of its mail (modules/support/README.md)")

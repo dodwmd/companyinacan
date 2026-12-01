@@ -357,7 +357,12 @@ func Run(ctx context.Context, o Options, d Deps) (*Result, error) {
 
 	r.tot = len(steps)
 	// A run in progress is not "ready", whatever an earlier run recorded.
-	if err := d.Store.Mutate(func(s *provider.State) error { delete(launchOf(s).Phases, PhaseReady); return nil }); err != nil {
+	if err := d.Store.Mutate(func(s *provider.State) error {
+		l := launchOf(s)
+		delete(l.Phases, PhaseReady)
+		l.Upgrading = false
+		return nil
+	}); err != nil {
 		return nil, err
 	}
 	for _, s := range steps {
@@ -837,7 +842,7 @@ func Status(ctx context.Context, st *provider.Store, kube Kube) ([]provider.Chec
 	detail := "all phases finished"
 	if !ready {
 		detail = "the last `can up` did not finish; run `can up` again to resume"
-		if s.Upgrade != nil && s.Upgrade.FinishedAt == "" {
+		if s.Launch.Upgrading {
 			detail = "the last `can upgrade` did not finish; run `can upgrade` again to resume (docs/upgrading.md)"
 		}
 	}

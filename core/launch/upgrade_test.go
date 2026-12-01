@@ -163,7 +163,16 @@ func TestRunUpgradeFailureSaysHowToResume(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "run `can upgrade` again") || strings.Contains(err.Error(), "run `can up` again") {
 		t.Fatalf("%v", err)
 	}
-	if st, _ := d.Store.Load(); st.Launch.Phases[PhaseReady] != "" {
-		t.Fatal("a failed upgrade is still marked ready")
+	if st, _ := d.Store.Load(); st.Launch.Phases[PhaseReady] != "" || !st.Launch.Upgrading {
+		t.Fatalf("a failed upgrade: %+v", st.Launch)
+	}
+}
+
+func TestReadLiveKnowsARestoreOfADownCanCore(t *testing.T) {
+	restoring := `{"spec":{"template":{"spec":{"containers":[{"image":"can-core:dev","env":[{"name":"CAN_RESTORE","value":"abc"}]}]}}},"status":{}}`
+	k := &fakeKube{rules: []kubeRule{{contains: "get deploy can-core --ignore-not-found -o json", out: restoring}}}
+	l, err := ReadLive(context.Background(), k)
+	if err != nil || !l.Restoring || l.CoreAvailable || l.CoreImage != "can-core:dev" {
+		t.Fatalf("%+v %v", l, err)
 	}
 }

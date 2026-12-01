@@ -34,7 +34,10 @@ type Live struct {
 	Domain        string
 	CompanyYAML   []byte
 	SiteSHA256    string // of the published content; "" when there is none
-	ACMEEmail     string
+	// CoreImage is the can-core image deployed, CoreImageSHA256 the checksum of its tarball ("" for a
+	// release image).
+	CoreImage, CoreImageSHA256 string
+	ACMEEmail                  string
 	// Restoring is true while `can restore` has the server.
 	Restoring bool
 }
@@ -59,9 +62,13 @@ func ReadLive(ctx context.Context, k Kube) (Live, error) {
 		} `json:"metadata"`
 		Spec struct {
 			Template struct {
+				Metadata struct {
+					Annotations map[string]string `json:"annotations"`
+				} `json:"metadata"`
 				Spec struct {
 					Containers []struct {
-						Env []struct {
+						Image string `json:"image"`
+						Env   []struct {
 							Name  string `json:"name"`
 							Value string `json:"value"`
 						} `json:"env"`
@@ -77,7 +84,10 @@ func ReadLive(ctx context.Context, k Kube) (Live, error) {
 		return l, fmt.Errorf("the can-core Deployment is not readable: %w", err)
 	}
 	l.Installed, l.Stamp, l.CoreAvailable = true, stampFrom(d.Metadata.Annotations), d.Status.AvailableReplicas > 0
+	l.CoreImageSHA256 = d.Spec.Template.Metadata.Annotations[imageAnnotation]
+	restoreEnv := false
 	if c := d.Spec.Template.Spec.Containers; len(c) > 0 {
+		l.CoreImage = c[0].Image
 		for _, e := range c[0].Env {
 			switch e.Name {
 			case "CAN_COOKIE_SECURE":
@@ -86,6 +96,8 @@ func ReadLive(ctx context.Context, k Kube) (Live, error) {
 				l.CompanyName = e.Value
 			case "CAN_COMPANY_DOMAIN":
 				l.Domain = e.Value
+			case "CAN_RESTORE":
+				restoreEnv = e.Value != ""
 			}
 		}
 	}
@@ -120,6 +132,9 @@ func ReadLive(ctx context.Context, k Kube) (Live, error) {
 	if l.CoreAvailable {
 		s, err := get("-n", SystemNS, "exec", "deploy/can-core", "--", "/can-core", "restore", "status")
 		l.Restoring = err == nil && strings.HasPrefix(s, "restoring ")
+	} else {
+		// It cannot be asked; `can restore` removes the setting when it is done.
+		l.Restoring = restoreEnv
 	}
 	return l, nil
 }
@@ -186,7 +201,12 @@ func RunUpgrade(ctx context.Context, o Options, d Deps, live Live) (*Result, err
 		step{PhaseReady, "wait for readiness", func() (bool, string, error) { return false, "", r.ready(ctx) }})
 
 	r.tot = len(steps)
-	if err := d.Store.Mutate(func(s *provider.State) error { delete(launchOf(s).Phases, PhaseReady); return nil }); err != nil {
+	if err := d.Store.Mutate(func(s *provider.State) error {
+		l := launchOf(s)
+		delete(l.Phases, PhaseReady)
+		l.Upgrading = true
+		return nil
+	}); err != nil {
 		return nil, err
 	}
 	for _, s := range steps {
@@ -203,7 +223,7 @@ func RunUpgrade(ctx context.Context, o Options, d Deps, live Live) (*Result, err
 		}
 	}
 	r.res.Total = r.now().Sub(started)
-	return r.res, nil
+	return r.res, d.Store.Mutate(func(s *provider.State) error { launchOf(s).Upgrading = false; return nil })
 }
 
 func (r *runner) refreshRouting(ctx context.Context) (bool, string, error) {

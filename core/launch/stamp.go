@@ -33,6 +33,9 @@ type Stamp struct {
 
 func (s Stamp) build() canbin.Build { return canbin.Build{Version: s.Version, Commit: s.Commit} }
 
+// Name is the build's version and commit.
+func (s Stamp) Name() string { return s.build().String() }
+
 // Recorded reports whether anything is known about the build.
 func (s Stamp) Recorded() bool { return s.Version != "" || s.Commit != "" || s.Schema != 0 }
 

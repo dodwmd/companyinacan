@@ -26,7 +26,7 @@ func upgradeOnK3d(t *testing.T, o launch.Options, d launch.Deps, siteHost string
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !before.Installed || !before.CoreAvailable || !before.SiteAvailable || before.Restoring || len(before.SiteSHA256) != 64 || len(before.CompanyYAML) == 0 {
+	if !before.Installed || !before.CoreAvailable || !before.SiteAvailable || before.Restoring || len(before.SiteSHA256) != 64 || len(before.CompanyYAML) == 0 || before.CoreImage != o.Images.Ref(launch.ImageCore) || before.CoreImageSHA256 != o.Images.Images[launch.ImageCore].SHA256 {
 		t.Fatalf("what is running was not read: %+v", before)
 	}
 	target := launch.Stamp{Version: "v0.0.1", Commit: "e2e", Schema: store.LatestMigration()}

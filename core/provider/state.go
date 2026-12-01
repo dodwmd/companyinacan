@@ -49,21 +49,19 @@ type State struct {
 	// Like everything here it never holds a secret: only that something happened, and a digest.
 	Launch *LaunchState `json:"launch,omitempty"`
 
-	// Upgrade records the last `can upgrade` that began to change the server (specs/078-can-upgrade).
-	Upgrade *UpgradeState `json:"upgrade,omitempty"`
+	// Upgrades are the `can upgrade` runs that began to change the server, oldest first. They are
+	// shown to the operator; no later run relies on one (specs/078-can-upgrade).
+	Upgrades []UpgradeState `json:"upgrades,omitempty"`
 }
 
-// UpgradeState records an upgrade. FinishedAt is empty while it has not finished, which lets the
-// same command resume it.
+// UpgradeState records one run of `can upgrade`. FinishedAt is empty when it did not finish.
 type UpgradeState struct {
 	Version   string `json:"version"`
 	Commit    string `json:"commit,omitempty"`
 	StartedAt string `json:"started_at"`
-	// Snapshot is the verified backup taken before the first change ("" if none was taken);
-	// LaterSnapshot is the one a resumed run took of the partly upgraded server.
-	Snapshot      string `json:"snapshot,omitempty"`
-	LaterSnapshot string `json:"later_snapshot,omitempty"`
-	FinishedAt    string `json:"finished_at,omitempty"`
+	// Snapshot is the verified backup that run took before it changed anything ("" if none).
+	Snapshot   string `json:"snapshot,omitempty"`
+	FinishedAt string `json:"finished_at,omitempty"`
 }
 
 // LaunchState records which `can up` phases finished, so a run interrupted at any point resumes
@@ -98,6 +96,9 @@ type LaunchState struct {
 	KitFingerprint string `json:"kit_fingerprint,omitempty"`
 	// Mode is how the public site is exposed: "https" or "http".
 	Mode string `json:"mode,omitempty"`
+	// Upgrading is true from the first step of a `can upgrade` until it, or a later `can up`,
+	// starts over or finishes.
+	Upgrading bool `json:"upgrading,omitempty"`
 }
 
 // CLIState records which `can` was last installed on the server. The server is what counts:

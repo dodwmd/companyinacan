@@ -20,6 +20,8 @@ type upgradeKube struct {
 	stamp                  string // annotations of the can-core Deployment, as JSON members
 	available              string
 	restore, dump, plan    string
+	earlier                []string // reports given before dump: runs already under way
+	image, imageSHA        string
 	rolloutErr, dumpFailed error
 }
 
@@ -28,7 +30,7 @@ func (k *upgradeKube) Run(_ context.Context, _ []byte, args ...string) (string, 
 	*k.log = append(*k.log, "kubectl "+line)
 	switch {
 	case strings.Contains(line, "get deploy can-core --ignore-not-found -o json"):
-		return `{"metadata":{"annotations":{` + k.stamp + `}},"status":{"availableReplicas":` + k.available + `}}`, nil
+		return `{"metadata":{"annotations":{` + k.stamp + `}},"spec":{"template":{"metadata":{"annotations":{"can.dev/image-sha256":"` + k.imageSHA + `"}},"spec":{"containers":[{"image":"` + k.image + `"}]}}},"status":{"availableReplicas":` + k.available + `}}`, nil
 	case strings.Contains(line, "get configmap company"):
 		return upCompany, nil
 	case strings.Contains(line, "get deploy site"):
@@ -38,6 +40,11 @@ func (k *upgradeKube) Run(_ context.Context, _ []byte, args ...string) (string, 
 	case strings.Contains(line, "restore status"):
 		return k.restore, nil
 	case strings.Contains(line, "dump-request"):
+		if len(k.earlier) > 0 {
+			msg := k.earlier[0]
+			k.earlier = k.earlier[1:]
+			return msg, nil
+		}
 		return k.dump, k.dumpFailed
 	case strings.Contains(line, "modules plan"):
 		return k.plan, nil
@@ -61,6 +68,8 @@ type upgradeHost struct {
 func (h *upgradeHost) Run(ctx context.Context, script string) (string, error) {
 	first, _, _ := strings.Cut(script, "\n")
 	switch {
+	case strings.HasPrefix(script, "# can: upgrade clock"):
+		return "20261201T015959Z\n", nil
 	case strings.HasPrefix(script, "# can: upgrade disk"):
 		return "CAN_DISK /var/lib/rancher " + h.free + "\nCAN_DISK /var/lib/can " + h.free + "\nCAN_DISK /usr/local/bin " + h.free + "\n", nil
 	case strings.Contains(script, "CAN_TIMER_OK"):
@@ -187,7 +196,7 @@ func TestUpgradePlanChangesNothing(t *testing.T) {
 		t.Fatalf("code=%d %s", code, out)
 	}
 	wantAll(t, out, "installed: dev (abc123)", "[ok  ] version", "[ok  ] backup", "verify the new snapshot", "No automatic rollback")
-	if f.changed() || f.index("dump-request") >= 0 || f.index("host # can: upgrade") >= 0 || f.state(t).Upgrade != nil {
+	if f.changed() || f.index("dump-request") >= 0 || f.index("host # can: upgrade") >= 0 || len(f.state(t).Upgrades) != 0 {
 		t.Fatalf("--plan acted:\n%s", strings.Join(f.log, "\n"))
 	}
 }
@@ -213,8 +222,8 @@ func TestUpgradeBacksUpAndVerifiesBeforeItChangesAnything(t *testing.T) {
 	if f.index("modules approve") >= 0 {
 		t.Fatal("an upgrade must not approve anything")
 	}
-	u := f.state(t).Upgrade
-	if u == nil || u.Snapshot != "5nap" || u.FinishedAt == "" || f.host.installed == "" {
+	u := f.state(t).Upgrades
+	if len(u) != 1 || u[0].Snapshot != "5nap" || u[0].FinishedAt == "" || f.host.installed == "" {
 		t.Fatalf("%+v installed=%q", u, f.host.installed)
 	}
 }
@@ -228,7 +237,7 @@ func TestUpgradeBlockedChangesNothing(t *testing.T) {
 	}{
 		"newer database": {set: func(f *upgradeFixture) { f.kube.stamp = `"can.dev/schema-high":"9999"` }, args: []string{"--allow-unknown-version"}, want: "downgrade refused"},
 		"no record":      {set: func(f *upgradeFixture) { f.kube.stamp = "" }, want: "--allow-unknown-version"},
-		"unhealthy":      {set: func(f *upgradeFixture) { f.kube.available = "0" }, want: "starts from a working company"},
+		"unhealthy":      {set: func(f *upgradeFixture) { f.kube.available = "0" }, want: "can-core is down"},
 		"restoring":      {set: func(f *upgradeFixture) { f.kube.restore = "restoring abc" }, want: "middle of a restore"},
 		"full disk":      {set: func(f *upgradeFixture) { f.host.free = "1000" }, want: "MiB wanted"},
 		"no timer":       {set: func(f *upgradeFixture) { f.host.timer = "CAN_TIMER_MISSING" }, want: "--without-backup"},
@@ -247,7 +256,7 @@ func TestUpgradeBlockedChangesNothing(t *testing.T) {
 				t.Fatalf("code=%d %s", code, out)
 			}
 			wantAll(t, out, tc.want)
-			if f.changed() || f.state(t).Upgrade != nil {
+			if f.changed() || len(f.state(t).Upgrades) != 0 {
 				t.Fatalf("something changed:\n%s", strings.Join(f.log, "\n"))
 			}
 		})
@@ -267,30 +276,105 @@ func TestUpgradeWithBackupsOffNeedsToBeToldSo(t *testing.T) {
 	if code != ExitOK || f.index("dump-request") >= 0 {
 		t.Fatalf("code=%d %s", code, out)
 	}
-	wantAll(t, out, "to go back: none was taken")
+	wantAll(t, out, "this run took no backup")
 }
 
-func TestUpgradeResumeKeepsTheFirstSnapshot(t *testing.T) {
+// No run relies on an earlier one's backup: whatever happened before, a run takes its own, or is
+// told not to.
+func TestUpgradeAfterAFailedOneTakesItsOwnBackup(t *testing.T) {
 	f := newUpgradeFixture(t)
 	f.kube.rolloutErr = errors.New("timed out")
 	code, out := f.run(t, "--yes")
 	if code != ExitFailure {
 		t.Fatalf("code=%d %s", code, out)
 	}
-	wantAll(t, out, "run `can upgrade` again", "to go back: snapshot 5nap")
-	if u := f.state(t).Upgrade; u == nil || u.FinishedAt != "" || u.Snapshot != "5nap" {
+	wantAll(t, out, "run `can upgrade` again", "backup taken by this run before it changed anything: snapshot 5nap")
+	if u := f.state(t).Upgrades; len(u) != 1 || u[0].FinishedAt != "" || u[0].Snapshot != "5nap" {
 		t.Fatalf("%+v", u)
 	}
 
-	// can-core is now down: it cannot dump, and the first snapshot stands.
+	// can-core is now down: it cannot dump, and the earlier snapshot does not stand in.
 	f.kube.rolloutErr, f.kube.available, f.log = nil, "0", nil
 	code, out = f.run(t, "--yes")
-	if code != ExitOK || f.index("dump-request") >= 0 {
+	if code != ExitFailure || f.changed() || f.index("dump-request") >= 0 || len(f.state(t).Upgrades) != 1 {
+		t.Fatalf("code=%d %s\n%s", code, out, strings.Join(f.log, "\n"))
+	}
+	wantAll(t, out, "no new backup can be taken", "--without-backup", "an earlier upgrade did not finish", "snapshot 5nap")
+
+	// can-core up again: a new backup, and the earlier one is only mentioned.
+	f.kube.available, f.log = "1", nil
+	f.host.verify = `{"snapshot":"6nap","check_ok":true}`
+	f.host.snaps = `[{"id":"6nap","tags":["can","run-20261201T020000Z-aabbccdd"]}]`
+	code, out = f.run(t, "--yes")
+	if code != ExitOK || f.index("dump-request") < 0 {
 		t.Fatalf("code=%d %s", code, out)
 	}
-	wantAll(t, out, "resuming the upgrade", "no new backup", "to go back: snapshot 5nap")
-	if u := f.state(t).Upgrade; u.Snapshot != "5nap" || u.FinishedAt == "" {
+	wantAll(t, out, "snapshot 6nap", "an earlier, unfinished upgrade: started 2026-11-25T12:00:00Z, to dev (abc123)", "snapshot 5nap")
+	if u := f.state(t).Upgrades; len(u) != 2 || u[1].Snapshot != "6nap" || u[1].FinishedAt == "" {
 		t.Fatalf("%+v", u)
+	}
+	// After a finished one, nothing older is mentioned.
+	if _, out = f.run(t, "--plan"); strings.Contains(out, "5nap") {
+		t.Fatalf("%s", out)
+	}
+}
+
+func TestUpgradeOverADownCanCoreNeedsWithoutBackupOnThatRun(t *testing.T) {
+	f := newUpgradeFixture(t)
+	f.kube.available = "0"
+	code, out := f.run(t, "--yes", "--without-backup")
+	if code != ExitOK || f.index("dump-request") >= 0 || f.index("host # can: upgrade") >= 0 {
+		t.Fatalf("code=%d %s", code, out)
+	}
+	wantAll(t, out, "this run took no backup")
+}
+
+func TestUpgradeDoesNotTakeADumpRunAlreadyUnderWay(t *testing.T) {
+	old := "dump run 20261201T015000Z-00000000 complete\nWARNING: of the old run\n"
+	f := newUpgradeFixture(t)
+	f.kube.earlier = []string{old}
+	code, out := f.run(t, "--yes")
+	if code != ExitOK || strings.Contains(out, "of the old run") {
+		t.Fatalf("code=%d %s", code, out)
+	}
+	f = newUpgradeFixture(t)
+	f.kube.earlier = []string{old, old, old}
+	code, out = f.run(t, "--yes")
+	if code != ExitFailure || f.changed() || f.index("host # can: upgrade backup") >= 0 {
+		t.Fatalf("code=%d %s", code, out)
+	}
+	wantAll(t, out, "started before they were asked for")
+}
+
+// The images already installed, under another version, are not an upgrade.
+func TestUpgradeToTheInstalledImageUnderAnotherVersion(t *testing.T) {
+	same := func(f *upgradeFixture) {
+		loaded, err := launch.LoadDir(testImagesDir2)
+		if err != nil {
+			t.Fatal(err)
+		}
+		i := loaded.Images[launch.ImageCore]
+		f.kube.image, f.kube.imageSHA = i.Ref, i.SHA256
+	}
+	f := newUpgradeFixture(t)
+	same(f)
+	f.kube.stamp = `"can.dev/installed-version":"v0.0.1","can.dev/schema-high":"1"`
+	code, out := f.run(t, "--yes", "--allow-unknown-version")
+	if code != ExitFailure || f.changed() {
+		t.Fatalf("code=%d %s", code, out)
+	}
+	wantAll(t, out, "nothing would be upgraded")
+
+	// the same build again is allowed, and is not called an upgrade of can-core
+	f = newUpgradeFixture(t)
+	same(f)
+	code, out = f.run(t, "--yes")
+	if code != ExitOK {
+		t.Fatalf("code=%d %s", code, out)
+	}
+	wantAll(t, out, "the can-core image did not change")
+	if strings.Contains(out, "The platform now runs") {
+		t.Fatal(out)
 	}
 }
 

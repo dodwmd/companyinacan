@@ -18,7 +18,9 @@ refusal of an older version, and it also pushes the local `company.yaml` and rep
   When the direction cannot be told, require `--allow-unknown-version`.
 - Preflight: build direction, release manifest version, cluster `company.yaml` accepted, module images, disk,
   health, backups.
-- A new, verified backup before the first change; without backups, only with `--without-backup`.
+- Every run takes and verifies a new backup before it changes anything. Without one (backups off, or can-core
+  down) only with `--without-backup` given on that run. No run relies on an earlier run's backup.
+- Images whose can-core is the one installed are not accepted as another version.
 - Apply with the idempotent phases of `can up`. Change software only: not `company.yaml`, admin accounts, site
   content or routed hosts.
 - Never approve a module upgrade.
@@ -33,8 +35,10 @@ refusal of an older version, and it also pushes the local `company.yaml` and rep
   image, ready. Company name, domain, cookie security, ACME address and site digest come from the cluster.
 - Backup: `can-core dump-request --wait`, `systemctl start can-backup.service`, `can backup verify` on the server,
   then the verified snapshot must carry the dump run's `run-<id>` tag (one retry, for a backup already running).
-- `.can/state.json` `upgrade` holds the target, start time and snapshot ids until finished, so a rerun resumes.
-  A finished `can up` drops an unfinished record.
+  A dump run is used only if its id says it started after the server's clock at the request.
+- `.can/state.json` `upgrades` remembers the last 20 runs (target, start, snapshot, finish). Unfinished ones since
+  the last finished one are shown, nothing more.
+- Health: can-core must be available unless `--without-backup`; an unavailable site is a warning.
 - After applying, can-core's module plan is polled until nothing is left to run. A failed module upgrade exits 1.
 - No new table or migration.
 
@@ -43,6 +47,9 @@ refusal of an older version, and it also pushes the local `company.yaml` and rep
 - The version record is the deploying tool's word, not a reading of the database. `make images` tarballs carry no
   version.
 - Module database migrations are not compared; an older release is refused by version only.
+- `can up --provision-only` adopts an existing server of the configured name or host, so recovery depends on the
+  operator changing it first (docs/upgrading.md). Nothing in the code prevents the mistake.
+- `--accept-backup-warnings` does not override `can backup verify`.
 - `can up` still does not refuse an older `can`; it only warns.
 - Not done: upgrading one module (`can upgrade <id>`), k3s, Traefik's chart, the backup script and timers, route
   changes, automatic or assisted rollback, release discovery or update notices.
