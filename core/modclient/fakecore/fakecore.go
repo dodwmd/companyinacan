@@ -15,6 +15,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"sync"
 	"testing"
@@ -60,8 +61,10 @@ type Core struct {
 	Events         []Event
 	Approvals      []*Approval
 	ApprovalStatus int // non-zero: new approval requests get this HTTP status
-	Introspects    int
-	Down           bool // answer 503 to everything
+	// LoseApprovalReplies: this many new requests are opened and their answer lost.
+	LoseApprovalReplies int
+	Introspects         int
+	Down                bool // answer 503 to everything
 
 	// Launch tickets (specs/036-module-ui-sso).
 	tickets     map[string]*Grant
@@ -364,6 +367,13 @@ func (c *Core) createApproval(w http.ResponseWriter, r *http.Request) {
 	}
 	for _, a := range c.Approvals {
 		if a.Key == key {
+			// Like can-core: the same key with a different request is refused.
+			if a.Requester != in.Requester || a.Ref != in.Ref || a.Title != in.Title || a.Amount != in.Amount || a.Manager != in.Manager ||
+				string(a.Payload) != string(in.Payload) || !slices.Equal(a.Exclude, in.Exclude) {
+				w.WriteHeader(http.StatusConflict)
+				_ = json.NewEncoder(w).Encode(map[string]string{"detail": "idempotency key already used with a different request", "approval_id": a.ID})
+				return
+			}
 			_ = json.NewEncoder(w).Encode(map[string]string{"id": a.ID, "status": a.Status})
 			return
 		}
@@ -374,6 +384,11 @@ func (c *Core) createApproval(w http.ResponseWriter, r *http.Request) {
 	}
 	a := &Approval{Exclude: in.Exclude, Manager: in.Manager, Payload: in.Payload, ID: "apr_" + strconv.Itoa(len(c.Approvals)+1), Type: in.Type, Requester: in.Requester, Ref: in.Ref, Title: in.Title, Amount: in.Amount, Key: key, Status: "pending"}
 	c.Approvals = append(c.Approvals, a)
+	if c.LoseApprovalReplies > 0 {
+		c.LoseApprovalReplies--
+		w.WriteHeader(http.StatusBadGateway)
+		return
+	}
 	w.WriteHeader(http.StatusCreated)
 	_ = json.NewEncoder(w).Encode(map[string]string{"id": a.ID, "status": a.Status})
 }

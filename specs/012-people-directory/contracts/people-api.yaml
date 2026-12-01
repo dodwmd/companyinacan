@@ -1100,7 +1100,7 @@ paths:
   "/v1/actions/{id}":
     patch:
       summary: "Update an action item (status, link to a work issue)"
-      description: "Who: participants. For an item whose issue was made from here the link is fixed, and while the connected tracker has the issue the status follows it (409)."
+      description: "Who: participants. For an item whose issue was made from here the link is fixed while the tracker has the issue, and while the connected tracker has it the status follows it (409). Once the tracker no longer has it, an empty work_issue_id removes the link."
       tags:
         - "performance"
       parameters:
@@ -2788,7 +2788,7 @@ components:
           type: "string"
     ActionItem:
       type: "object"
-      description: "work is present for an item whose issue was made from here: state (linked, pending, gone, unavailable, disconnected) and, while linked, status, category, priority, due_date."
+      description: "work is present for an item whose issue was made from here: state (linked, pending, gone, unavailable, disconnected) and, while linked, status, category, priority, due_date. While gone, work_issue_id is left out."
     ActionIssueRequest:
       type: "object"
       additionalProperties: false

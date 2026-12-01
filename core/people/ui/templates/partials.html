@@ -26,6 +26,10 @@
 {{template "csrf" $.P}}
 {{if .Done}}<button type="submit" name="status" value="open">{{t "oo.reopen"}}</button>{{else}}<button type="submit" name="status" value="done">{{t "oo.done"}}</button>{{end}}
 </form>{{end}}
+{{if .CanUnlink}}<form method="post" action="/actions/{{.ID}}/unlink" class="inline">
+{{template "csrf" $.P}}
+<button type="submit">{{t "work.unlink"}}</button>
+</form>{{end}}
 {{if .CanIssue}}{{$row := .}}
 <details>
 <summary>{{t "work.create"}}</summary>

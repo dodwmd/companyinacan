@@ -7,8 +7,10 @@ package finance
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 
 	"github.com/dodwmd/companyinacan/core/modapproval"
@@ -18,8 +20,9 @@ const apBill = "bill"
 
 // RequestBillApproval asks the engine to approve a draft bill. Asking again for the same version while the
 // request waits returns it. The caller is the requester and cannot be the one who approves; nor can anyone
-// who created or edited the bill. If can-core cannot be reached the request stays queued, nothing is
-// approved and the caller is told.
+// who created or edited the bill, or asked before: somebody else asking while a request is open is recorded
+// too, and if can-core would still let them decide, the request is replaced by one that does not. If
+// can-core cannot be reached the request stays queued, nothing is approved and the caller is told.
 func (s *Store) RequestBillApproval(ctx context.Context, a *Principal, id int64) (*CoreApproval, error) {
 	if s.pump == nil {
 		return nil, fmt.Errorf("%w: approvals through can-core are not configured on this installation", ErrConflict)
@@ -41,9 +44,34 @@ func (s *Store) RequestBillApproval(ctx context.Context, a *Principal, id int64)
 		if err != nil {
 			return err
 		}
-		if found && row.Version == b.Version && row.Status != modapproval.Rejected {
+		open := found && row.Version == b.Version && row.Status != modapproval.Rejected
+		same := func(x string) bool { return sameSubject(x, a.Subject) }
+		excluded := slices.ContainsFunc(b.mayNotApprove(), same) || (open && same(row.Requester))
+		asked := slices.ContainsFunc(b.askers, same)
+		if !asked {
+			if !excluded && b.tooManyToExclude(a.Subject) {
+				return errBillTooManyHands
+			}
+			list, err := json.Marshal(append(b.askers, a.Subject))
+			if err != nil {
+				return err
+			}
+			if _, err := tx.ExecContext(ctx, `UPDATE bills SET askers = ? WHERE id = ?`, string(list), id); err != nil {
+				return err
+			}
+		}
+		if open {
 			ref = row.Ref
-			return nil
+			// A request already in can-core's inbox does not exclude somebody new.
+			if !excluded && row.Status == modapproval.Pending && modapproval.IsAccount(a.Subject) {
+				if ref, err = modapproval.Enqueue(ctx, tx, apBill, row.ItemID, row.Version, row.Requester, "", s.now()); err != nil {
+					return err
+				}
+			}
+			if asked {
+				return nil
+			}
+			return s.audit(ctx, tx, a.Subject, "bill.approval_request", fmt.Sprint(id), map[string]any{})
 		}
 		ref, err = modapproval.Enqueue(ctx, tx, apBill, strconv.FormatInt(id, 10), b.Version, a.Subject, "", s.now())
 		if err != nil {
@@ -106,3 +134,17 @@ func (s *Store) reaskIfNowOver(ctx context.Context, tx *sql.Tx, poID *int64, was
 
 // involved lists everyone who created or edited the bill.
 func (b *Bill) involved() []string { return append([]string{b.CreatedBy}, b.editors...) }
+
+// mayNotApprove lists everyone who created, edited or asked about the bill.
+func (b *Bill) mayNotApprove() []string { return append(b.involved(), b.askers...) }
+
+// tooManyToExclude says whether adding subject would leave more people who may not approve than
+// can-core can be told about. Leaving some out would let them approve, so the change is refused.
+func (b *Bill) tooManyToExclude(subject string) bool {
+	before := len(modapproval.Accounts(b.mayNotApprove()...))
+	after := len(modapproval.Accounts(append(b.mayNotApprove(), subject)...))
+	return after > before && after > modapproval.MaxExclude
+}
+
+var errBillTooManyHands = fmt.Errorf("%w: %d people have already changed or asked about this bill, as many as an approval can exclude: one of them can carry on, or cancel it and record it again",
+	ErrConflict, modapproval.MaxExclude)

@@ -21,12 +21,18 @@ type fakeTracker struct {
 	down      bool
 	loseReply bool  // the issue is made and the answer does not arrive
 	refuse    error // answer every create with this
+	asked     int   // status questions
+	onCreate  func()
+	onStatus  func()
 }
 
 func newTracker() *fakeTracker { return &fakeTracker{issues: map[string]worklink.Issue{}} }
 
 func (f *fakeTracker) Create(_ context.Context, in worklink.CreateRequest) (*worklink.CreateResponse, error) {
 	f.sent = append(f.sent, in)
+	if f.onCreate != nil {
+		f.onCreate()
+	}
 	if f.down {
 		return nil, worklink.ErrUnavailable
 	}
@@ -45,6 +51,10 @@ func (f *fakeTracker) Create(_ context.Context, in worklink.CreateRequest) (*wor
 }
 
 func (f *fakeTracker) Status(_ context.Context, refs []string) (map[string]worklink.Issue, error) {
+	f.asked++
+	if f.onStatus != nil {
+		f.onStatus()
+	}
 	if f.down {
 		return nil, worklink.ErrUnavailable
 	}
@@ -273,7 +283,7 @@ func TestRefusedActionIssueCanBeTriedAgain(t *testing.T) {
 		t.Fatalf("%v", err)
 	}
 	m := e.meeting(e.bossA, e.first)
-	if a := m.Actions[0]; a.Work.State != WorkPending || a.WorkIssueID != "" {
+	if a := m.Actions[0]; a.Work != nil || a.WorkIssueID != "" {
 		t.Fatalf("%+v %+v", a, a.Work)
 	}
 	e.tr.refuse = nil
@@ -449,6 +459,12 @@ func TestActionIssueUI(t *testing.T) {
 		t.Fatalf("create: %d %s", w.Code, w.Body)
 	}
 	page = c.do(http.MethodGet, "/meetings/"+m.ID, nil).Body.String()
+	issues := maps.Clone(tr.issues)
+	clear(tr.issues) // the tracker no longer has it
+	if gone := c.do(http.MethodGet, "/meetings/"+m.ID, nil).Body.String(); strings.Contains(gone, "TEAM-1") || !strings.Contains(gone, `action="/actions/`+it.ID+`/unlink"`) {
+		t.Fatalf("gone page:\n%s", gone)
+	}
+	maps.Copy(tr.issues, issues)
 	if !strings.Contains(page, "Work issue TEAM-1: To do, P2") || strings.Contains(page, "/work-issue\"") || strings.Contains(page, "/actions/"+it.ID+"/status") {
 		t.Fatalf("linked page:\n%s", page)
 	}
@@ -472,5 +488,197 @@ func TestWorkTrackerConfig(t *testing.T) {
 		if _, err := ParseConfig([]byte("keyring_file: /k\n" + cfg)); (err == nil) != ok {
 			t.Errorf("%q: %v", cfg, err)
 		}
+	}
+}
+
+// A link typed over an unconfirmed request sets the reference aside; clearing it does not lead to
+// a second issue.
+func TestTypedLinkOverAPendingRequestKeepsItsReference(t *testing.T) {
+	e := newActionEnv(t)
+	e.tr.loseReply = true
+	if _, _, err := e.make(e.bossA, "Handover"); !errors.Is(err, worklink.ErrUnavailable) {
+		t.Fatal(err)
+	}
+	e.tr.loseReply = false
+	for _, key := range []string{"ABC-1", "ABC-2", ""} {
+		if _, err := e.s.UpdateAction(e.ctx, e.repA, e.action, nil, &key); err != nil {
+			t.Fatal(key, err)
+		}
+	}
+	it, created, err := e.make(e.bossA, "Handover")
+	e.must(err)
+	if created || it.WorkIssueID != "TEAM-1" || len(e.tr.issues) != 1 {
+		t.Fatalf("%+v created=%v issues=%d", it, created, len(e.tr.issues))
+	}
+}
+
+func TestTypedLinkWhileAnIssueIsBeingMade(t *testing.T) {
+	e := newActionEnv(t)
+	key := "ABC-1"
+	e.tr.onCreate = func() {
+		if _, err := e.s.UpdateAction(e.ctx, e.repA, e.action, nil, &key); err != nil {
+			t.Error(err)
+		}
+	}
+	if _, _, err := e.make(e.bossA, "Handover"); !errors.Is(err, ErrConflict) || !strings.Contains(err.Error(), "TEAM-1") {
+		t.Fatalf("%v", err)
+	}
+	e.tr.onCreate = nil
+	none := ""
+	_, err := e.s.UpdateAction(e.ctx, e.repA, e.action, nil, &none)
+	e.must(err)
+	if a := e.meeting(e.repA, e.first).Actions[0]; a.WorkIssueID != "TEAM-1" || a.Work.State != WorkLinked {
+		t.Fatalf("the issue was orphaned: %+v %+v", a, a.Work)
+	}
+}
+
+// A create that finishes between UpdateAction reading the item and writing it is not written over.
+func TestTypedLinkDoesNotOverwriteAnIssueJustMade(t *testing.T) {
+	e := newActionEnv(t)
+	e.s.actionHook = func() {
+		e.s.actionHook = nil
+		_, _, err := e.make(e.bossA, "Handover")
+		e.must(err)
+	}
+	key := "ABC-1"
+	if _, err := e.s.UpdateAction(e.ctx, e.repA, e.action, nil, &key); !errors.Is(err, ErrConflict) {
+		t.Fatalf("%v", err)
+	}
+	if a := e.meeting(e.repA, e.first).Actions[0]; a.WorkIssueID != "TEAM-1" || a.Work.State != WorkLinked {
+		t.Fatalf("%+v %+v", a, a.Work)
+	}
+}
+
+// The item records what the issue was made with, even when the answer was lost.
+func TestLostReplyKeepsTheAssigneeAndDueDateOfTheIssue(t *testing.T) {
+	for _, found := range []string{"page view", "retry"} {
+		e := newActionEnv(t)
+		e.tr.loseReply = true
+		boss, due := e.boss.ID, "2026-05-02"
+		_, _, err := e.s.CreateActionIssue(e.ctx, e.bossA, e.action, ActionIssueInput{Title: "Handover", AssigneeID: &boss, DueDate: &due})
+		if !errors.Is(err, worklink.ErrUnavailable) {
+			t.Fatal(err)
+		}
+		e.tr.loseReply = false
+		var it ActionItem
+		if found == "retry" {
+			got, created, err := e.make(e.repA, "Handover") // asks for the item's own values
+			e.must(err)
+			if created {
+				t.Fatal("made twice")
+			}
+			it = *got
+		} else {
+			it = e.meeting(e.repA, e.first).Actions[0]
+		}
+		if it.AssigneeID != boss || it.DueDate != due {
+			t.Fatalf("%s: %+v", found, it)
+		}
+		if a := e.meeting(e.repA, e.first).Actions[0]; a.AssigneeID != boss || a.DueDate != due {
+			t.Fatalf("%s, stored: %+v", found, a)
+		}
+	}
+}
+
+func TestReportCannotAssignAReplacedManager(t *testing.T) {
+	e := newActionEnv(t)
+	other, _ := e.person("NewBoss", "", RoleEmployee, RoleManager)
+	_, err := e.s.SetManager(e.ctx, e.hr, e.rep.ID, other.ID)
+	e.must(err)
+	boss := e.boss.ID
+	_, _, err = e.s.CreateActionIssue(e.ctx, e.repA, e.action, ActionIssueInput{Title: "x", AssigneeID: &boss})
+	if !errors.Is(err, ErrConflict) || len(e.tr.sent) != 0 {
+		t.Fatalf("%v, sent %+v", err, e.tr.sent)
+	}
+}
+
+// After the tracker was restored from a backup the stored key may name another issue: it is not
+// shown, and the link can be removed and a new issue made.
+func TestGoneActionIssueHidesItsKeyAndCanBeUnlinked(t *testing.T) {
+	e := newActionEnv(t)
+	first, _, err := e.make(e.bossA, "Handover")
+	e.must(err)
+	none := ""
+	if _, err := e.s.UpdateAction(e.ctx, e.repA, e.action, nil, &none); !errors.Is(err, ErrConflict) {
+		t.Fatalf("unlinking an issue that exists: %v", err)
+	}
+	e.tr.down = true
+	if _, err := e.s.UpdateAction(e.ctx, e.repA, e.action, nil, &none); !errors.Is(err, worklink.ErrUnavailable) {
+		t.Fatalf("unlinking unasked: %v", err)
+	}
+	e.tr.down = false
+	delete(e.tr.issues, first.workRef)
+	if a := e.meeting(e.repA, e.first).Actions[0]; a.Work.State != WorkGone || a.WorkIssueID != "" {
+		t.Fatalf("%+v %+v", a, a.Work)
+	}
+	done := "done"
+	if it, err := e.s.UpdateAction(e.ctx, e.repA, e.action, &done, nil); err != nil || it.WorkIssueID != "" {
+		t.Fatalf("%+v %v", it, err)
+	}
+	open := "open"
+	it, err := e.s.UpdateAction(e.ctx, e.repA, e.action, &open, &none)
+	e.must(err)
+	if it.WorkIssueID != "" || it.workRef != "" {
+		t.Fatalf("%+v", it)
+	}
+	again, created, err := e.make(e.bossA, "Handover")
+	e.must(err)
+	if !created || again.workRef == first.workRef {
+		t.Fatalf("%+v %v", again, created)
+	}
+}
+
+// A definite refusal is not "unconfirmed", and does not stop closing by hand while the tracker is
+// away.
+func TestRefusedActionIssueDoesNotBlockClosingByHand(t *testing.T) {
+	for _, refusal := range []error{worklink.ErrNotConfigured, worklink.ErrProject, worklink.ErrRejected} {
+		e := newActionEnv(t)
+		e.tr.refuse = refusal
+		if _, _, err := e.make(e.bossA, "Handover"); !errors.Is(err, ErrConflict) {
+			t.Fatal(err)
+		}
+		e.tr.down = true
+		if a := e.meeting(e.repA, e.first).Actions[0]; a.Work != nil {
+			t.Fatalf("%v: %+v", refusal, a.Work)
+		}
+		done := "done"
+		if _, err := e.s.UpdateAction(e.ctx, e.repA, e.action, &done, nil); err != nil {
+			t.Fatalf("%v: %v", refusal, err)
+		}
+		// Asking again that goes unanswered is unconfirmed once more.
+		open := "open"
+		_, err := e.s.UpdateAction(e.ctx, e.repA, e.action, &open, nil)
+		e.must(err)
+		e.tr.down, e.tr.refuse, e.tr.loseReply = false, nil, true
+		_, _, _ = e.make(e.bossA, "Handover")
+		e.tr.down = true
+		if a := e.meeting(e.repA, e.first).Actions[0]; a.Work == nil || a.Work.State != WorkUnavailable {
+			t.Fatalf("%v: %+v", refusal, a.Work)
+		}
+	}
+}
+
+// One person cannot use up the module's allowance at the tracker.
+func TestOnePersonCannotUseUpTheTrackerAllowance(t *testing.T) {
+	e := newActionEnv(t)
+	_, _, err := e.make(e.bossA, "Handover")
+	e.must(err)
+	for range 3 * trackerReadBurst {
+		e.meeting(e.bossA, e.first)
+	}
+	if e.tr.asked > trackerReadBurst {
+		t.Fatalf("%d questions", e.tr.asked)
+	}
+	if a := e.meeting(e.repA, e.first).Actions[0]; a.Work.State != WorkLinked {
+		t.Fatalf("the other participant is starved: %+v", a.Work)
+	}
+	e.tr.refuse = worklink.ErrRejected
+	more, err := e.s.AddAction(e.ctx, e.bossA, e.first, "Another", e.rep.ID, "")
+	e.must(err)
+	for range 3 * trackerCreateBurst {
+		_, _, _ = e.s.CreateActionIssue(e.ctx, e.repA, more.ID, ActionIssueInput{Title: "x"})
+	}
+	if n := len(e.tr.sent) - 1; n > trackerCreateBurst {
+		t.Fatalf("%d creates", n)
 	}
 }

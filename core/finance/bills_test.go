@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/dodwmd/companyinacan/core/modapproval"
 	"github.com/dodwmd/companyinacan/core/modclient/fakecore"
 )
 
@@ -733,6 +734,116 @@ func TestBillIsAskedAgainWhenTheOrderGoesOver(t *testing.T) {
 	last := c.core.Approvals[len(c.core.Approvals)-1]
 	if last.ID == out.ApprovalID || last.Requester != "user:alice" || !strings.Contains(string(last.Payload), `"over_purchase_order":"yes"`) {
 		t.Fatalf("%+v %s", last, last.Payload)
+	}
+	e.decided(c.core, last.ID, "approved", "user:bob")
+	if got := c.get(first); got.Status != BillApproved {
+		t.Fatalf("%+v", got)
+	}
+}
+
+// can-core takes at most 20 excluded subjects. Rather than leave one out, who may change or ask
+// about a bill stops there, and the bill can still be approved by somebody else.
+func TestBillWithManyEditorsCanStillBeApproved(t *testing.T) {
+	c := newCoreBills(t)
+	e := c.e
+	b := c.bill()
+	body := billBody(c.vendor, b.SupplierNumber, obj{"bill_date": b.BillDate})
+	tok := func(i int) string {
+		s := finPAT + "E" + id(int64(i))
+		c.core.AddToken(s, fakecore.Token{Subject: "user:ed" + id(int64(i)), Permissions: []string{PermWrite}})
+		return s
+	}
+	for i := 1; i < modapproval.MaxExclude; i++ { // with its maker: as many as fit
+		e.must(200, tok(i), "PUT", billPath(b.ID, ""), body, nil)
+	}
+	last := tok(modapproval.MaxExclude)
+	e.must(409, last, "PUT", billPath(b.ID, ""), body, nil)
+	e.must(409, last, "POST", billPath(b.ID, "/request-approval"), nil, nil)
+	e.must(200, tok(1), "PUT", billPath(b.ID, ""), body, nil) // who is already counted carries on
+	out := c.request(b)
+	if a := c.core.Approvals[len(c.core.Approvals)-1]; len(a.Exclude) != modapproval.MaxExclude {
+		t.Fatalf("%d excluded", len(a.Exclude))
+	}
+	e.decided(c.core, out.ApprovalID, "approved", "user:bob")
+	if got := c.get(b); got.Status != BillApproved {
+		t.Fatalf("%+v", got)
+	}
+}
+
+// Somebody else asking for approval while a request is open cannot approve either.
+func TestASecondRequesterCannotApproveTheBill(t *testing.T) {
+	c := newCoreBills(t)
+	e := c.e
+	b := c.bill()
+	first := c.request(b)
+	e.must(200, bobWriter, "POST", billPath(b.ID, "/request-approval"), nil, nil)
+	e.mustSync()
+	now := c.core.Approvals[len(c.core.Approvals)-1]
+	if now.ID == first.ApprovalID || now.Requester != "user:alice" || !slices.Contains(now.Exclude, "user:bob") {
+		t.Fatalf("%+v", now)
+	}
+	if c.core.Approvals[0].Status != "cancelled" {
+		t.Fatalf("%+v", c.core.Approvals[0])
+	}
+	// Asking again replaces nothing.
+	n := len(c.core.Approvals)
+	e.must(200, bobWriter, "POST", billPath(b.ID, "/request-approval"), nil, nil)
+	if len(c.core.Approvals) != n {
+		t.Fatalf("%d requests", len(c.core.Approvals))
+	}
+	e.decided(c.core, now.ID, "approved", "user:bob")
+	if got := c.get(b); got.Status != BillDraft {
+		t.Fatalf("approved by somebody who asked: %+v", got)
+	}
+	// Nor after asking afresh: they stay recorded.
+	again := c.request(b)
+	e.decided(c.core, again.ApprovalID, "approved", "user:bob")
+	if got := c.get(b); got.Status != BillDraft {
+		t.Fatalf("%+v", got)
+	}
+	third := c.request(b)
+	e.decided(c.core, third.ApprovalID, "approved", "user:carol")
+	if got := c.get(b); got.Status != BillApproved {
+		t.Fatalf("%+v", got)
+	}
+}
+
+// The request says whether the order is over, which other bills change. A request whose answer was
+// lost is replaced when it would now say something else, instead of being refused forever.
+func TestBillRequestWithALostAnswerSurvivesAChange(t *testing.T) {
+	for _, askedAgain := range []bool{false, true} {
+		lostAnswerThenChange(t, askedAgain)
+	}
+}
+
+func lostAnswerThenChange(t *testing.T, askedAgain bool) {
+	t.Helper()
+	c := newCoreBills(t)
+	e := c.e
+	var po PurchaseOrder
+	e.must(201, writerPAT, "POST", "/v1/purchase-orders", obj{"vendor_id": c.vendor, "lines": []obj{line("x", 1000, 15000)}}, &po)
+	var ap CoreApproval
+	e.must(200, writerPAT, "POST", "/v1/purchase-orders/"+id(po.ID)+"/request-approval", nil, &ap)
+	e.decided(c.core, ap.ApprovalID, "approved", "user:bob")
+	first := e.bill(writerPAT, c.vendor, "L-1", obj{"po_id": po.ID})
+	second := e.bill(writerPAT, c.vendor, "L-2", obj{"po_id": po.ID, "bill_date": "2026-11-02"})
+	c.core.LoseApprovalReplies = 1
+	e.must(503, writerPAT, "POST", billPath(first.ID, "/request-approval"), nil, nil)
+	orphan := c.core.Approvals[len(c.core.Approvals)-1]
+	e.must(200, writerPAT, "POST", billPath(second.ID, "/cancel"), obj{"reason": "wrong"}, nil)
+
+	if askedAgain { // the person's own retry sends it under the new ref at once
+		if out := c.request(first); out.ApprovalID == "" || out.ApprovalID == orphan.ID {
+			t.Fatalf("%+v", out)
+		}
+	} else {
+		e.mustSync() // refused as a different request: a new ref
+		e.mustSync() // sent under it
+	}
+	e.mustSync() // the old one withdrawn
+	last := c.core.Approvals[len(c.core.Approvals)-1]
+	if last.ID == orphan.ID || strings.Contains(string(last.Payload), "over_purchase_order") || orphan.Status != "cancelled" {
+		t.Fatalf("orphan %+v, last %+v %s", orphan, last, last.Payload)
 	}
 	e.decided(c.core, last.ID, "approved", "user:bob")
 	if got := c.get(first); got.Status != BillApproved {
