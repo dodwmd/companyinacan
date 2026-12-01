@@ -3,6 +3,7 @@ package launch
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 
@@ -29,6 +30,34 @@ func waitsForRoutes(ctx context.Context, kube Kube, id string) bool {
 	return false
 }
 
+// ModuleProblem is one entry of `can-core modules problems`.
+type ModuleProblem struct {
+	ID         string `json:"id"`
+	State      string `json:"state"`
+	Error      string `json:"error"`
+	NotApplied string `json:"not_applied"`
+}
+
+// Failed reports whether the entry says that the last install, upgrade or disable failed; the
+// others are upgrades that wait for approval.
+func (p ModuleProblem) Failed() bool { return p.State != "pending-approval" }
+
+var errModuleList = errors.New("can-core's list of module problems cannot be read")
+
+// ModuleProblems asks can-core for its recorded module problems. An error means they are not
+// known, not that there are none.
+func ModuleProblems(ctx context.Context, kube Kube) ([]ModuleProblem, error) {
+	out, err := kube.Run(ctx, nil, "-n", SystemNS, "exec", "deploy/can-core", "--", "/can-core", "modules", "problems")
+	if err != nil {
+		return nil, err
+	}
+	var mods []ModuleProblem
+	if err := json.Unmarshal([]byte(out), &mods); err != nil {
+		return nil, errModuleList
+	}
+	return mods, nil
+}
+
 // ModuleWarnings asks can-core for the modules whose last install or upgrade failed. Helm rolls a
 // failed upgrade back, so only can-core's own record shows it. A can-core too old to be asked says
 // nothing.
@@ -43,13 +72,15 @@ func ModuleWarnings(ctx context.Context, kube Kube) []string {
 	if strings.TrimSpace(out) == "" {
 		return nil
 	}
-	var mods []struct {
-		ID, State, Error string
-		NotApplied       string `json:"not_applied"`
-	}
+	var mods []ModuleProblem
 	if err := json.Unmarshal([]byte(out), &mods); err != nil {
-		return []string{"can-core's list of module problems cannot be read"}
+		return []string{errModuleList.Error()}
 	}
+	return ProblemWarnings(mods)
+}
+
+// ProblemWarnings are the lines that say what mods means for the operator.
+func ProblemWarnings(mods []ModuleProblem) []string {
 	var warnings []string
 	for _, m := range mods {
 		what := "the last install or disable failed"

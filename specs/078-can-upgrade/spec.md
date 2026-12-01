@@ -41,7 +41,10 @@ refusal of an older version, and it also pushes the local `company.yaml` and rep
 - `.can/state.json` `upgrades` remembers the last 20 runs (target, start, snapshot, finish). Unfinished ones since
   the last finished one are shown, nothing more.
 - Health: can-core must be available unless `--without-backup`; an unavailable site is a warning.
-- After applying, can-core's module plan is polled until nothing is left to run. A failed module upgrade exits 1.
+- After applying, can-core's module plan is polled until nothing is left to run, then `can-core modules problems`
+  says what failed (the plan of a new process never shows a failure). Failed, still pending, unreadable or
+  interrupted: exit 1, not called complete, and the run stays unfinished in `.can/state.json`. Held for approval is
+  not a failure.
 - No new table or migration.
 
 ## Limits

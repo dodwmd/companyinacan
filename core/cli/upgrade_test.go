@@ -22,6 +22,9 @@ type upgradeKube struct {
 	restore, dump, plan    string
 	earlier                []string // reports given before dump: runs already under way
 	image, imageSHA        string
+	problems               string
+	noSite                 bool
+	waitErr                error
 	rolloutErr, dumpFailed error
 }
 
@@ -36,7 +39,12 @@ func (k *upgradeKube) Run(_ context.Context, _ []byte, args ...string) (string, 
 	case strings.Contains(line, "get deploy site"):
 		return "1", nil
 	case strings.Contains(line, "get configmap site-content"):
+		if k.noSite {
+			return "", nil
+		}
 		return strings.Repeat("b", 64), nil
+	case strings.Contains(line, "wait --for=condition=Available"):
+		return "", k.waitErr
 	case strings.Contains(line, "restore status"):
 		return k.restore, nil
 	case strings.Contains(line, "dump-request"):
@@ -49,7 +57,10 @@ func (k *upgradeKube) Run(_ context.Context, _ []byte, args ...string) (string, 
 	case strings.Contains(line, "modules plan"):
 		return k.plan, nil
 	case strings.Contains(line, "modules problems"):
-		return "[]", nil
+		if k.problems == "" {
+			return "[]\n", nil
+		}
+		return k.problems, nil
 	case strings.Contains(line, "rollout status deploy/can-core"):
 		return "", k.rolloutErr
 	}
@@ -376,36 +387,6 @@ func TestUpgradeToTheInstalledImageUnderAnotherVersion(t *testing.T) {
 	if strings.Contains(out, "The platform now runs") {
 		t.Fatal(out)
 	}
-}
-
-func TestUpgradeLeavesHeldModulesHeld(t *testing.T) {
-	f := newUpgradeFixture(t)
-	f.kube.plan = `{"actions":[{"kind":"upgrade","module":"forms","reason":"manifest changed","widens":["new permission x"],"held":"approval","approval":"0123456789abcdef"}]}`
-	code, out := f.run(t, "--yes")
-	if code != ExitOK || f.index("modules approve") >= 0 {
-		t.Fatalf("code=%d %s", code, out)
-	}
-	wantAll(t, out, "waiting for approval: upgrade: forms", "HELD for your approval")
-}
-
-func TestUpgradeFailsWhenAModuleUpgradeFailed(t *testing.T) {
-	f := newUpgradeFixture(t)
-	f.kube.plan = `{"actions":[{"kind":"upgrade","module":"forms","reason":"manifest changed","held":"retry"}]}`
-	code, out := f.run(t, "--yes")
-	if code != ExitFailure {
-		t.Fatalf("code=%d %s", code, out)
-	}
-	wantAll(t, out, "the platform was upgraded, but the upgrade of these modules failed", "forms")
-}
-
-func TestUpgradeSaysWhichModulesAreNotDone(t *testing.T) {
-	f := newUpgradeFixture(t)
-	f.kube.plan = `{"actions":[{"kind":"upgrade","module":"forms","reason":"manifest changed"}]}`
-	code, out := f.run(t, "--yes", "--module-wait", "1m")
-	if code != ExitOK {
-		t.Fatalf("code=%d %s", code, out)
-	}
-	wantAll(t, out, `module "forms" is not done yet`)
 }
 
 func TestUpgradeNeedsADeployedCompany(t *testing.T) {

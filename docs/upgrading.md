@@ -58,8 +58,13 @@ Then, in order:
    pass, with or without the flag: fix its backup, or use `--without-backup`.
 2. The platform base, images, routing facts, can-core (the admin UI and module API are down while it is
    replaced), `/usr/local/bin/can`, the site pod's image, and a wait until they are available.
-3. can-core upgrades modules by itself. `can upgrade` waits (`--module-wait`) and reports what is not done or
-   failed.
+3. can-core upgrades modules by itself. `can upgrade` waits (`--module-wait`) for it to have nothing left to do,
+   then reads which modules can-core records as failed. **The command exits 1 and says the upgrade is not complete**
+   when a module failed (a failure from before the upgrade that has not been retried successfully counts too), when
+   one is still not done at the end of the wait, when can-core cannot be asked, or when the wait is interrupted. The
+   platform stays replaced; nothing is undone. A failed upgrade is only reported once the whole wait has passed.
+   `--output json` says `platform_applied`, `modules` (`ok`, `failed`, `pending`, `unknown`, `not-checked`) and
+   `upgraded`. With `--module-wait 0` modules are not checked and it says so.
 
 **Module upgrades that widen what a module may do stay held** until you approve them (`can apply --plan`, then
 `--approve <module>=<code>`, or the admin UI). `can upgrade` never approves anything.
@@ -83,8 +88,9 @@ attempt already replaced can-core, snapshots taken after it, a later run's backu
 may hold data the old version cannot read: use the one from before the first attempt. `can upgrade` prints the
 snapshot of each unfinished run with its start time.
 
-**If it failed before the `can-core` step** (base, images, routing), the upgrade itself did not touch the databases.
-`can up` with the previous `can`, the previous images and your usual flags puts the previous platform back.
+**If this run failed before the `can-core` step** (base, images, routing), **and no earlier unfinished attempt had
+got to that step** (`can upgrade` lists them), the upgrade itself did not touch the databases. If an earlier attempt
+had replaced can-core, this does not apply: see the next case. Otherwise `can up` with the previous `can`, the previous images and your usual flags puts the previous platform back.
 
 **But after a failed `images` step, a restart before that recovery can start the new images.** Tarballs from
 `make images` reuse names and tags (`can-core:dev`; module images when their version did not change), so the ones

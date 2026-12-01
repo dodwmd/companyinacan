@@ -57,6 +57,16 @@ func upgradeOnK3d(t *testing.T, o launch.Options, d launch.Deps, siteHost string
 		pending, _ := reconcile.SplitHeld(res.Actions)
 		return len(pending) == 0, out
 	})
+	// and what it then reads: the real can-core's list of module problems, with nothing failed
+	problems, err := launch.ModuleProblems(ctx, d.Kube)
+	if err != nil {
+		t.Fatalf("launch.ModuleProblems: %v", err)
+	}
+	for _, m := range problems {
+		if m.Failed() {
+			t.Fatalf("a module failed in the upgrade: %+v", m)
+		}
+	}
 	eventually(t, 45*time.Second, "the site after the upgrade", func() (bool, string) {
 		st, body, _ := edge(t, "GET", "http://"+siteHost+"/", nil, nil)
 		return st == 200 && strings.Contains(body, "Heavy things, handled."), body

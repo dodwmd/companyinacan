@@ -66,7 +66,8 @@ THERE IS NO AUTOMATIC ROLLBACK. Database migrations only go forward. To go back 
 taken before the upgrade, with the previous can and images (docs/upgrading.md).
 
 Use --plan to run the checks and print the steps without changing anything. Applying needs --yes.
-Exit codes: 0 upgraded (or a plan with no blocker), 1 failure or blocked, 2 usage.`,
+Exit codes: 0 upgraded (or a plan with no blocker), 1 failure, blocked, or replaced but not complete (a
+module failed or is not done after --module-wait, or can-core could not be asked), 2 usage.`,
 		Args: cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			dir := "."
@@ -114,9 +115,13 @@ type upgradeResult struct {
 	// Snapshot is the verified backup this run took before it changed anything.
 	Snapshot string `json:"snapshot,omitempty"`
 	// Earlier are the upgrades since the last finished one that did not finish: for information.
-	Earlier  []provider.UpgradeState `json:"earlier_unfinished,omitempty"`
-	Upgraded bool                    `json:"upgraded"`
-	Warnings []string                `json:"warnings,omitempty"`
+	Earlier []provider.UpgradeState `json:"earlier_unfinished,omitempty"`
+	// Upgraded is true only when the platform was replaced and no module is known to have failed
+	// or to be unfinished. PlatformApplied and Modules say how far it got.
+	Upgraded        bool     `json:"upgraded"`
+	PlatformApplied bool     `json:"platform_applied"`
+	Modules         string   `json:"modules,omitempty"`
+	Warnings        []string `json:"warnings,omitempty"`
 }
 
 func (r *upgradeResult) check(name string, ok bool, format string, a ...any) {
@@ -700,6 +705,16 @@ func (t *target) runUpgrade(ctx context.Context, out io.Writer, f *upgradeFlags,
 		Kube: p.kube, Loader: upgradeLoader(p.host), Host: p.host, Store: t.store, Redactor: t.redact,
 		Out: t.redact.Writer(out), Now: lifecycle.now,
 	}
+	// What is collected from here on is printed however the run ends; the warnings of the checks
+	// were printed before the steps.
+	said := len(res.Warnings)
+	flushWarnings := func() {
+		for _, w := range res.Warnings[said:] {
+			fmt.Fprintf(out, "warning: %s\n", t.redact.Redact(w))
+		}
+		said = len(res.Warnings)
+	}
+	defer flushWarnings()
 	lr, err := launch.RunUpgrade(ctx, p.options, d, p.live)
 	if lr != nil {
 		for _, ph := range lr.Phases {
@@ -708,7 +723,34 @@ func (t *target) runUpgrade(ctx context.Context, out io.Writer, f *upgradeFlags,
 		res.Warnings = append(res.Warnings, lr.Warnings...)
 	}
 	if err != nil {
+		flushWarnings()
 		return t.fail(fmt.Errorf("%w\n  %s", err, back))
+	}
+	res.PlatformApplied = true
+
+	var incomplete error
+	if f.stack.moduleWait > 0 {
+		fmt.Fprintf(out, "waiting for can-core to finish with the modules (at most %s)\n", f.stack.moduleWait)
+		incomplete = t.checkModules(ctx, out, f, p, res)
+	} else {
+		res.Modules = modulesNotChecked
+		res.Warnings = append(res.Warnings, "modules were not checked (--module-wait 0): `can apply --plan` shows held upgrades, `can status` failures")
+	}
+
+	applied := fmt.Sprintf("The platform now runs %s", res.Target)
+	if p.sameCore {
+		applied = fmt.Sprintf("Applied %s; the can-core image did not change", res.Target)
+	}
+	switch {
+	case incomplete != nil:
+		applied = fmt.Sprintf("can-core and the site were replaced with %s, but THE UPGRADE IS NOT COMPLETE", res.Target)
+	case res.Modules == modulesNotChecked:
+		applied += ". Modules were not checked"
+	}
+	fmt.Fprintf(out, "\n%s.\n%s\n", applied, back)
+	flushWarnings()
+	if incomplete != nil {
+		return t.fail(fmt.Errorf("the platform was replaced, but the upgrade is not complete: %w", incomplete))
 	}
 	if err := t.store.Mutate(func(s *provider.State) error {
 		s.Upgrades[len(s.Upgrades)-1].FinishedAt = lifecycle.now().UTC().Format(time.RFC3339)
@@ -717,54 +759,68 @@ func (t *target) runUpgrade(ctx context.Context, out io.Writer, f *upgradeFlags,
 		return t.fail(err)
 	}
 	res.Upgraded = true
-	said := len(res.Warnings)
+	return nil
+}
 
+// What upgradeResult.Modules says.
+const (
+	modulesOK         = "ok" // nothing failed or left to do; some may wait for approval
+	modulesFailed     = "failed"
+	modulesPending    = "pending"
+	modulesUnknown    = "unknown"
+	modulesNotChecked = "not-checked"
+)
+
+// checkModules waits for can-core to finish with the modules and says what came of them. A nil
+// error means none failed and none is left to do; an upgrade held for approval is neither.
+//
+// The plan cannot show a failure: it is made by a new process, which knows nothing of the running
+// can-core's retries, so a failed upgrade is just a step still to do. can-core's records can.
+func (t *target) checkModules(ctx context.Context, out io.Writer, f *upgradeFlags, p *upgradePrep, res *upgradeResult) error {
+	plan, pending, planErr := converge(ctx, p.kube, p.options.CompanyYAML, f.stack.moduleWait)
+	_, held := reconcile.SplitHeld(plan.Actions)
+	printActions(out, "planned", held)
+	for _, a := range held {
+		if a.Held == reconcile.HeldApproval {
+			res.Warnings = append(res.Warnings, fmt.Sprintf("module %q: its upgrade is HELD for your approval and it keeps running as before. Two ways out: %s", a.Module, reconcile.WaysOut))
+		}
+	}
+	if ctx.Err() != nil {
+		res.Modules = modulesUnknown
+		return errors.New("interrupted while waiting for the modules: check `can status`")
+	}
+	problems, problemsErr := launch.ModuleProblems(ctx, p.kube)
+	res.Warnings = append(res.Warnings, launch.ProblemWarnings(problems)...)
 	var failed []string
-	var notApplied error
-	if f.stack.moduleWait > 0 {
-		fmt.Fprintf(out, "waiting for can-core to finish with the modules (at most %s)\n", f.stack.moduleWait)
-		plan, pending, err := converge(ctx, p.kube, p.options.CompanyYAML, f.stack.moduleWait)
-		switch {
-		case err != nil:
-			res.Warnings = append(res.Warnings, fmt.Sprintf("can-core could not be asked about the modules (%v): check `can status`", err))
-		case len(pending) > 0:
-			for _, a := range pending {
-				res.Warnings = append(res.Warnings, fmt.Sprintf("module %q is not done yet (%s: %s): check `can status`", a.Module, a.Kind, a.Reason))
-			}
+	for _, m := range problems {
+		if m.Failed() {
+			failed = append(failed, m.ID)
 		}
-		_, held := reconcile.SplitHeld(plan.Actions)
-		printActions(out, "planned", held)
-		for _, a := range held {
-			switch a.Held {
-			case reconcile.HeldApproval:
-				res.Warnings = append(res.Warnings, fmt.Sprintf("module %q: its upgrade is HELD for your approval and it keeps running as before. Two ways out: %s", a.Module, reconcile.WaysOut))
-			case reconcile.HeldRetry:
-				failed = append(failed, a.Module)
-			}
+	}
+	for _, a := range pending {
+		res.Warnings = append(res.Warnings, fmt.Sprintf("module %q is not done yet (%s: %s): check `can status`", a.Module, a.Kind, a.Reason))
+	}
+	switch {
+	case len(failed) > 0:
+		res.Modules = modulesFailed
+		return fmt.Errorf("the last install or upgrade of these modules failed, and can-core retries: %s (`can status`)", strings.Join(failed, ", "))
+	case planErr != nil:
+		res.Modules = modulesUnknown
+		return fmt.Errorf("can-core could not be asked what is left to do with the modules (%w): check `can status`", planErr)
+	case problemsErr != nil:
+		res.Modules = modulesUnknown
+		return fmt.Errorf("can-core could not be asked which modules failed (%w): check `can status`", problemsErr)
+	case len(pending) > 0:
+		res.Modules = modulesPending
+		var ids []string
+		for _, a := range pending {
+			ids = append(ids, a.Module)
 		}
-		notApplied = notAppliedError(held)
-		res.Warnings = append(res.Warnings, launch.ModuleWarnings(ctx, p.kube)...)
-	} else {
-		res.Warnings = append(res.Warnings, "modules were not checked (--module-wait 0): `can apply --plan` shows held upgrades, `can status` failures")
+		return fmt.Errorf("after %s can-core is not done with: %s (`can status`)", f.stack.moduleWait, strings.Join(ids, ", "))
 	}
-
-	applied := fmt.Sprintf("The platform now runs %s", res.Target)
-	if p.sameCore {
-		applied = fmt.Sprintf("Applied %s; the can-core image did not change", res.Target)
-	}
-	fmt.Fprintf(out, "\n%s.\n%s\n", applied, back)
-	// Warnings of the checks were printed before the steps.
-	for _, w := range res.Warnings[said:] {
-		fmt.Fprintf(out, "warning: %s\n", t.redact.Redact(w))
-	}
-	for _, w := range lr.Warnings {
-		fmt.Fprintf(out, "warning: %s\n", t.redact.Redact(w))
-	}
-	if len(failed) > 0 {
-		return t.fail(fmt.Errorf("the platform was upgraded, but the upgrade of these modules failed and can-core will retry: %s (`can status`)", strings.Join(failed, ", ")))
-	}
-	if notApplied != nil {
-		return t.fail(fmt.Errorf("the platform was upgraded, but not everything in company.yaml is in effect:\n%w", notApplied))
+	res.Modules = modulesOK
+	if err := notAppliedError(held); err != nil {
+		return fmt.Errorf("not everything in company.yaml is in effect:\n%w", err)
 	}
 	return nil
 }
