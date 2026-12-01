@@ -33,7 +33,9 @@ the `owner` role holds unless an owner grants it). It asks for a recent sign-in 
 - One export runs at a time, and none starts while a backup dump is running. A dump that starts
   during an export may have to wait for a module's memory quota; avoid exporting around 02:30 UTC.
 - Each module's Job has one hour, and it sends at the speed of your download.
-- If anything fails, no file is kept (`can`), or the download breaks off (admin UI). A complete
+- If anything fails, no file is kept (`can`), or the download breaks off (admin UI; a failure to read
+  `company.yaml`, the site or the control plane's database is found before the download starts and
+  shows as a page). A complete
   archive ends with `manifest.json`. A module that cannot be exported **fails the export**;
   `--skip <module>` leaves it out, and the manifest says the export is partial.
   The same holds for the control plane's part: a `company.yaml` that cannot be parsed or a published
@@ -96,8 +98,24 @@ exported. The tables and columns each service exports are listed in
   who was asked, who answered, nor what they wrote (`review_requests`, `review_responses`), nor the
   audit entries written when somebody answered. Whoever takes an export may be the person the
   feedback is about, and the service itself never shows more than thresholded aggregates and
-  comments. The exported audit log of `people` therefore has gaps, and its hash chain does not verify
-  across them.
+  comments.
+- What would give any of that back. The project's hashes are unkeyed, so over values that can be
+  guessed they are as good as the values:
+  - `people`: the audit log has **no sequence numbers and no hash chain** (`seq`, `prev`, `hash`), so
+    the exported log cannot be verified and does not show where entries are missing (verify it on the
+    server: `can-people verify-audit`); `review_participants.touched_by` (hashes of identities).
+  - `work`: the audit entry of a person's erasure reads `person-REDACTED`.
+  - `finance`: the signature evidence chain (`signing_events`, `chain_head`) of a request whose
+    signers were erased: it hashes their names, addresses and IPs.
+  - `board`: the content hashes of resolution texts and minutes (the texts are sealed fields).
+  - `files`: nothing of a file being purged, its share grants included.
+  - the control plane: the account-name hash of offboarded people (`subject_ref`).
+
+Two things in an export still say something about what is not in it. The audit logs of `board` show
+who voted in a secret ballot, not how, as in the service itself ([board.md](board.md)). And the
+control plane records a short hash of each version of `company.yaml` (`company_changes.base_version`,
+audit entries): somebody who can reproduce a version byte for byte, comments and order included, can
+confirm it.
 
 ## `company.yaml`
 
@@ -110,6 +128,9 @@ it is harmless:
   them does not look like a setting's name: then the whole object is redacted);
 - every webhook URL under `notifications.webhooks` (the channel names are kept);
 - anything this version does not know, and anything of the wrong type.
+
+Of a field that names where a secret is (`*_secret_ref`) only `env:NAME` and `file:PATH` are kept: a
+Secret's bare name looks like many a token pasted there by mistake, so it reads `REDACTED`.
 
 In the URLs that are kept (`sso.issuer`, `sso.redirect_base_url`, the site's links) user
 information, query and fragment are removed, so a link to a page anchor reads `REDACTED`;

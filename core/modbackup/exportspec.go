@@ -1,6 +1,10 @@
 package modbackup
 
-import "github.com/dodwmd/companyinacan/core/exportfmt"
+import (
+	"regexp"
+
+	"github.com/dodwmd/companyinacan/core/exportfmt"
+)
 
 // What `<binary> export` writes, table by table (specs/071-company-export). Every column of every
 // table is named here: exported (Columns), encrypted at rest (Sealed) or never exported
@@ -13,6 +17,24 @@ type (
 	omit   = map[string]string
 )
 
+// An export must not let anything it withholds, or anything that was erased, be rebuilt or a guess
+// of it confirmed. The hashes of this project are unkeyed SHA-256 over values that can be guessed or
+// enumerated, so where rows or values are left out, the hashes (and sequence numbers) that cover
+// them are left out too.
+
+// erasureTargetRe is how the tracker's audit log names an erasure: a hash of the erased identifier.
+var erasureTargetRe = regexp.MustCompile(`^person-[0-9a-f]{40}$`)
+
+func hideErasureTarget(s string) string {
+	if erasureTargetRe.MatchString(s) {
+		return "person-REDACTED"
+	}
+	return s
+}
+
+// filesKept is the condition on a file id of can-files: nothing of a file being purged leaves.
+const filesKept = "(SELECT id FROM files WHERE status != 'purging')"
+
 // Reasons for leaving things out.
 const (
 	whySecret   = "credential or key material"
@@ -20,6 +42,8 @@ const (
 	whyReplay   = "request replay cache of the API, not company data"
 	whyErasure  = "erasure bookkeeping; it names what was erased"
 	whyMigr     = "database schema version"
+	whyChain    = "would let the entries this export leaves out be rebuilt"
+	whyOracle   = "unkeyed hash of something not exported: it would confirm a guess of it"
 	whyWorkRef  = "retry reference between a 1:1 action item and the issue made of it; action_items.work_issue_id names the issue"
 	whyFeedback = "peer and upward feedback: who was asked, who answered and what they wrote are not exported, so that no export can tie an answer to a person"
 )
@@ -70,7 +94,8 @@ var exportTables = map[string][]table{
 		plain("watchers", "Watchers of issues", "issue_id subject"),
 		plain("attachments", "Attachment references (links; the service stores no bytes)", "id issue_id filename content_type size_bytes sha256 url added_by created_at"),
 		plain("saved_filters", "Saved searches", "id owner name project query sort shared created_at"),
-		plain("audit_log", "Audit log", "id actor action target detail at"),
+		table{Name: "audit_log", Description: "Audit log; an erasure does not name who was erased", Columns: "id actor action target detail at",
+			Rewrite: map[string]func(string) string{"target": hideErasureTarget}},
 		skip("api_tokens", whySecret), skip("idempotency", whyReplay), skip("outbox", whyPlumbing), skip("erasures", whyErasure),
 		skip("action_links", whyWorkRef),
 	),
@@ -100,7 +125,8 @@ var exportTables = map[string][]table{
 		plain("review_templates", "Review question templates", "id name questions created_by created_at"),
 		plain("review_cycles", "Review cycles", "id name state template_id questions anonymity min_responses rating_max due_date created_by opened_at calibration_at closed_at created_at"),
 		table{Name: "review_participants", Description: "One review per person and cycle",
-			Columns: "id cycle_id person_id self_submitted_at mgr_author mgr_submitted_at calibrated_by release_state release_requested_by release_decided_by approval_ref released_at ack_at touched_by created_at updated_at",
+			Columns: "id cycle_id person_id self_submitted_at mgr_author mgr_submitted_at calibrated_by release_state release_requested_by release_decided_by approval_ref released_at ack_at created_at updated_at",
+			Omitted: omit{"touched_by": "unkeyed hashes of the identities that worked on the review (separation of duties)"},
 			Sealed: sealed{"self_sealed": bound("t.id", "review:", ":self"), "mgr_sealed": bound("t.id", "review:", ":mgr"),
 				"calib_sealed": bound("t.id", "review:", ":calib"), "final_sealed": bound("t.id", "review:", ":final"),
 				"ack_sealed": bound("t.id", "review:", ":ack"), "release_note_sealed": bound("t.id", "review:", ":relnote")}},
@@ -117,10 +143,13 @@ var exportTables = map[string][]table{
 			Sealed:  sealed{"note_sealed": bound("t.id", "leave:", ":note")}},
 		table{Name: "leave_ledger", Description: "Leave balance ledger (half days)", Columns: "seq person_id type_id entry_date kind halves ref created_by created_at",
 			Sealed: sealed{"note_sealed": bound("t.ref", "leave_ledger:", ":note")}},
-		table{Name: "audit_log", Description: "Hash-chained audit log, without the entries about answering feedback (so the chain has gaps)",
-			Columns: "seq at actor action resource fields outcome prev hash",
-			// They say when somebody answered, and in an attributed cycle who.
-			Where: `NOT (t.action = 'write' AND t.fields = 'feedback') AND t.resource NOT LIKE 'feedback-request:%'`},
+		// Without the entries about answering feedback, which say when somebody answered, and in an
+		// attributed cycle who. The chain and the sequence go with them: either one would give the
+		// entries back.
+		table{Name: "audit_log", Description: "Audit log, without the entries about answering feedback, and without its sequence numbers and hash chain",
+			Columns: "at actor action resource fields outcome",
+			Omitted: omit{"seq": whyChain, "prev": whyChain, "hash": whyChain},
+			Where:   `NOT (t.action = 'write' AND t.fields = 'feedback') AND t.resource NOT LIKE 'feedback-request:%'`},
 		skip("ledger_guard", whyPlumbing), skip("outbox", whyPlumbing), skip("erasures", whyErasure), skip("approval_queue", whyPlumbing),
 	),
 	"can-jobs": common(
@@ -166,11 +195,17 @@ var exportTables = map[string][]table{
 		plain("contract_templates", "Contract templates", "id name body variables version created_by created_at updated_at"),
 		plain("contracts", "Contracts", "id party_id template_id title status current_version start_date end_date renewal_date reminder_days reminded_for esign_provider esign_id sent_once signed_at signed_sha256 terminated_at terminate_reason created_by updated_by version created_at updated_at"),
 		plain("contract_versions", "Contract texts", "id contract_id version body variables sha256 created_by created_at"),
-		plain("signing_envelopes", "Signature requests", "id contract_id version sha256 title ordered link_days status sender created_at closed_at chain_head scrubbed"),
+		// An erasure blanks the signers of requests that did not complete, but their evidence chain
+		// still hashes the names, addresses and IPs: none of that chain leaves.
+		table{Name: "signing_envelopes", Description: "Signature requests; no chain head where the signers were erased",
+			Columns: "id contract_id version sha256 title ordered link_days status sender created_at closed_at chain_head scrubbed",
+			Expr:    map[string]string{"chain_head": "CASE WHEN t.scrubbed = 0 THEN t.chain_head ELSE '' END"}},
 		table{Name: "signing_signers", Description: "Signers and what they signed",
 			Columns: "id envelope_id position role name email status expires_at sends mail_status cert_status cert_sends typed_name consent_text ip signed_at declined_at decline_reason",
 			Omitted: omit{"token_hash": whySecret}},
-		plain("signing_events", "Signature evidence chain", "id envelope_id seq kind signer_id data at prev_hash hash"),
+		table{Name: "signing_events", Description: "Signature evidence chain, except of requests whose signers were erased",
+			Columns: "id envelope_id seq kind signer_id data at prev_hash hash",
+			Where:   "t.envelope_id IN (SELECT id FROM signing_envelopes WHERE scrubbed = 0)"},
 		plain("ledger_accounts", "Chart of accounts", "id code name type tax_code active used version created_by created_at"),
 		plain("ledger_mappings", "Automatic posting accounts", "key account_id updated_by updated_at"),
 		plain("journal_entries", "Journal entries", "id status source source_ref entry_date currency memo number number_text reversal_of reversed_by created_by posted_by posted_at created_at"),
@@ -230,8 +265,9 @@ var exportTables = map[string][]table{
 			Sealed: sealed{"sens_title": idAAD("t.id", "title"), "sens_note": idAAD("t.id", "note")}},
 		plain("resolutions", "Resolutions and their results", "id body_id meeting_id kind secret_ballot status current_version proposer_ref proposer_person pass_num pass_den pass_inclusive consent_deadline external_type external_ref supersedes_id eligible_count quorum_required quorum_present result_for result_against result_abstain close_reason opened_by opened_at closed_by closed_on created_by created_at updated_at"),
 		plain("resolution_subjects", "People a resolution is about", "resolution_id person_id"),
-		table{Name: "resolution_versions", Description: "Resolution texts", Columns: "resolution_id version content_sha256 created_by created_at",
-			Sealed: sealed{"sens_title": idAAD("t.resolution_id || '#' || t.version", "title"), "sens_text": idAAD("t.resolution_id || '#' || t.version", "text")}},
+		table{Name: "resolution_versions", Description: "Resolution texts", Columns: "resolution_id version created_by created_at",
+			Omitted: omit{"content_sha256": whyOracle},
+			Sealed:  sealed{"sens_title": idAAD("t.resolution_id || '#' || t.version", "title"), "sens_text": idAAD("t.resolution_id || '#' || t.version", "text")}},
 		table{Name: "conflicts", Description: "Declared interests", Columns: "id resolution_id person_id treatment declared_by declared_at",
 			Sealed: sealed{"sens_nature": idAAD("t.id", "nature")}},
 		plain("resolution_voters", "Who could vote", "resolution_id person_id"),
@@ -240,8 +276,9 @@ var exportTables = map[string][]table{
 			Sealed: sealed{"sens_choice": idAAD("t.id", "choice")}},
 		table{Name: "resolution_withdrawals", Description: "Withdrawals", Columns: "resolution_id withdrawn_by withdrawn_at",
 			Sealed: sealed{"sens_reason": idAAD("t.resolution_id", "reason")}},
-		table{Name: "minutes", Description: "Minutes", Columns: "id meeting_id version status content_sha256 author_ref author_person edited_by approved_by approved_on created_at updated_at",
-			Sealed: sealed{"sens_content": idAAD("t.id", "content")}},
+		table{Name: "minutes", Description: "Minutes", Columns: "id meeting_id version status author_ref author_person edited_by approved_by approved_on created_at updated_at",
+			Omitted: omit{"content_sha256": whyOracle},
+			Sealed:  sealed{"sens_content": idAAD("t.id", "content")}},
 		table{Name: "action_items", Description: "Action items", Columns: "id meeting_id resolution_id assignee_person work_issue_ref due_on status created_by created_at updated_at",
 			Sealed: sealed{"sens_text": idAAD("t.id", "text")}},
 		plain("person_holds", "Legal holds", "person_id reason placed_by placed_at"),
@@ -280,12 +317,13 @@ var exportTables = map[string][]table{
 		table{Name: "files", Description: "Files; content is under files/<id>/v<version>", Where: "t.status != 'purging'",
 			Columns: "id space_id folder_id ext subject ref status purge_reason purge_actor purge_action current_version rev legal_hold retain_until created_by created_at updated_at deleted_at erased_at",
 			Sealed:  sealed{"name_sealed": tableAAD("files", "t.id", "name_sealed"), "description_sealed": tableAAD("files", "t.id", "description_sealed")}},
-		table{Name: "versions", Description: "File versions", Where: "t.file_id IN (SELECT id FROM files WHERE status != 'purging')",
+		table{Name: "versions", Description: "File versions", Where: "t.file_id IN " + filesKept,
 			Columns: "file_id n size sha256 content_type scan created_by created_at purged_at", Omitted: omit{"blob_key": "internal storage name"}},
-		table{Name: "shares", Description: "Share links (the link itself is not stored)", Where: "t.file_id IN (SELECT id FROM files WHERE status != 'purging')",
+		table{Name: "shares", Description: "Share links (the link itself is not stored)", Where: "t.file_id IN " + filesKept,
 			Columns: "id file_id version expires_at one_time uses created_by created_at revoked_at",
 			Sealed:  sealed{"label_sealed": tableAAD("shares", "t.id", "label_sealed")}},
-		plain("share_grants", "Why a share was allowed", "share_id principal"),
+		table{Name: "share_grants", Description: "Why a share was allowed", Columns: "share_id principal",
+			Where: "t.share_id IN (SELECT id FROM shares WHERE file_id IN " + filesKept + ")"},
 		plain("audit_log", "Hash-chained audit log", "seq at actor action resource fields outcome prev hash"),
 		skip("pending_blobs", whyPlumbing), skip("outbox", whyPlumbing), skip("erasures", whyErasure),
 	),

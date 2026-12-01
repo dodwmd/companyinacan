@@ -175,7 +175,8 @@ func (e exporter) run(ctx context.Context, api *client, out string) error {
 		}
 		m.Warnings = warnings
 		if e.s.binary == "can-people" {
-			m.Notes = append(m.Notes, "Peer and upward feedback (requests, answers and their audit entries) is not in this export: it may be anonymous.")
+			m.Notes = append(m.Notes, "Peer and upward feedback (requests, answers and their audit entries) is not in this export: it may be anonymous. "+
+				"The audit log therefore has no sequence numbers or hash chain here and cannot be verified from this export.")
 		}
 		for _, t := range schema.Tables {
 			m.Tables[t.Name] = t.Rows

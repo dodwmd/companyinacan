@@ -36,6 +36,9 @@ type Table struct {
 	// Rewrite changes the exported text of a column of Columns, to take credentials out of it.
 	// It must give the same result every time.
 	Rewrite map[string]func(string) string
+	// Expr replaces the value of a column of Columns with a constant SQL expression (over "t"),
+	// where whether it may leave depends on the row.
+	Expr map[string]string
 	// Where restricts the rows (a constant SQL expression; the table is aliased "t").
 	Where string
 	// Skip, when set, is why the whole table is never exported.
@@ -249,7 +252,11 @@ func writeTable(ctx context.Context, a *Archive, q Queryer, t Table, o Options) 
 		}
 		col := Column{Name: c.name, Type: c.typ, PrimaryKey: c.pk > 0, Sealed: sealed}
 		ts.Columns = append(ts.Columns, col)
-		sel = append(sel, "t."+ident(c.name))
+		if e, ok := t.Expr[c.name]; ok {
+			sel = append(sel, e)
+		} else {
+			sel = append(sel, "t."+ident(c.name))
+		}
 		rewrites = append(rewrites, t.Rewrite[c.name])
 		if sealed {
 			s := spec

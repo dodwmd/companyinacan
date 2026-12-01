@@ -259,6 +259,13 @@ func (r *Request) Write(ctx context.Context, w io.Writer) (m Manifest, err error
 			s.log().Error("the end of an export could not be recorded", "error", aerr)
 		}
 	}()
+	var core coreParts
+	if r.core {
+		if core, err = s.readCore(ctx); err != nil {
+			return m, fmt.Errorf("can-core's data: %w", err)
+		}
+		defer func() { _ = core.db.Close() }()
+	}
 	zw, err := gzip.NewWriterLevel(w, gzip.BestSpeed)
 	if err != nil {
 		return m, err
@@ -271,7 +278,7 @@ func (r *Request) Write(ctx context.Context, w io.Writer) (m Manifest, err error
 		return m, err
 	}
 	if r.core {
-		warnings, err := s.writeCore(ctx, a)
+		warnings, err := s.writeCore(ctx, a, core)
 		if err != nil {
 			return m, fmt.Errorf("can-core's data: %w", err)
 		}

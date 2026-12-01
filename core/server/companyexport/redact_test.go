@@ -58,7 +58,7 @@ modules:
 sso:
   issuer: https://LEAK-sso@id.example.com/realm?access_token=LEAK-issuerq#LEAK-issuerf
   client_id: can
-  client_secret_ref: sso-client
+  client_secret_ref: 9f8e7d6c5b4a39281706
   group_roles: {"/engineering": [work:member]}
 site:
   hero:
@@ -68,7 +68,7 @@ site:
 backup:
   endpoint: https://LEAK-ep@s3.example.com/LEAK-eppath?x=LEAK-epq
   bucket: acme
-  secret_ref: backup/s3
+  secret_ref: env:S3_KEY
 email:
   relay: {host: "user:LEAK-relay@smtp.example.com", port: 587, secret_ref: smtp}
 `
@@ -86,9 +86,9 @@ func TestRedactYAML(t *testing.T) {
 		t.Fatalf("%v\n%s", err, out)
 	}
 	for _, kept := range []string{"name: Acme", "domain: acme.example", "type: ssh", "ops: REDACTED", "pwd: REDACTED", "enabled: true",
-		"finance:\n        settings: REDACTED", "issuer: https://id.example.com/realm\n", "client_secret_ref: sso-client", "work:member",
+		"finance:\n        settings: REDACTED", "issuer: https://id.example.com/realm\n", "client_secret_ref: REDACTED", "work:member",
 		"headline: Hello", "href: https://example.com/join\n", "https://social.example/acme\n", "endpoint: https://s3.example.com\n",
-		"bucket: acme", "secret_ref: backup/s3", "port: 587"} {
+		"bucket: acme", "secret_ref: env:S3_KEY", "port: 587"} {
 		if !strings.Contains(string(out), kept) {
 			t.Errorf("lacks %q:\n%s", kept, out)
 		}
@@ -224,5 +224,23 @@ func TestExportHoldsNoCredentialOfCompanyYAML(t *testing.T) {
 		if !strings.Contains(files[name], "webhook_url") || !strings.Contains(files[name], redacted) {
 			t.Errorf("%s: %s", name, files[name])
 		}
+	}
+}
+
+// The hash of an offboarded person's account name does not leave.
+func TestExportHoldsNoSubjectHash(t *testing.T) {
+	f := newFixture(t)
+	_, err := f.db.ExecContext(context.Background(), `INSERT INTO offboarded_parties(party_id, subject_ref, effective_date, recorded_at) VALUES ('per_KEPT','ORACLE','2026-01-01',1)`)
+	must(t, err)
+	archive, _, err := f.export(t, Options{Only: []string{CorePart}})
+	must(t, err)
+	files, _ := read(t, archive)
+	for name, body := range files {
+		if strings.Contains(body, "ORACLE") {
+			t.Errorf("%s holds the hash", name)
+		}
+	}
+	if !strings.Contains(files["company/records/offboarded_parties.jsonl"], "per_KEPT") {
+		t.Error("the row is missing")
 	}
 }

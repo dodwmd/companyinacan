@@ -34,6 +34,8 @@ section 6.5, [specs/037](../037-backup-dumps/spec.md), [042](../042-restore/spec
 - **FR-009** Erased data is absent.
 - **FR-010** No peer or upward feedback of `people` is exported (D8).
 - **FR-011** `company.yaml` and its recorded edits are redacted by allow-list (D9).
+- **FR-012** Nothing exported lets a withheld or erased value be rebuilt or a guess of it confirmed
+  (D10).
 
 ## Decisions
 
@@ -48,6 +50,7 @@ section 6.5, [specs/037](../037-backup-dumps/spec.md), [042](../042-restore/spec
 | D7 | `platform.export` is a permission of its own, held by `owner` only by default | an export is more than any other platform permission can read |
 | D8 | No peer or upward feedback at all: not the requests, the responses or the audit entries of answering, anonymous cycle or not | the recipient may be the subject; repeating the service's thresholds in SQL could drift and show more than the service does |
 | D9 | `company.yaml` is redacted by an allow-list of schema paths; open objects keep their keys only | a deny-list of credential shapes failed twice |
+| D10 | Where rows or values are left out, the unkeyed hashes and sequence numbers that cover them are left out too; the `people` audit log is exported without `seq`, `prev` and `hash` | entries left out of a SHA-256 chain over guessable values were all rebuilt from the export |
 
 ## Success criteria
 

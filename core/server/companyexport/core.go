@@ -54,7 +54,8 @@ var coreTables = []table{
 	plain("site_revisions", "Published versions of the website's content", "id created_at actor kind hash site_json"),
 	{Name: "api_tokens", Description: "Personal access tokens issued (not the tokens)", Columns: "id name module_id subject permissions created_by created_at expires_at revoked_at",
 		Omitted: map[string]string{"token_hash": whySecret}},
-	plain("offboarded_parties", "People whose access was ended", "party_id subject_ref effective_date recorded_at"),
+	{Name: "offboarded_parties", Description: "People whose access was ended", Columns: "party_id effective_date recorded_at",
+		Omitted: map[string]string{"subject_ref": "unkeyed hash of an account name, which may since have been erased"}},
 	skip("sessions", whySecret), skip("login_attempts", whySecret), skip("login_tickets", whySecret), skip("ui_launch_sessions", whySecret),
 	skip("user_invites", whySecret), skip("push_subscriptions", whySecret), skip("push_vapid", whySecret), skip("module_pending_secrets", whySecret),
 	skip("secret_rotations", whyPlumbing), skip("subscriptions", whyPlumbing), skip("deliveries", whyPlumbing), skip("delivery_attempts", whyPlumbing),
@@ -65,50 +66,65 @@ var coreTables = []table{
 	skip("deleted_users", "erasure bookkeeping; it names deleted accounts"), skip("schema_migrations", "database schema version"),
 }
 
-// writeCore writes company.yaml, the published site and can-core's tables.
-func (s *Service) writeCore(ctx context.Context, a *exportfmt.Archive) (warnings []string, err error) {
+// coreParts is what of can-core's own part is read before anything of an export is written, so
+// that a failure to read it is still answered with an error and not with a broken download.
+type coreParts struct {
+	company, site []byte
+	hasCompany    bool
+	warnings      []string
+	db            *sql.DB
+}
+
+// readCore reads company.yaml and the published site and opens the state database. A part that
+// cannot be read fails the export (D5): it is never silently missing.
+func (s *Service) readCore(ctx context.Context) (p coreParts, err error) {
 	if s.CompanyFile != "" {
 		b, err := os.ReadFile(s.CompanyFile)
 		switch {
 		case errors.Is(err, fs.ErrNotExist):
-			warnings = append(warnings, "no company.yaml has been applied to this server")
+			p.warnings = append(p.warnings, "no company.yaml has been applied to this server")
 		case err != nil:
-			return nil, fmt.Errorf("company.yaml: %w", err)
+			return p, fmt.Errorf("company.yaml: %w", err)
 		default:
-			// A part that cannot be written fails the export (D5): it is never silently missing.
-			clean, err := redactYAML(b)
-			if err != nil {
-				return nil, errors.New("company.yaml cannot be parsed, so it cannot be redacted: fix it, or leave can-core's data out (--skip core)")
+			if p.company, err = redactYAML(b); err != nil {
+				return p, errors.New("company.yaml cannot be parsed, so it cannot be redacted: fix it, or leave can-core's data out (--skip core)")
 			}
-			if err := a.Bytes("company/company.yaml", clean); err != nil {
-				return nil, err
-			}
+			p.hasCompany = true
 		}
 	}
 	if s.Site != nil {
 		b, err := s.Site(ctx)
 		switch {
 		case errors.Is(err, ErrNoSite):
-			warnings = append(warnings, ErrNoSite.Error())
+			p.warnings = append(p.warnings, ErrNoSite.Error())
 		case err != nil:
-			return nil, fmt.Errorf("the published website cannot be read (leave can-core's data out with --skip core): %w", err)
+			return p, fmt.Errorf("the published website cannot be read (leave can-core's data out with --skip core): %w", err)
 		default:
-			if err := a.Bytes("site/published.tar.gz", b); err != nil {
-				return nil, err
-			}
+			p.site = b
 		}
 	}
-	db, err := s.stateDB()
-	if err != nil {
-		return nil, err
+	p.db, err = s.stateDB()
+	return p, err
+}
+
+// writeCore writes company.yaml, the published site and can-core's tables.
+func (s *Service) writeCore(ctx context.Context, a *exportfmt.Archive, p coreParts) (warnings []string, err error) {
+	if p.hasCompany {
+		if err := a.Bytes("company/company.yaml", p.company); err != nil {
+			return nil, err
+		}
 	}
-	defer func() { _ = db.Close() }()
+	if p.site != nil {
+		if err := a.Bytes("site/published.tar.gz", p.site); err != nil {
+			return nil, err
+		}
+	}
 	// One read transaction: both passes over every table see the same rows.
-	tx, err := db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	tx, err := p.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 	if err != nil {
 		return nil, err
 	}
 	defer func() { _ = tx.Rollback() }()
 	_, w, err := exportfmt.Database(ctx, a, tx, coreTables, exportfmt.Options{Dir: "company"})
-	return append(warnings, w...), err
+	return append(p.warnings, w...), err
 }

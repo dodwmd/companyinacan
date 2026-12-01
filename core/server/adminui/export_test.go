@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/http/httptest"
 	"net/url"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -164,5 +165,21 @@ func TestExportLastChunkFailureIsRecorded(t *testing.T) {
 	must(t, err)
 	if got := string(raw); !strings.Contains(got, `"company.export.failed"`) || strings.Contains(got, `"company.export.completed"`) {
 		t.Errorf("audit: %s", got)
+	}
+}
+
+// A part of can-core that cannot be read is answered with a page, encrypted or not: it is found
+// before the download starts.
+func TestExportFailurePage(t *testing.T) {
+	h := newHarness(t)
+	withExport(t, h)
+	h.ui.Export.CompanyFile = filepath.Join(t.TempDir(), "company.yaml")
+	must(t, os.WriteFile(h.ui.Export.CompanyFile, []byte("name: [unclosed\n"), 0o600))
+	s := h.login()
+	for name, pass := range map[string]string{"plain": "", "encrypted": "a long enough passphrase"} {
+		r := h.do("POST", "/export", url.Values{"csrf": {s.csrf}, "passphrase": {pass}, "passphrase2": {pass}}, s.with()...)
+		if r.StatusCode != 502 || r.Header.Get("Content-Disposition") != "" || !strings.Contains(r.body, `action="/export"`) {
+			t.Errorf("%s: %d %v", name, r.StatusCode, r.Header)
+		}
 	}
 }

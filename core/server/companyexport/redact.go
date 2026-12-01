@@ -29,7 +29,7 @@ const (
 	kURL                  // a URL, without user information, query and fragment
 	kEndpoint             // the scheme and host of a URL
 	kHost                 // a host name or address
-	kRef                  // the name of where a secret is, never the secret
+	kRef                  // env:NAME or file:PATH, where a secret is read from
 	kObject               // known fields
 	kNamed                // a map of names the schema defines the values of
 	kOpen                 // a map of anything: its keys are kept, its values are not
@@ -127,7 +127,9 @@ var (
 	// openKeyRe: a key of an open object that is kept.
 	openKeyRe = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9_.-]{0,63}$`)
 	hostRe    = regexp.MustCompile(`^[A-Za-z0-9.:-]{1,253}$`)
-	refRe     = regexp.MustCompile(`^(env:[A-Z_][A-Z0-9_]*|file:/?[A-Za-z0-9._/-]+|[a-z0-9][a-z0-9._/-]{0,100})$`)
+	// A bare Secret name looks like many a token, so only the forms that say they are a
+	// reference are kept.
+	refRe = regexp.MustCompile(`^(env:[A-Z_][A-Z0-9_]*|file:/?[A-Za-z0-9._/-]+)$`)
 )
 
 // redact returns what of v, found where s applies, may leave.

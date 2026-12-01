@@ -87,7 +87,8 @@ type writer struct {
 }
 
 // NewWriter encrypts what is written to it into w. Close seals the last chunk: without it the
-// file does not decrypt, so an export that failed must not close it.
+// file does not decrypt, so an export that failed must not close it. Nothing is written to w until
+// the first chunk is full or Close is called, so a failure before that can still be answered.
 func NewWriter(w io.Writer, passphrase []byte) (io.WriteCloser, error) {
 	if err := CheckPassphrase(passphrase); err != nil {
 		return nil, err
@@ -105,9 +106,6 @@ func NewWriter(w io.Writer, passphrase []byte) (io.WriteCloser, error) {
 	if err != nil {
 		return nil, err
 	}
-	if _, err := w.Write(h); err != nil {
-		return nil, err
-	}
 	return &writer{w: w, aead: aead, header: h, buf: make([]byte, 0, chunkSize)}, nil
 }
 
@@ -115,6 +113,11 @@ func (e *writer) seal(last bool) error {
 	ct := e.aead.Seal(nil, nonce(e.header, e.counter, last), e.buf, e.header)
 	e.counter++
 	e.buf = e.buf[:0]
+	if e.counter == 1 { // the header goes out with the first chunk, not before
+		if _, err := e.w.Write(e.header); err != nil {
+			return err
+		}
+	}
 	_, err := e.w.Write(ct)
 	return err
 }
