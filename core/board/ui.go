@@ -256,7 +256,20 @@ func (c *uiCtx) form(n string) string {
 	return strings.TrimSpace(strings.ReplaceAll(c.r.PostForm.Get(n), "\r\n", "\n"))
 }
 
-// number is a posted whole number; an empty field is zero.
+// count is a posted small whole number (days, a fraction); an empty field is zero.
+func (c *uiCtx) count(n string) (int, error) {
+	v := c.form(n)
+	if v == "" {
+		return 0, nil
+	}
+	i, err := strconv.ParseInt(v, 10, 32)
+	if err != nil {
+		return 0, invalid("%s must be a whole number", strings.ReplaceAll(n, "_", " "))
+	}
+	return int(i), nil
+}
+
+// number is a posted whole number (shares, bytes); an empty field is zero.
 func (c *uiCtx) number(n string) (int64, error) {
 	v := c.form(n)
 	if v == "" {

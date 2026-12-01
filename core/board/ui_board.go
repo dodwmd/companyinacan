@@ -25,21 +25,17 @@ func (u *UI) bodies(c *uiCtx) error {
 }
 
 func (u *UI) bodyCreate(c *uiCtx) error {
-	var n [5]int64
-	for i, f := range []string{"notice_days", "quorum_num", "quorum_den", "pass_num", "pass_den"} {
-		v, err := c.number(f)
+	var n [6]int
+	for i, f := range []string{"notice_days", "quorum_num", "quorum_den", "pass_num", "pass_den", "quorum_min"} {
+		v, err := c.count(f)
 		if err != nil {
 			return err
 		}
 		n[i] = v
 	}
-	minimum, err := c.number("quorum_min")
-	if err != nil {
-		return err
-	}
 	excl := c.form("quorum_excludes_recused") == "yes"
-	b, err := u.Svc.CreateBody(c.ctx(), c.a, BodyInput{Name: c.form("name"), Kind: c.form("kind"), EntityRef: c.form("entity_ref"), NoticeDays: int(n[0]),
-		QuorumNum: int(n[1]), QuorumDen: int(n[2]), QuorumMin: int(minimum), QuorumExcludesRecused: &excl, PassNum: int(n[3]), PassDen: int(n[4]),
+	b, err := u.Svc.CreateBody(c.ctx(), c.a, BodyInput{Name: c.form("name"), Kind: c.form("kind"), EntityRef: c.form("entity_ref"), NoticeDays: n[0],
+		QuorumNum: n[1], QuorumDen: n[2], QuorumMin: n[5], QuorumExcludesRecused: &excl, PassNum: n[3], PassDen: n[4],
 		PassInclusive: c.form("pass_inclusive") == "yes", NoticeBasis: c.form("notice_basis")})
 	if err != nil {
 		return err
