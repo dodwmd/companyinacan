@@ -76,6 +76,9 @@ type SummaryFigure struct {
 	Key     string          `json:"key"`
 	Count   int64           `json:"count"`
 	Amounts []SummaryAmount `json:"amounts,omitempty"`
+	// Actionable false means the person cannot resolve what is counted although their permissions
+	// say they could (equity: no directory person, so no approval). Absent means no such objection.
+	Actionable *bool `json:"actionable,omitempty"`
 }
 
 // Summary is the answer of GET /v1/summary.

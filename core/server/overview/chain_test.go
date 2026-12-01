@@ -66,7 +66,7 @@ func newChain(t *testing.T) *chain {
 	mods := []struct {
 		id, service string
 		perms       []string
-	}{{"finance", "finance", []string{"finance.read", "finance.ledger.read"}}, {"forms", "forms-api", []string{"leads.read", "leads.write"}}, {"work", "work", []string{"work.read"}}}
+	}{{"finance", "finance", []string{"finance.read", "finance.write", "finance.ledger.read"}}, {"forms", "forms-api", []string{"leads.read", "leads.write"}}, {"work", "work", []string{"work.read", "work.write"}}}
 	for _, m := range mods {
 		mf := config.Module{ID: m.id, Name: m.id, Version: "1.0.0", Permissions: m.perms}
 		providers := []store.Provider{{Capability: "summary", ModuleID: m.id, Service: m.service, Port: 8080, Schema: "summary.v1", Namespace: "mod-" + m.id}}
@@ -156,6 +156,9 @@ func (c *chain) figures(subject string) map[string]int64 {
 		if m.Unavailable {
 			c.t.Fatalf("%s is unavailable", m.ID)
 		}
+		if len(m.Missing) > 0 {
+			c.t.Fatalf("%s: a real answer lacks %v", m.ID, m.Missing)
+		}
 		for _, v := range m.Values {
 			out[v.Key] = v.Count
 		}
@@ -179,6 +182,9 @@ func TestEveryModuleAnswersOnlyWithinThePersonsRights(t *testing.T) {
 	if len(bob) != 2 {
 		t.Fatalf("bob sees %v", bob)
 	}
+	// Writers get everything they are expected to (figures fails otherwise).
+	c.rights["user:alice"] = []string{"finance.write", "work.write", "leads.read"}
+	c.figures("user:alice")
 	// Ledger permissions alone do not carry finance.read, and leads.write alone does not show leads.
 	c.rights["user:bob"] = []string{"finance.ledger.read", "leads.write"}
 	if bob = c.figures("user:bob"); len(bob) != 0 {

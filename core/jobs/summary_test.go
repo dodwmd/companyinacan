@@ -3,7 +3,11 @@ package jobs
 import (
 	"context"
 	"reflect"
+	"slices"
 	"testing"
+
+	"github.com/dodwmd/companyinacan/core/modclient"
+	"github.com/dodwmd/companyinacan/core/server/overview"
 )
 
 func TestSummaryCountsFollowRoleAndScope(t *testing.T) {
@@ -61,4 +65,37 @@ func TestSummaryCountsFollowRoleAndScope(t *testing.T) {
 	// Permissions that make no role, and a subject that is no user account, get nothing.
 	want(figures("user:rita", "jobs.read"), map[string]int64{})
 	want(figures("svc:static", recruiter...), map[string]int64{})
+}
+
+// The "needs attention" list (specs/073-attention-list) follows the role the permissions make here:
+// whoever it asks to act has a role that may, and gets the figure from the summary.
+func TestAttentionFiguresFollowTheJobsRoles(t *testing.T) {
+	build := summaryBuilder(newScenario(t).app.Store())
+	all := []string{"jobs.read", "jobs.write", "ats.read", "ats.write", "ats.hire", "ats.interview", "jobs.admin"}
+	acts := map[string]Action{"applications.new": ActAppMove, "interviews.due": ActScore}
+	for mask := 1; mask < 1<<len(all); mask++ {
+		var perms []string
+		for i, p := range all {
+			if mask&(1<<i) != 0 {
+				perms = append(perms, p)
+			}
+		}
+		got, err := build(context.Background(), "user:rita", perms)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, f := range overview.Figures {
+			act, ok := acts[f.Key]
+			if !ok {
+				continue
+			}
+			may := slices.Contains(matrix[act], roleFromPermissions(perms))
+			if f.ActionableBy(perms) != may {
+				t.Errorf("%v: %s actionable %v, but the role may %v", perms, f.Key, !may, may)
+			}
+			if f.ExpectedBy(perms) && !slices.ContainsFunc(got, func(s modclient.SummaryFigure) bool { return s.Key == f.Key }) {
+				t.Errorf("%v: %s is expected and not sent", perms, f.Key)
+			}
+		}
+	}
 }

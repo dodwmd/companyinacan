@@ -144,6 +144,18 @@ func (a *api) handler() http.Handler {
 	mux.HandleFunc("POST /v1/purchase-orders/{id}/approve", a.guard(approve, biz, a.approvePO))
 	mux.HandleFunc("POST /v1/purchase-orders/{id}/status", a.guard(write, biz, a.poStatus))
 
+	// Supplier bills (specs/074-supplier-bills). Never for own-only (employee) tokens.
+	mux.HandleFunc("GET /v1/bills", a.guard(read, biz, a.listBills))
+	mux.HandleFunc("POST /v1/bills", a.guard(write, biz, a.createBill))
+	mux.HandleFunc("GET /v1/bills/{id}", a.guard(read, biz, a.getBill))
+	mux.HandleFunc("PUT /v1/bills/{id}", a.guard(write, biz, a.updateBill))
+	mux.HandleFunc("POST /v1/bills/{id}/request-approval", a.guard(write, biz, a.requestBillApproval))
+	mux.HandleFunc("POST /v1/bills/{id}/approve", a.guard(approve, biz, a.approveBill))
+	mux.HandleFunc("POST /v1/bills/{id}/pay", a.guard(write, biz, a.payBill))
+	mux.HandleFunc("POST /v1/bills/{id}/cancel", a.guard(write, biz, a.cancelBill))
+	mux.HandleFunc("POST /v1/bills/{id}/void", a.guard(approve, biz, a.voidBill))
+	mux.HandleFunc("GET /v1/reports/payables", a.guard(read, biz, a.payables))
+
 	// Accounting (E15c). Unscoped finance.ledger.* tokens only (allowedBy): party- and project-limited and own-only tokens never reach these.
 	lr, lw, la, ld := PermLedgerRead, PermLedgerWrite, PermLedgerApprove, PermLedgerAdmin
 	mux.HandleFunc("GET /v1/ledger/accounts", a.guard(lr, biz, a.listAccounts))

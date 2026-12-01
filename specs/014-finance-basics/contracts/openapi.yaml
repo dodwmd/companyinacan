@@ -1813,6 +1813,280 @@ paths:
         "412": { description: "If-Match version is stale" }
         "422": { description: "Invalid fields" }
         "429": { description: "Rate limited" }
+  /v1/bills:
+    get:
+      summary: "List supplier bills in scope (status, vendor_id, overdue=true)"
+      operationId: GET_v1_bills
+      x-scope: finance.read
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+        "400": { description: "Malformed JSON, unknown field, bad If-Match or cursor" }
+        "401": { description: "No valid credentials" }
+        "403": { description: "Missing scope, or separation of duties" }
+        "404": { description: "Not found, or outside the token's scope" }
+        "409": { description: "State conflict (for example a duplicate bill)" }
+        "412": { description: "If-Match version is stale" }
+        "422": { description: "Invalid fields" }
+        "429": { description: "Rate limited" }
+    post:
+      summary: "Record a supplier bill (Idempotency-Key)"
+      operationId: POST_v1_bills
+      x-scope: finance.write
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                vendor_id: { type: integer }
+                supplier_number: { type: string }
+                po_id: { type: [integer, "null"] }
+                currency: { type: string }
+                project: { type: string }
+                bill_date: { type: string, format: date }
+                due_date: { type: string, format: date }
+                notes: { type: string }
+                lines: { type: array, items: { type: object } }
+                total_minor: { type: [integer, "null"] }
+                attachment: { type: [object, "null"] }
+      responses:
+        "201":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+        "400": { description: "Malformed JSON, unknown field, bad If-Match or cursor" }
+        "401": { description: "No valid credentials" }
+        "403": { description: "Missing scope, or separation of duties" }
+        "404": { description: "Not found, or outside the token's scope" }
+        "409": { description: "State conflict (for example a duplicate bill)" }
+        "412": { description: "If-Match version is stale" }
+        "422": { description: "Invalid fields" }
+        "429": { description: "Rate limited" }
+  /v1/bills/{id}:
+    get:
+      summary: "Get a bill with its purchase order match"
+      operationId: GET_v1_bills_id
+      x-scope: finance.read
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+        "400": { description: "Malformed JSON, unknown field, bad If-Match or cursor" }
+        "401": { description: "No valid credentials" }
+        "403": { description: "Missing scope, or separation of duties" }
+        "404": { description: "Not found, or outside the token's scope" }
+        "409": { description: "State conflict (for example a duplicate bill)" }
+        "412": { description: "If-Match version is stale" }
+        "422": { description: "Invalid fields" }
+        "429": { description: "Rate limited" }
+    put:
+      summary: "Replace a draft bill"
+      operationId: PUT_v1_bills_id
+      x-scope: finance.write
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                vendor_id: { type: integer }
+                supplier_number: { type: string }
+                po_id: { type: [integer, "null"] }
+                currency: { type: string }
+                project: { type: string }
+                bill_date: { type: string, format: date }
+                due_date: { type: string, format: date }
+                notes: { type: string }
+                lines: { type: array, items: { type: object } }
+                total_minor: { type: [integer, "null"] }
+                attachment: { type: [object, "null"] }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+        "400": { description: "Malformed JSON, unknown field, bad If-Match or cursor" }
+        "401": { description: "No valid credentials" }
+        "403": { description: "Missing scope, or separation of duties" }
+        "404": { description: "Not found, or outside the token's scope" }
+        "409": { description: "State conflict (for example a duplicate bill)" }
+        "412": { description: "If-Match version is stale" }
+        "422": { description: "Invalid fields" }
+        "429": { description: "Rate limited" }
+  /v1/bills/{id}/request-approval:
+    post:
+      summary: "Ask can-core to approve a draft bill"
+      operationId: POST_v1_bills_id_request_approval
+      x-scope: finance.write
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+        "400": { description: "Malformed JSON, unknown field, bad If-Match or cursor" }
+        "401": { description: "No valid credentials" }
+        "403": { description: "Missing scope, or separation of duties" }
+        "404": { description: "Not found, or outside the token's scope" }
+        "409": { description: "State conflict (for example a duplicate bill)" }
+        "412": { description: "If-Match version is stale" }
+        "422": { description: "Invalid fields" }
+        "429": { description: "Rate limited" }
+  /v1/bills/{id}/approve:
+    post:
+      summary: "Approve a draft bill (installations without can-core; separation of duties)"
+      operationId: POST_v1_bills_id_approve
+      x-scope: finance.approve
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+        "400": { description: "Malformed JSON, unknown field, bad If-Match or cursor" }
+        "401": { description: "No valid credentials" }
+        "403": { description: "Missing scope, or separation of duties" }
+        "404": { description: "Not found, or outside the token's scope" }
+        "409": { description: "State conflict (for example a duplicate bill)" }
+        "412": { description: "If-Match version is stale" }
+        "422": { description: "Invalid fields" }
+        "429": { description: "Rate limited" }
+  /v1/bills/{id}/pay:
+    post:
+      summary: "Record that an approved bill was paid; calls no payment provider"
+      operationId: POST_v1_bills_id_pay
+      x-scope: finance.write
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                paid_on: { type: string, format: date }
+                method: { type: string }
+                reference: { type: string }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+        "400": { description: "Malformed JSON, unknown field, bad If-Match or cursor" }
+        "401": { description: "No valid credentials" }
+        "403": { description: "Missing scope, or separation of duties" }
+        "404": { description: "Not found, or outside the token's scope" }
+        "409": { description: "State conflict (for example a duplicate bill)" }
+        "412": { description: "If-Match version is stale" }
+        "422": { description: "Invalid fields" }
+        "429": { description: "Rate limited" }
+  /v1/bills/{id}/cancel:
+    post:
+      summary: "Cancel a draft bill"
+      operationId: POST_v1_bills_id_cancel
+      x-scope: finance.write
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                reason: { type: string }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+        "400": { description: "Malformed JSON, unknown field, bad If-Match or cursor" }
+        "401": { description: "No valid credentials" }
+        "403": { description: "Missing scope, or separation of duties" }
+        "404": { description: "Not found, or outside the token's scope" }
+        "409": { description: "State conflict (for example a duplicate bill)" }
+        "412": { description: "If-Match version is stale" }
+        "422": { description: "Invalid fields" }
+        "429": { description: "Rate limited" }
+  /v1/bills/{id}/void:
+    post:
+      summary: "Void an approved, unpaid bill"
+      operationId: POST_v1_bills_id_void
+      x-scope: finance.approve
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                reason: { type: string }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+        "400": { description: "Malformed JSON, unknown field, bad If-Match or cursor" }
+        "401": { description: "No valid credentials" }
+        "403": { description: "Missing scope, or separation of duties" }
+        "404": { description: "Not found, or outside the token's scope" }
+        "409": { description: "State conflict (for example a duplicate bill)" }
+        "412": { description: "If-Match version is stale" }
+        "422": { description: "Invalid fields" }
+        "429": { description: "Rate limited" }
+  /v1/reports/payables:
+    get:
+      summary: "Bills overdue and due within `days` (default 14), with totals per currency"
+      operationId: GET_v1_reports_payables
+      x-scope: finance.read
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+        "400": { description: "Malformed JSON, unknown field, bad If-Match or cursor" }
+        "401": { description: "No valid credentials" }
+        "403": { description: "Missing scope, or separation of duties" }
+        "404": { description: "Not found, or outside the token's scope" }
+        "409": { description: "State conflict (for example a duplicate bill)" }
+        "412": { description: "If-Match version is stale" }
+        "422": { description: "Invalid fields" }
+        "429": { description: "Rate limited" }
   /v1/purchase-orders:
     get:
       summary: "List purchase orders in scope"

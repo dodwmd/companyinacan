@@ -18,6 +18,7 @@ func init() {
 		"ledger.tax_code":      "Tax code",
 		"ledger.used":          "In use",
 		"ledger.journals":      "Journal",
+		"ledger.no_bills":      "Supplier bills and their payments are not posted to the journal. Until you enter them as manual journals, the accounts and reports here leave them out.",
 		"ledger.journals_cap":  "Journal entries",
 		"ledger.journals_none": "No journal entry yet.",
 		"ledger.journals_hint": "Read-only. Entries from invoices, payments and expenses post automatically once every account mapping is set; manual journals need a second person to approve them.",

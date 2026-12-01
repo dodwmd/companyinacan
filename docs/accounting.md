@@ -16,13 +16,30 @@ with fakes; never run against a real bank or accounting service and never on a c
 | Area | What you get | What you do not get |
 |---|---|---|
 | Chart of accounts | Accounts with a code, name, type (asset, liability, equity, income, expense), an optional tax code mapping and an active flag. A minimal default chart shipped as data (`ledger_template.json`) that you can apply and edit. An account that carries a posting keeps its code, type and tax code. | Jurisdiction rules, statutory account numbering, tax treatment. The template is a starting point, not a recommendation. |
-| Automatic posting | Inside the same transaction as the event: invoice approved (receivable debit, income credit, tax payable credit per tax code), credit note approved (the mirror), payment recorded (bank or cash debit, receivable credit), invoice voided (reversal), expense approved (expense debit, payable credit), expense reimbursed. Totals come from the document's own rounded lines, so an entry always equals its document. | Purchase orders are not bills and do not post. There is no accounts-payable ledger, no bank charges, no inventory, no fixed assets. |
+| Automatic posting | Inside the same transaction as the event: invoice approved (receivable debit, income credit, tax payable credit per tax code), credit note approved (the mirror), payment recorded (bank or cash debit, receivable credit), invoice voided (reversal), expense approved (expense debit, payable credit), expense reimbursed. Totals come from the document's own rounded lines, so an entry always equals its document. | **Supplier bills and their payments do not post** (see below), nor do purchase orders. There is no accounts-payable ledger, no bank charges, no inventory, no fixed assets. |
 | Account mapping | Seven keys (`ar`, `cash`, `income`, `tax_payable`, `expense`, `expense_payable`, `opening_equity`) each pointing at an account. Each is validated when set (exists, active, the right type). Automatic posting is on only when all seven are set, and an account that is mapped cannot be deactivated. | Per-product or per-category income accounts. Tax codes route to a liability account carrying that `tax_code`, else to `tax_payable`. |
 | Manual journals | Balanced, one currency, drafted by a person and posted by another (see Separation of duties). | Recurring journals, allocations. |
 | Reports | Trial balance, general ledger (paged, with running balances), profit and loss, balance sheet, as of a date, per currency, in integer minor units. Bounded queries (5 second deadline, at most 2000 rows, reported as truncated). | Comparatives, budgets, cash flow, consolidation. |
 | Period close | Close the ledger through a date. Nothing dated on or before it can be posted (the database refuses too). Reopening needs `finance.ledger.admin` and a reason, and is audited; the close history is append-only. | Year-end closing entries. The balance sheet shows earnings to date instead. |
 | Bank | Bank accounts with a sealed number, statement import (CSV, OFX 1.x, CAMT.053), suggestions, confirm (records a payment) and ignore (with a reason), reconciliation status per month with a sign-off. | Bank feeds, payment initiation, MT940, foreign-currency accounts converting to your base currency, outgoing payments or bill matching. Matching is for money received against invoices. |
 | Adapters | `AccountingExporter` interface with a generic CSV journal export (cursor, idempotent batches, audited). `xero`, `quickbooks` and `wave` are documented stubs. `PayrollAdapter` interface with a CSV payroll journal import. | A working Xero, QuickBooks or Wave connection. Payroll calculation. |
+
+## Supplier bills are not posted
+
+Finance records supplier bills (accounts payable, [finance.md](finance.md#supplier-bills-accounts-payable)), but
+**neither approving a bill nor marking it paid posts anything**, whether or not automatic posting is on. The trial
+balance, profit and loss and balance sheet therefore leave supplier costs, what you owe suppliers and the money paid to
+them out until you enter them yourself, as manual journals drafted by one person and posted by another:
+
+| When | Debit | Credit |
+|---|---|---|
+| a bill is approved | the expense (and recoverable tax, if any) accounts | an account for amounts owed to suppliers |
+| it is marked paid | the account for amounts owed to suppliers | bank or cash |
+| an approved bill is voided | reverse the first entry | |
+
+Do not use the `expense_payable` account for suppliers: it is what is owed to staff for expense claims. Bank statement
+matching covers money received against invoices only, so a payment to a supplier stays unmatched; ignore it with a
+reason once its manual journal is posted.
 
 ## Cut-over: turning the ledger on for an existing company
 
@@ -40,8 +57,9 @@ that predates the cut-over relieves the balance the opening entry carried (a voi
 invoice would have had, against income and tax in the current period). Such follow-on postings are never dated before the
 cut-over, even if the payment date you enter is earlier.
 
-**What the opening entry does not contain**, because the module cannot know it: your bank and cash balances, tax already
-owed, equity, loans, assets, payables to suppliers, and any history. Enter those as a manual journal (approved by a second
+**What the opening entry does not contain**: your bank and cash balances, tax already owed, equity, loans, assets,
+payables to suppliers (**including approved, unpaid supplier bills recorded in finance**: add them from Bills, "Due and
+overdue", counting only the approved ones), and any history. Enter those as a manual journal (approved by a second
 person) against the `opening_equity` account, from your accountant's figures at the cut-over date, for example: debit
 bank for its statement balance, credit tax payable for tax collected and not yet remitted, and the difference to opening
 equity. If tax on pre-cut-over open invoices is owed, that tax is part of that figure. Money already received before the

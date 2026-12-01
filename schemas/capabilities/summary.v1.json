@@ -56,6 +56,7 @@
           ]
         },
         "count": { "type": "integer", "minimum": 0, "maximum": 1000000000000 },
+        "actionable": { "type": "boolean", "description": "false: this person cannot resolve what is counted, so it is not put in their needs-attention list (specs/073-attention-list). Absent: no objection." },
         "amounts": {
           "type": "array",
           "maxItems": 40,

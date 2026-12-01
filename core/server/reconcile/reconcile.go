@@ -679,6 +679,9 @@ func (r *Reconciler) Apply(ctx context.Context, d Desired, opt Options) (Result,
 		} else {
 			err = r.enable(ctx, d, a)
 			r.outcome(a, err)
+			if err != nil && a.Kind == Upgrade {
+				r.noteFailedUpgrade(ctx, a, err)
+			}
 		}
 		if err != nil {
 			res.Failed = append(res.Failed, a.Module)
@@ -821,6 +824,24 @@ func (r *Reconciler) enable(ctx context.Context, d Desired, a Action) error {
 	}
 	r.log(ctx, "module."+string(a.Kind), a, map[string]any{"version": man.Version})
 	return nil
+}
+
+// noteFailedUpgrade puts a failed upgrade of a running module on its record whichever step failed:
+// the next run holds the retry and succeeds, so the record is then all that says so. As after a
+// rollback the settings hash is forgotten, so that the next apply is an upgrade, a revert included,
+// and its success clears the error.
+func (r *Reconciler) noteFailedUpgrade(ctx context.Context, a Action, cause error) {
+	rec, err := r.db.GetModule(ctx, a.Module)
+	if err != nil || rec.State != store.StateEnabled || rec.LastError != "" {
+		return // failed or already noted
+	}
+	// Without the hash forgotten a revert would plan nothing and the error would stay for good.
+	if err = r.db.ForgetSettingsHash(ctx, a.Module); err == nil {
+		err = r.db.SetModuleState(ctx, a.Module, store.StateEnabled, cause.Error())
+	}
+	if err != nil {
+		r.log(ctx, "module.upgrade-failed", a, map[string]any{"error": "the failure is not on the module record: " + err.Error()})
+	}
 }
 
 func (r *Reconciler) disable(ctx context.Context, a Action) error {

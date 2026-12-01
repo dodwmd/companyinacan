@@ -1,0 +1,25 @@
+{{define "content"}}
+<h1>{{t "nav.bills"}}</h1>
+<p class="actions">{{if .Data.Write}}<a href="/bills/new">{{t "bill.new"}}</a>{{end}}<a href="/bills/due">{{t "bills.due_link"}}</a></p>
+<form method="get" action="/bills" class="card filter">
+<p><label for="f-status">{{t "f.status"}}</label>
+<select id="f-status" name="status"><option value="">{{t "f.all"}}</option>{{$cur := .Data.Status}}{{range .Data.Statuses}}<option value="{{.}}"{{if eq . $cur}} selected{{end}}>{{template "billstatus" .}}</option>{{end}}</select></p>
+<p><label for="f-overdue">{{t "bills.overdue"}}</label>
+<select id="f-overdue" name="overdue"><option value="">{{t "f.all"}}</option><option value="1"{{if .Data.Overdue}} selected{{end}}>{{t "bills.overdue"}}</option></select></p>
+<p><button type="submit">{{t "common.filter"}}</button></p>
+</form>
+{{if .Data.Items}}
+<div class="scroll">
+<table>
+<caption>{{t "bills.caption"}}</caption>
+<thead><tr><th scope="col">{{t "bill.number"}}</th><th scope="col">{{t "bill.vendor"}}</th><th scope="col">{{t "f.status"}}</th><th scope="col">{{t "bill.date"}}</th><th scope="col">{{t "f.due"}}</th><th scope="col">{{t "f.total"}}</th></tr></thead>
+<tbody>
+{{$names := .Data.Names}}
+{{range .Data.Items}}<tr><th scope="row"><a href="/bills/{{.ID}}">{{.SupplierNumber}}</a></th><td>{{index $names .VendorID}}</td><td>{{template "billstatus" .Status}}</td><td>{{.BillDate}}</td><td>{{.DueDate}}</td><td class="num">{{amt .TotalMinor .Currency}}</td></tr>
+{{end}}
+</tbody>
+</table>
+</div>
+{{template "pager" .Data.Pager}}
+{{else}}<p class="muted">{{t "bills.none"}}</p>{{end}}
+{{end}}
