@@ -354,10 +354,13 @@ func (s *Store) isUrgent(ctx context.Context, party string) (bool, error) {
 	return n > 0, err
 }
 
-// touchRun records that a run was examined and when it is next worth examining.
+// touchRun records that a run was examined and when it is next worth examining. A leaver can be
+// released or given steps while it is being examined, so it never sleeps past a removal.
 func (s *Store) touchRun(ctx context.Context, id string, wake int64) error {
 	ctx, cancel := s.read(ctx)
 	defer cancel()
-	_, err := s.db.ExecContext(ctx, `UPDATE runs SET examined_at=?, wake_at=? WHERE id=?`, s.now().UnixNano(), wake, id)
+	_, err := s.db.ExecContext(ctx, `UPDATE runs SET examined_at=?1, wake_at=MIN(?2, COALESCE(
+		(SELECT MIN(MAX(not_before, next_at)) FROM steps WHERE run_id=runs.id AND runs.kind='leaver' AND state='pending' AND op<>'delete_account'), ?2))
+		WHERE id=?3`, s.now().UnixNano(), wake, id)
 	return err
 }

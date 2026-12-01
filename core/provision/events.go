@@ -134,16 +134,25 @@ func (e *Engine) ignore(ctx context.Context, ev modclient.Event, why string) err
 
 // cancelCalledOffLeaver cancels the live leaver of a person who stayed, whatever it has done so
 // far: nothing is given back, and nothing more is removed or deleted. The directory must agree, so
-// a call-off that arrives late never cancels the leaver of a newer offboarding.
+// a call-off that arrives late never cancels the leaver of a newer offboarding. While the directory
+// still says "offboarding" (it may be behind) the event is refused, so that it is delivered again.
 func (e *Engine) cancelCalledOffLeaver(ctx context.Context, party string) error {
 	live, ok, err := e.Store.liveRun(ctx, party, KindLeaver)
 	if err != nil || !ok {
 		return err
 	}
-	if _, err := e.verify(ctx, KindJoiner, party); errors.Is(err, ErrConflict) || errors.Is(err, ErrNotFound) {
+	p, err := e.Dir.Get(ctx, party)
+	if errors.Is(err, ErrNotFound) {
 		return nil
-	} else if err != nil {
+	}
+	if err != nil {
 		return err
+	}
+	if p.Status == "offboarding" {
+		return fmt.Errorf("%w: the directory still says the person is offboarding", ErrUnavailable)
+	}
+	if !p.Employed() {
+		return nil
 	}
 	return e.Store.tx(ctx, func(ctx context.Context, tx *sql.Tx) error {
 		return e.cancelLive(ctx, tx, live.ID, "event:"+EventPersonStatusChanged, "offboarding_called_off")
@@ -201,7 +210,8 @@ func (e *Engine) approvalDecided(ctx context.Context, ev modclient.Event) error 
 		if _, err := tx.ExecContext(ctx, `UPDATE steps SET state='pending', approved=1 WHERE run_id=? AND ord=? AND state='awaiting_approval'`, runID, ord); err != nil {
 			return err
 		}
-		if _, err := tx.ExecContext(ctx, `UPDATE runs SET state='pending', updated_at=? WHERE id=? AND state='awaiting_approval'`, e.now().Unix(), runID); err != nil {
+		// a leaver may be running other steps while this one waits: wake it whatever its state
+		if _, err := tx.ExecContext(ctx, `UPDATE runs SET state=CASE state WHEN 'awaiting_approval' THEN 'pending' ELSE state END, wake_at=0, updated_at=? WHERE id=?`, e.now().Unix(), runID); err != nil {
 			return err
 		}
 		return e.Store.audit(ctx, tx, "event:"+ev.Type, "approval.granted", runID, map[string]any{"step": ord, "approval_id": d.ID, "approvers": len(d.Approvers)})

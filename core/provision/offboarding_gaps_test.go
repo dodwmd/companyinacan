@@ -2,6 +2,7 @@ package provision
 
 import (
 	"context"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -117,7 +118,9 @@ func TestALateCallOffDoesNotCancelTheNewLeaver(t *testing.T) {
 	h.status("offboarding", "2026-06-17")
 	h.mustEvent(EventPersonStatusChanged, statusChanged(alice, "active", "offboarding", leftOn))
 	h.settle()
-	h.mustEvent(EventPersonStatusChanged, statusChanged(alice, "offboarding", "active", leftOn))
+	if err := h.event(EventPersonStatusChanged, statusChanged(alice, "offboarding", "active", leftOn)); !errors.Is(err, ErrUnavailable) {
+		t.Fatalf("a call-off the directory does not confirm: %v", err)
+	}
 	h.clk.add(8 * 24 * time.Hour)
 	h.settle()
 	wantDownstream(t, f, id, true, false, false)
@@ -135,8 +138,8 @@ func TestALaterLeaverTriggerCoversAccessLinkedSince(t *testing.T) {
 	wantDownstream(t, f, id, true, false, true)
 }
 
-// A newer leaver takes over the deletion the older one still owed, on its own schedule.
-func TestASupersedingLeaverStillDeletes(t *testing.T) {
+// The deletion a leaver still owes survives another offboarding event.
+func TestAnotherOffboardingKeepsTheDeletion(t *testing.T) {
 	h, f := gapHarness(t, func(p *Policy) { p.DeleteAfterDays = 30 })
 	id := joined(t, h, f)
 	h.offboard()
@@ -295,7 +298,7 @@ func TestAPlanOnlyLeaverDoesNotAbsorbARealOne(t *testing.T) {
 	wantDownstream(t, f, id, true, false, false)
 }
 
-// Flagging urgent replaces a live leaver that no longer covers the access.
+// Flagging urgent also extends a live leaver that no longer covers the access.
 func TestUrgentCoversAccessLinkedSince(t *testing.T) {
 	h, f := gapHarness(t, nil)
 	id := joined(t, h, f)
@@ -309,7 +312,7 @@ func TestUrgentCoversAccessLinkedSince(t *testing.T) {
 }
 
 // The offboarding event arrives after an administrator already dated the leaver.
-func TestAReplacementKeepsAComingDate(t *testing.T) {
+func TestTheOffboardingEventKeepsAComingDate(t *testing.T) {
 	h, f := gapHarness(t, nil)
 	id := joined(t, h, f)
 	h.status("offboarding", "")

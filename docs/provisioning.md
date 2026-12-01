@@ -70,21 +70,29 @@ on record the run waits (state `scheduled`); with no end date it waits indefinit
 * **Called off** (status back to `active`, and the directory agrees): the live leaver is cancelled,
   whatever it has done so far. Nothing more is removed or deleted and **nothing is given back**: enable
   the accounts by hand, link them (below) and re-add what they need. A call-off that arrives after the
-  person started offboarding again cancels nothing.
-* **A newer leaver replaces an older one.** Every `person.status_changed.v1` to `offboarding` plans a
-  new run, cancelling a live one in the same transaction. So does any other leaver trigger (including
-  urgent and `POST /v1/provision/runs`) when an account or group is on record that the old run will not
-  remove, or the old run was a dry run and this one is not. The new run takes over the old one's pending
-  deletions (dated afresh), is urgent if a removal of the old one was already due, and keeps the old
-  one's coming date if there is no other. A cancelled run cannot be retried; it may stay listed in
-  dead letters.
-* **A deletion is checked again when it falls due**: it is skipped (`not_leaving`) unless the person is
-  still `offboarding` or `former`, and dead-lettered (`identity_mismatch`) if another person's record
-  holds the same downstream account.
+  person started offboarding again cancels nothing. While the directory still says `offboarding` the
+  event is refused (503) so that can-core delivers it again; a call-off that really was overtaken ends
+  as a dead delivery there, which needs no action.
+* **A live leaver is given more steps, never replaced.** A leaver trigger first releases what the run
+  already plans (an earlier date or urgent), which needs no directory. Then missing removal steps are
+  appended to the same run: after every `person.status_changed.v1` to `offboarding`, each removal the
+  run has finished with or never had (so accounts are disabled again); after any other trigger
+  (including urgent and `POST /v1/provision/runs`), those for an account or group now on record that
+  the run will not remove. Existing steps are not cancelled or moved later, and an appended removal is
+  not dated after the run's date. If the directory cannot answer, the release stands and the event is
+  delivered again. A **finished** leaver does not stand for a new offboarding either: a new run starts.
+  A live dry-run leaver is cancelled and replaced by a real one.
+* Within a leaver, a step that is waiting (a backoff, the kill switch waiting for `former`, a later
+  date) does not hold back other removals or the checklist. A deletion still waits for every step
+  planned before it.
+* **A deletion is checked again when it falls due**: it is skipped (`not_leaving`) if the directory says
+  the person is neither `offboarding` nor `former`, waits while the directory cannot answer, and is
+  dead-lettered (`identity_mismatch`) if another person's record holds the same downstream account.
 * An account somebody enabled by hand and **did not link** is only noticed by a new
   `person.status_changed.v1` to `offboarding`, or by an old run that has not disabled it yet. Link it.
 * Accounts left disabled by a called-off leaver are disabled again by the next one but, being recorded
-  `disabled`, are not scheduled for deletion.
+  `disabled`, are not scheduled for deletion. If the call-off never arrived, the old run keeps its
+  dates, and appended steps are dated no later than them.
 
 ### Nothing is granted to a person who is leaving
 
@@ -336,7 +344,7 @@ that never include a downstream response, a token or personal data.
 * **No personal data in events.** `provision.step.completed.v1` and `provision.failed.v1` carry run,
   person and connector ids and machine values only.
 * **Idempotency everywhere.** Triggers (event ids, `Idempotency-Key`), runs (one live run per person
-  and kind; a newer leaver may replace the live one), steps (keys passed to connectors), outbox events (the can-core `source_id`).
+  and kind; a later leaver trigger may add steps to the live one), steps (keys passed to connectors), outbox events (the can-core `source_id`).
 * **Separation of duties.** See approvals above; nobody flags their own termination.
 * **No credentials in the database.** Connector secrets are environment only; the SCIM tokens are
   stored hashed.

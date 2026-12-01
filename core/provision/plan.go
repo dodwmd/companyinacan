@@ -22,8 +22,6 @@ type planInput struct {
 	// Disabled are the connectors with an account recorded as disabled. A leaver disables those too:
 	// a person may have enabled one again by hand without telling this module.
 	Disabled map[string]bool
-	// Owed are the connectors where a replaced leaver had still to delete a (now disabled) account.
-	Owed map[string]bool
 	// Recorded are the connectors with an account record in any state. A leaver or mover looks the
 	// account up (or flags the step) at every other connector: see unlinked.go.
 	Recorded map[string]bool
@@ -141,7 +139,7 @@ func (p Policy) plan(conns *ConnectorSet, in planInput) ([]Step, error) {
 			add(Step{Op: opDisableAccount, Connector: name, NotBefore: ts(nb), notBefore: nb})
 			// deletion is for active accounts only: a disabled one may have been found by lookup,
 			// and those are never deleted
-			if (hasAcct || in.Owed[name]) && p.DeleteAfterDays > 0 {
+			if hasAcct && p.DeleteAfterDays > 0 {
 				base := in.NotBefore
 				if base.IsZero() {
 					base = time.Now()
