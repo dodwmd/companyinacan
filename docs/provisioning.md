@@ -92,11 +92,45 @@ releases the run at once (removal was never gated; deletion still is). The flag 
   dead-letter the step. Retrying a dead-lettered step (`POST .../retry`) resets its counters and asks
   for a fresh approval if it needs one; permanent failures (4xx, unimplemented, hostile
   responses) stop at once. A stopped step is **dead-lettered**: `provision.failed.v1` is published and
-  the run appears in `GET /v1/provision/dead-letters` until an administrator retries it.
+  the run appears in `GET /v1/provision/dead-letters` until an administrator retries it (a compensated
+  run cannot be retried and stays listed).
 * A failed **joiner or mover** is compensated: completed steps are undone newest first (accounts are
   disabled, not deleted, unless `compensate_with_delete`). A failed **leaver** is never rolled back
   (access is not handed back automatically) and one dead step does not stop the others: the remaining
   accounts are still disabled and the run ends `failed`.
+* A **compensated run cannot be retried** (`POST .../retry` answers 409). This covers a run that ended
+  `compensated`, and one that ended `failed` because part of the compensation failed: a retry would run
+  only the dead steps, not the undone ones, and report success with the access missing. Fix the cause,
+  then start a new run (`POST /v1/provision/runs` with a **new** `Idempotency-Key`; the old key returns
+  the old run). It plans every step again, with new connector keys and new approvals. After a failed
+  compensation, also check the connector named by the `comp_failed` step. A run retried before this
+  rule existed may say `succeeded` with the account still disabled: check the accounts. A leaver is
+  never compensated.
+* **Provisioning never enables a disabled account.** Where it records the account as `disabled` (by
+  compensation or by a leaver), a `create_account` or `add_group` step is dead-lettered with
+  `enable_account_manually` and nothing is sent to the connector (a webhook receiver might reactivate
+  on `create_account`). The run carries on, nothing is compensated because of it, and it ends `failed`.
+  So **a new joiner run after a compensated one needs a manual enable and link for each account that
+  compensation disabled** (with `compensate_with_delete` the accounts are created again instead). To
+  resolve it:
+  1. check the person is not offboarding or former, and has no leaver run. If they are leaving, stop:
+     do not enable anything;
+  2. enable the account in that system (if it no longer exists there, create it);
+  3. record it as active: `PUT /v1/provision/people/{id}/accounts/{connector}`
+     `{"external_id": "<its id in that system>"}` (`provision.admin`);
+  4. `POST /v1/provision/runs/{id}/retry` on the failed run, which runs the dead steps (and asks again
+     for any approval they need). If that run had also been compensated, start a new run instead.
+* Retrying a joiner or mover is refused (409), like starting one, for a person who is offboarding or no
+  longer employed.
+* A **leaver disables every account on record that is not `deleted`**, including one recorded as
+  `disabled`, because somebody may have enabled it by hand. It deletes (`delete_after_days`) and so
+  waits for approval only for accounts recorded `active`. Disabling an account that is already disabled
+  or gone must succeed: `scim-client` treats 404 as done; a `webhook` receiver must answer 2xx for
+  `disable_account` and `remove_group` on a disabled or unknown account, or the step is dead-lettered
+  and the leaver ends `failed`. A leaver run that already exists keeps the steps it was planned with:
+  one planned before this rule has no disable for a recorded-disabled account, so check those by hand.
+* A **mover skips a connector whose account is recorded as `disabled`**: it changes nothing there,
+  reports no step for it, and can end `succeeded`.
 * The task step is optional: a checklist that cannot be created never fails a run.
 
 ### Approvals and separation of duties
@@ -116,10 +150,10 @@ the person or the initiator, so their own `user:` account, or a delegate of it, 
 request and cast the vote. The module then refuses the decision: the step is `rejected`
 (`separation_of_duties`), the privileged action is not run, and the run fails as for any rejected
 approval. Nobody else can vote on that request any more. For a leaver's deletion, `POST .../retry`
-opens a new request. A joiner or mover has been compensated by then, and retry redoes only `dead` and
-`rejected` steps, not compensated ones: check the accounts afterwards. A person with no linked account,
-or with a second account that is not linked, is not recognised, and a run started with the module's
-static API token names no initiator account.
+opens a new request. A joiner or mover that had completed steps has been compensated by then and cannot
+be retried: start a new run, which opens a new request. A person with no linked account, or with a second
+account that is not linked, is not recognised, and a run started with the module's static API token
+names no initiator account.
 
 **Access removal is never gated.** A leaver's group removals, account disables and the can-core kill
 switch run on the last day whatever the state of any approval: a pending, refused or expired approval can

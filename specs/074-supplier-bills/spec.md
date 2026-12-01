@@ -82,12 +82,18 @@ Bills go the way purchase orders do in `specs/070-approvals-inbox`.
 
 * **With can-core**: `POST /v1/bills/{id}/request-approval` (`finance.write`) queues a request of type
   `bill` (`core/modapproval`), default chain `approver|owner` (`company.yaml` `approvals:` replaces it).
-  Everyone who created or edited the bill is sent as `exclude`. The signed `approval.decided.v1` event
+  Everyone who created, edited or asked about the bill is sent as `exclude`. Somebody else asking while a
+  request is in the inbox is recorded, and a request that did not exclude them is replaced. can-core takes at most
+  20 excluded accounts, so an edit or request that would pass that answers 409: nobody is left out. A request whose
+  answer was lost and that would now say something else (another bill changed whether the order is over) is
+  replaced under a new reference and the old one cancelled. The signed `approval.decided.v1` event
   approves it. finance refuses the decision if any approver, or anyone they decided for, asked for,
   created or edited the bill, or if none is named; the draft stays, marked rejected. `/approve` answers
   409 unless the engine approved and finance could not apply it then. Editing or cancelling the bill
   withdraws the request. While can-core cannot be reached the request answers 503, stays queued and
   nothing is approved.
+* **Currency** left out, in the API and the web form alike: the purchase order's, else the vendor's, else the base
+  currency.
 * **Without can-core**: `POST /v1/bills/{id}/approve` by a `finance.approve` holder who neither created
   nor edited the bill. This compares token subjects: it cannot know that two subjects are one person.
 

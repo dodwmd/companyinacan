@@ -43,6 +43,10 @@ const (
 	DefaultMaxDay  = 500
 )
 
+// MaxExclude is the most subjects can-core takes in a request's exclusions
+// (approvals.MaxExcluded). A record more people than that may not decide cannot be sent.
+const MaxExclude = 20
+
 const (
 	retryRefused = time.Hour
 	recheck      = 24 * time.Hour // how long a pending request goes unanswered before can-core is asked
@@ -102,14 +106,21 @@ func Enqueue(ctx context.Context, q DB, kind, itemID string, version int64, requ
 	if err := Withdraw(ctx, q, kind, itemID); err != nil {
 		return "", err
 	}
+	ref, err := newRef(kind, itemID)
+	if err != nil {
+		return "", err
+	}
+	_, err = q.ExecContext(ctx, `INSERT INTO approval_queue (ref, kind, item_id, version, status, requester, manager, queued_at) VALUES (?,?,?,?,?,?,?,?)`,
+		ref, kind, itemID, version, Queued, requester, manager, now.Unix())
+	return ref, err
+}
+
+func newRef(kind, itemID string) (string, error) {
 	var b [8]byte
 	if _, err := rand.Read(b[:]); err != nil {
 		return "", err
 	}
-	ref := kind + ":" + itemID + ":" + hex.EncodeToString(b[:])
-	_, err := q.ExecContext(ctx, `INSERT INTO approval_queue (ref, kind, item_id, version, status, requester, manager, queued_at) VALUES (?,?,?,?,?,?,?,?)`,
-		ref, kind, itemID, version, Queued, requester, manager, now.Unix())
-	return ref, err
+	return kind + ":" + itemID + ":" + hex.EncodeToString(b[:]), nil
 }
 
 // Withdraw closes a record's row: a request waiting in can-core is cancelled by the next Pump pass.
@@ -285,7 +296,7 @@ func (p *Pump) Sync(ctx context.Context) error {
 		if !p.budget() {
 			return nil
 		}
-		if err := p.send(ctx, r); err != nil {
+		if _, err := p.send(ctx, r); err != nil {
 			return p.pause(err)
 		}
 	}
@@ -342,12 +353,23 @@ func (p *Pump) SendRef(ctx context.Context, ref string) (Row, error) {
 		if !p.budget() {
 			return r, nil // queued: a later pass sends it
 		}
-		if err := p.send(ctx, r); err != nil {
+		again, err := p.send(ctx, r)
+		if err != nil {
 			return r, p.pause(err)
 		}
+		if again != "" { // the row has a new ref: send it under that one now
+			ref = again
+			if r, ok, err = ByRef(ctx, p.DB, ref); err != nil || !ok {
+				return r, err
+			}
+			if _, err := p.send(ctx, r); err != nil {
+				return r, p.pause(err)
+			}
+		}
 		r, _, err = ByRef(ctx, p.DB, ref)
+		return r, err
 	}
-	return r, err
+	return r, nil
 }
 
 func (p *Pump) pause(err error) error {
@@ -423,14 +445,40 @@ func (p *Pump) cancels(ctx context.Context) error {
 	return nil
 }
 
-// send opens one request. Only an unavailable can-core (or a database error) is returned.
-func (p *Pump) send(ctx context.Context, r Row) error {
+// replace gives a row a new ref after can-core refused its old one: an earlier request, whose answer
+// was lost, was made with it and said something else (the record's surroundings have changed since).
+// That request is cancelled by a later pass. The ref changes first, so that nothing said about the
+// old request reaches the record.
+func (p *Pump) replace(ctx context.Context, r Row, approvalID string) (string, error) {
+	ref, err := newRef(r.Kind, r.ItemID)
+	if err != nil {
+		return "", err
+	}
+	res, err := p.DB.ExecContext(ctx, `UPDATE approval_queue SET ref = ?, status = 'queued', note = '', retry_at = 0 WHERE ref = ? AND status IN ('queued', 'refused')`, ref, r.Ref)
+	if err != nil {
+		return "", err
+	}
+	if n, err := res.RowsAffected(); err != nil || n == 0 {
+		return "", err
+	}
+	if approvalID != "" {
+		if _, err := p.DB.ExecContext(ctx, `INSERT INTO approval_queue (ref, kind, item_id, version, approval_id, status, requester, queued_at) VALUES (?,?,?,?,?,?,'',?)`,
+			r.Ref, r.Kind, r.ItemID, r.Version, approvalID, cancel, p.now().Unix()); err != nil {
+			return "", err
+		}
+	}
+	return ref, nil
+}
+
+// send opens one request. Only an unavailable can-core (or a database error) is returned. again is
+// the row's new ref when it has to be sent once more.
+func (p *Pump) send(ctx context.Context, r Row) (again string, err error) {
 	in, waiting, err := p.Input(ctx, r)
 	if err != nil {
-		return err
+		return "", err
 	}
 	if !waiting {
-		return Drop(ctx, p.DB, r.Ref)
+		return "", Drop(ctx, p.DB, r.Ref)
 	}
 	in.Type, in.Ref, in.Key = r.Kind, r.Ref, r.Ref
 	in.Requester = Subject(r.Requester)
@@ -438,9 +486,12 @@ func (p *Pump) send(ctx context.Context, r Row) error {
 		in.Manager = r.Manager
 	}
 	ap, err := p.Client.CreateApproval(ctx, in)
+	var conflict *modclient.ApprovalConflict
 	switch {
 	case errors.Is(err, modclient.ErrUnavailable):
-		return err
+		return "", err
+	case errors.As(err, &conflict):
+		return p.replace(ctx, r, conflict.ApprovalID)
 	case err != nil:
 		// A refusal, or an answer that makes no sense: nothing is approved, try again later.
 		if p.Log != nil {
@@ -448,21 +499,21 @@ func (p *Pump) send(ctx context.Context, r Row) error {
 		}
 		_, derr := p.DB.ExecContext(ctx, `UPDATE approval_queue SET status = 'refused', note = ?, retry_at = ? WHERE ref = ? AND status IN ('queued', 'refused')`,
 			clip(err.Error()), p.now().Add(retryRefused).Unix(), r.Ref)
-		return derr
+		return "", derr
 	}
 	p.sent = append(p.sent, p.now())
 	res, err := p.DB.ExecContext(ctx, `UPDATE approval_queue SET status = 'pending', approval_id = ?, note = '', retry_at = ? WHERE ref = ? AND status IN ('queued', 'refused')`, ap.ID, p.now().Add(recheck).Unix(), r.Ref)
 	if err != nil {
-		return err
+		return "", err
 	}
 	if n, _ := res.RowsAffected(); n == 0 {
 		// Withdrawn or decided while the request travelled. Cancelling a decided request does nothing.
 		if _, still, err := ByRef(ctx, p.DB, r.Ref); err != nil || still {
-			return err
+			return "", err
 		}
 		if err := p.Client.CancelApproval(ctx, ap.ID, "withdrawn in the module"); errors.Is(err, modclient.ErrUnavailable) {
-			return err
+			return "", err
 		}
 	}
-	return nil
+	return "", nil
 }

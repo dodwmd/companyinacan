@@ -214,7 +214,7 @@ func (s *Store) approvalInput(ctx context.Context, r modapproval.Row) (modclient
 			return in, false, err
 		}
 		in.Title, in.Amount = fmt.Sprintf("Supplier bill draft %d", id), b.TotalMinor
-		in.Exclude = modapproval.Accounts(b.involved()...)
+		in.Exclude = modapproval.Accounts(b.mayNotApprove()...)
 		// Ids, dates and amounts only: no vendor name, supplier number or free text.
 		payload = map[string]string{"currency": b.Currency, "due_date": b.DueDate, "module_path": fmt.Sprintf("/bills/%d", id)}
 		if m := b.PurchaseOrder; m != nil {
@@ -411,7 +411,7 @@ func (s *Store) applyDecision(ctx context.Context, d modapproval.Decision) error
 			if err != nil {
 				return err
 			}
-			sentBack(b.involved()...)
+			sentBack(b.mayNotApprove()...)
 			if !approve {
 				// As for a purchase order: the draft stays until approval is asked again.
 				if err := modapproval.Settle(ctx, tx, row.Ref, modapproval.Rejected, reason); err != nil {

@@ -55,10 +55,18 @@ var actionPriorities = []string{"P1", "P2", "P3"}
 
 const maxIssueTitle = 200
 
-const actionCols = `id, meeting_id, text, assignee_id, due_date, status, work_issue_id, work_ref`
+// What one person may ask of the tracker in a minute (the tracker's own default limit is 600 for
+// the whole module).
+const (
+	trackerReadBurst   = 30
+	trackerCreateBurst = 10
+)
+
+const actionCols = `id, meeting_id, text, assignee_id, due_date, status, work_issue_id, work_ref, held_ref, work_refused, asked_assignee, asked_due`
 
 func scanAction(sc interface{ Scan(...any) error }, it *ActionItem) error {
-	return sc.Scan(&it.ID, &it.MeetingID, &it.Text, &it.AssigneeID, &it.DueDate, &it.Status, &it.WorkIssueID, &it.workRef)
+	return sc.Scan(&it.ID, &it.MeetingID, &it.Text, &it.AssigneeID, &it.DueDate, &it.Status, &it.WorkIssueID, &it.workRef,
+		&it.heldRef, &it.refused, &it.askedAssignee, &it.askedDue)
 }
 
 func (s *Service) action(ctx context.Context, id string) (*ActionItem, error) {
@@ -73,8 +81,10 @@ func (s *Service) action(ctx context.Context, id string) (*ActionItem, error) {
 // refreshWork asks the tracker how the issues of the items stand. The tracker is the authority on
 // whether a linked item is done, so the answer is written back: it is what a follow-up list shows
 // while the tracker cannot be reached. A failure to ask is a state of the items, never an error of
-// the page.
-func (s *Service) refreshWork(ctx context.Context, items []*ActionItem) error {
+// the page. who is the person asking, who has their own allowance of questions. An issue the
+// tracker no longer has is reported without its key: after a restore of the tracker the key may
+// name another issue.
+func (s *Service) refreshWork(ctx context.Context, who string, items []*ActionItem) error {
 	var refs []string
 	for _, it := range items {
 		if it.workRef != "" {
@@ -88,7 +98,9 @@ func (s *Service) refreshWork(ctx context.Context, items []*ActionItem) error {
 	state := WorkDisconnected
 	if s.work != nil {
 		var err error
-		if found, err = s.work.Status(ctx, refs); err != nil {
+		if !s.trackerReads.allow(who) {
+			state = WorkUnavailable
+		} else if found, err = s.work.Status(ctx, refs); err != nil {
 			state = WorkUnavailable
 		} else {
 			state = ""
@@ -98,17 +110,22 @@ func (s *Service) refreshWork(ctx context.Context, items []*ActionItem) error {
 		if it.workRef == "" {
 			continue
 		}
+		got, ok := found[it.workRef]
+		// Refused: the tracker made nothing, so there is nothing to report unless it turns out
+		// to have an issue after all.
+		if it.refused && it.WorkIssueID == "" && !ok {
+			continue
+		}
 		if state != "" {
 			it.Work = &ActionWork{State: state}
 			continue
 		}
-		got, ok := found[it.workRef]
 		switch {
 		case !ok && it.WorkIssueID == "":
 			it.Work = &ActionWork{State: WorkPending}
 			continue
 		case !ok || got.Gone || !issueIDRe.MatchString(got.Key):
-			it.Work = &ActionWork{State: WorkGone}
+			it.Work, it.WorkIssueID = &ActionWork{State: WorkGone}, ""
 			continue
 		}
 		it.Work = &ActionWork{State: WorkLinked, Status: got.Status, Category: got.Category, Priority: got.Priority, DueDate: got.DueDate}
@@ -119,8 +136,15 @@ func (s *Service) refreshWork(ctx context.Context, items []*ActionItem) error {
 		if status == it.Status && got.Key == it.WorkIssueID {
 			continue
 		}
-		if _, err := s.db.ExecContext(ctx, `UPDATE action_items SET status = ?, work_issue_id = ? WHERE id = ? AND work_ref = ?`, status, got.Key, it.ID, it.workRef); err != nil {
+		// An issue found for a request whose answer was lost was made with what that request asked.
+		if _, err := s.db.ExecContext(ctx, `UPDATE action_items SET status = ?, work_issue_id = ?, work_refused = 0,
+			assignee_id = CASE WHEN work_issue_id = '' AND asked_assignee != '' THEN asked_assignee ELSE assignee_id END,
+			due_date = CASE WHEN work_issue_id = '' AND asked_assignee != '' THEN asked_due ELSE due_date END
+			WHERE id = ? AND work_ref = ?`, status, got.Key, it.ID, it.workRef); err != nil {
 			return err
+		}
+		if it.WorkIssueID == "" && it.askedAssignee != "" {
+			it.AssigneeID, it.DueDate = it.askedAssignee, it.askedDue
 		}
 		it.Status, it.WorkIssueID = status, got.Key
 	}
@@ -141,7 +165,7 @@ func (s *Service) CreateActionIssue(ctx context.Context, a Actor, actionID strin
 		return nil, false, err
 	}
 	if it.workRef != "" && it.WorkIssueID != "" {
-		return it, false, s.refreshWork(ctx, []*ActionItem{it})
+		return it, false, s.refreshWork(ctx, a.PersonID, []*ActionItem{it})
 	}
 	if s.work == nil {
 		return nil, false, conflict("the work tracker is not connected")
@@ -180,6 +204,35 @@ func (s *Service) CreateActionIssue(ctx context.Context, a Actor, actionID strin
 	if !slices.Contains(actionPriorities, priority) {
 		return nil, false, invalid("priority must be P1, P2 or P3")
 	}
+	if !s.trackerCreates.allow(a.PersonID) {
+		return nil, false, conflict("you have asked for many work issues in a short time: try again in a minute")
+	}
+	// A request that was never confirmed may have made the issue: look before asking again, so that
+	// what the item records is what that issue was made with.
+	if it.workRef != "" {
+		asked := *it
+		if err := s.refreshWork(ctx, a.PersonID, []*ActionItem{&asked}); err != nil {
+			return nil, false, err
+		}
+		if asked.Work != nil {
+			switch asked.Work.State {
+			case WorkLinked:
+				return &asked, false, s.auditWrite(ctx, a, "write", "meeting:"+it.MeetingID, []string{"actions", "work_issue"})
+			case WorkUnavailable:
+				return nil, false, worklink.ErrUnavailable
+			}
+		}
+	}
+	// A replaced manager can no longer open the 1:1, so cannot be given something from it.
+	if assignee == series.ManagerID {
+		var manager sql.NullString
+		if err := s.db.QueryRowContext(ctx, `SELECT manager_id FROM people WHERE id = ?`, series.ReportID).Scan(&manager); err != nil {
+			return nil, false, err
+		}
+		if manager.String != series.ManagerID {
+			return nil, false, conflict("the assignee is no longer the report's manager and cannot open this 1:1")
+		}
+	}
 	var account sql.NullString
 	var status Status
 	if err := s.db.QueryRowContext(ctx, `SELECT sso_subject, status FROM people WHERE id = ?`, assignee).Scan(&account, &status); err != nil {
@@ -193,7 +246,8 @@ func (s *Service) CreateActionIssue(ctx context.Context, a Actor, actionID strin
 	}
 
 	// The reference is stored before the call: whatever happens to the call, the next one uses it.
-	if _, err := s.db.ExecContext(ctx, `UPDATE action_items SET work_ref = ? WHERE id = ? AND work_ref = '' AND work_issue_id = ''`, newID("ref"), actionID); err != nil {
+	if _, err := s.db.ExecContext(ctx, `UPDATE action_items SET work_ref = CASE WHEN work_ref = '' THEN ? ELSE work_ref END,
+		work_refused = 0, asked_assignee = ?, asked_due = ? WHERE id = ? AND work_issue_id = ''`, newID("ref"), assignee, due, actionID); err != nil {
 		return nil, false, err
 	}
 	if it, err = s.action(ctx, actionID); err != nil {
@@ -209,6 +263,12 @@ func (s *Service) CreateActionIssue(ctx context.Context, a Actor, actionID strin
 	switch {
 	case errors.Is(err, worklink.ErrUnavailable):
 		return nil, false, err
+	case errors.Is(err, worklink.ErrNotConfigured), errors.Is(err, worklink.ErrProject), errors.Is(err, worklink.ErrRejected):
+		// A definite answer: nothing was made. The reference is kept all the same.
+		if _, uerr := s.db.ExecContext(context.WithoutCancel(ctx), `UPDATE action_items SET work_refused = 1 WHERE id = ? AND work_ref = ? AND work_issue_id = ''`, actionID, it.workRef); uerr != nil {
+			return nil, false, uerr
+		}
+		return nil, false, conflict("%s", err.Error())
 	case err != nil:
 		return nil, false, conflict("%s", err.Error())
 	case !issueIDRe.MatchString(res.Key):
@@ -221,11 +281,19 @@ func (s *Service) CreateActionIssue(ctx context.Context, a Actor, actionID strin
 		q = `UPDATE action_items SET work_issue_id = ?, assignee_id = ?, due_date = ? WHERE id = ? AND work_ref = ?`
 		args = []any{res.Key, assignee, due, actionID, it.workRef}
 	}
-	if _, err := s.db.ExecContext(wctx, q, args...); err != nil {
+	written, err := s.db.ExecContext(wctx, q, args...)
+	if err != nil {
+		return nil, false, err
+	}
+	n, err := written.RowsAffected()
+	if err != nil {
 		return nil, false, err
 	}
 	if it, err = s.action(wctx, actionID); err != nil {
 		return nil, false, err // erased while the tracker was working
+	}
+	if n == 0 {
+		return nil, false, conflict("%s was made, but this action item was linked by hand meanwhile: remove that link to follow it", res.Key)
 	}
 	it.Work = &ActionWork{State: WorkLinked, Status: res.Status, Category: res.Category, Priority: res.Priority, DueDate: res.DueDate}
 	return it, res.Created, nil

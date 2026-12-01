@@ -269,7 +269,10 @@ func (e *Engine) FlagUrgent(ctx context.Context, actor, party string) error {
 	return nil
 }
 
-// RetryRun puts dead-lettered steps of a run back in the queue with fresh attempts.
+// RetryRun puts dead-lettered steps of a run back in the queue with fresh attempts. A compensated
+// run is refused: only the dead steps would run again, not the undone ones, and the run would end
+// "succeeded" with the access still missing. A new run plans everything again. A leaver is never
+// compensated, so this never refuses one.
 func (e *Engine) RetryRun(ctx context.Context, actor, id string) error {
 	run, rows, err := e.Store.getRunRows(ctx, id)
 	if err != nil {
@@ -287,7 +290,22 @@ func (e *Engine) RetryRun(ctx context.Context, actor, id string) error {
 	if dead == 0 {
 		return fmt.Errorf("%w: no dead-lettered step to retry", ErrConflict)
 	}
+	// A retry that grants needs what a new run needs: nobody leaving or gone gets access back.
+	// A leaver is not checked, so removing access is never held up.
+	if run.Kind != KindLeaver {
+		if _, err := e.verify(ctx, run.Kind, run.PartyID); err != nil {
+			return err
+		}
+	}
 	err = e.Store.tx(ctx, func(ctx context.Context, tx *sql.Tx) error {
+		// checked inside the transaction: a live run can start compensating after it was read
+		var undone int
+		if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM steps WHERE run_id=? AND state IN ('comp_pending','compensated','comp_failed')`, id).Scan(&undone); err != nil {
+			return err
+		}
+		if undone > 0 {
+			return fmt.Errorf("%w: the run was compensated (its completed steps were undone) and cannot be retried; start a new %s run with a new Idempotency-Key", ErrConflict, run.Kind)
+		}
 		// a person may have a newer live run of the same kind: do not create a second
 		if _, err := tx.ExecContext(ctx, `UPDATE steps SET state='pending', attempts=0, next_at=0, error_code='', waits=0, gen=gen+1, approval_id='', approved=0 WHERE run_id=? AND state IN ('dead','rejected')`, id); err != nil {
 			return err

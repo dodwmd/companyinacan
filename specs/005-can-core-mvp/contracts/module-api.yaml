@@ -171,7 +171,7 @@ paths:
         "401": { $ref: "#/components/responses/Unauthorized" }
         "400": { $ref: "#/components/responses/Problem" }
         "403": { $ref: "#/components/responses/Problem" }
-        "409": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" } # the key was used for a different request; `approval_id` names the module's earlier one
         "422": { $ref: "#/components/responses/Problem" }
         "429": { $ref: "#/components/responses/Problem" } # more than 120 an hour or 600 a day for this module
         "502": { $ref: "#/components/responses/Problem" }

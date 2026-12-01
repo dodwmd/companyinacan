@@ -270,6 +270,8 @@ A bill is what a supplier asks to be paid ([specs/074](../specs/074-supplier-bil
 * **Approve**: with can-core, `POST /v1/bills/{id}/request-approval`, then the decision in the admin UI's
   approvals inbox approves it ([Approvals with can-core](#approvals-with-can-core)). Without can-core,
   `/approve` with `finance.approve`. Either way, nobody who asked, created or edited the bill approves it.
+  With can-core that is at most 20 accounts per bill: a further one is refused (409) when editing or asking, so
+  one of the 20 carries on, or the bill is cancelled and recorded again.
 * **Paid** (`/pay`): a record of a payment made elsewhere. No money is moved. Nobody who recorded or edited
   the bill can record it, and a bill whose purchase order was cancelled cannot be marked paid.
 * **Due and overdue**: `GET /v1/reports/payables`, or Bills, "Due and overdue".
