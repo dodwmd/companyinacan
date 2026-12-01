@@ -1,0 +1,24 @@
+{{define "content"}}
+<h1>{{t "pol.manage"}}</h1>
+<p class="actions"><a href="/policies">{{t "pol.title"}}</a>
+<a href="/policies/overdue">{{t "pol.overdue"}}</a></p>
+
+<section aria-labelledby="h-all">
+<h2 id="h-all">{{t "pol.all"}}</h2>
+{{if .Data.Rows}}
+<div class="scroll">
+<table>
+<caption>{{t "pol.all"}}</caption>
+<thead><tr><th scope="col">{{t "pol.name"}}</th><th scope="col">{{t "pol.version"}}</th><th scope="col">{{t "pol.progress"}}</th><th scope="col">{{t "pol.late"}}</th></tr></thead>
+<tbody>{{range .Data.Rows}}<tr><th scope="row"><a href="/policies/manage/{{.PolicyID}}">{{.Title}}</a>{{if .Archived}} <span class="muted">{{t "pol.archived"}}</span>{{end}}</th><td>{{.Version}}</td><td><a href="/policies/versions/{{.VersionID}}/report">{{t "pol.of" .Acknowledged .Required}}</a></td><td>{{.Overdue}}</td></tr>
+{{end}}</tbody>
+</table>
+</div>
+{{else}}<p class="muted">{{t "pol.all_none"}}</p>{{end}}
+</section>
+
+<section aria-labelledby="h-new">
+<h2 id="h-new">{{t "pol.new"}}</h2>
+{{template "policy_form" .Data.Form}}
+</section>
+{{end}}

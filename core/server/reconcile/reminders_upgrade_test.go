@@ -15,7 +15,8 @@ func TestTheRemindersUpgradeIsHeldAndApprovable(t *testing.T) {
 	ctx := context.Background()
 	ids := []string{"entity", "finance", "jobs", "people", "work"}
 	added := []string{"invoice.overdue.v1", "contract.declined.v1", "expense.submitted.v1", "expense.decided.v1", "timesheet.submitted.v1",
-		"timesheet.decided.v1", "work.issue.p0.v1", "timeoff.requested.v1", "timeoff.decided.v1"}
+		"timesheet.decided.v1", "work.issue.p0.v1", "timeoff.requested.v1", "timeoff.decided.v1",
+		"policy.ack_requested.v1", "policy.ack_overdue.v1"}
 	shipped := loadModules(t, "../../../modules", ids...)
 
 	// The release before: the same manifests without the rules and the new events.
@@ -71,7 +72,7 @@ func TestTheRemindersUpgradeIsHeldAndApprovable(t *testing.T) {
 		}
 		rules = append(rules, rec.Manifest.Notifications...)
 	}
-	if len(rules) != 7 { // the approval events lost theirs (specs/070-approvals-inbox)
+	if len(rules) != 9 { // the approval events lost theirs (specs/070-approvals-inbox); policies have two (specs/084)
 		t.Fatalf("%d rules recorded", len(rules))
 	}
 

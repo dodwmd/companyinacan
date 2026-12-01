@@ -218,7 +218,7 @@ func (s *Service) apply(ctx context.Context, mr moduleRule, env events.Envelope)
 var wordingOwner = map[string]string{
 	"invoice" + ".overdue": "finance", "contract" + ".expiring": "finance", "contract" + ".signed": "finance", "contract" + ".declined": "finance",
 	"expense" + ".submitted": "finance", "expense" + ".decided": "finance", "timesheet" + ".submitted": "finance", "timesheet" + ".decided": "finance",
-	"timeoff" + ".requested": "people", "timeoff" + ".decided": "people", "application" + ".received": "jobs",
+	"timeoff" + ".requested": "people", "timeoff" + ".decided": "people", "policy" + ".ack_requested": "people", "policy" + ".ack_overdue": "people", "application" + ".received": "jobs",
 	p0Type: "work", "entity.filing" + ".due": "entity",
 }
 

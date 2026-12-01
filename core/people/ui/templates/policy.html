@@ -1,0 +1,22 @@
+{{define "content"}}
+<h1>{{.Data.V.Title}}</h1>
+<p class="muted">{{t "pol.version_n" .Data.V.Version}}. {{t "pol.published" .Data.Published}}</p>
+{{if not .Data.V.Current}}<p class="notice">{{t "pol.superseded"}}</p>{{end}}
+<div class="card prose">{{.Data.V.Body}}</div>
+<dl class="facts">
+<dt>{{t "pol.hash"}}</dt><dd class="hash">{{.Data.V.SHA256}}</dd>
+</dl>
+{{if .Data.Acked}}<p>{{t "pol.you_acked" .Data.Acked}}</p>{{end}}
+{{if .Data.CanAck}}
+<p>{{t "pol.you_due" .Data.Due}}</p>
+<form method="post" action="/policies/versions/{{.Data.V.ID}}/acknowledge" class="card">
+{{template "csrf" .}}
+<input type="hidden" name="sha256" value="{{.Data.V.SHA256}}">
+<p><label for="confirm"><input id="confirm" type="checkbox" name="confirm" value="yes" required> {{t "pol.confirm"}}</label></p>
+<p class="hint">{{t "pol.record"}}</p>
+<p><button type="submit">{{t "pol.ack"}}</button></p>
+</form>
+{{end}}
+<p class="actions"><a href="/policies">{{t "pol.title"}}</a>
+{{if .Data.Manage}}<a href="/policies/versions/{{.Data.V.ID}}/report">{{t "pol.report"}}</a>{{end}}</p>
+{{end}}

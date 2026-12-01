@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#1f4e79">
+<title>Publish and follow up - Company in a Can: People</title>
+<link rel="stylesheet" href="/static/people.css">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" href="/static/icon.svg" type="image/svg+xml">
+</head>
+<body>
+<a class="skip" href="#main">Skip to main content</a>
+<header class="top">
+<p class="brand">Company in a Can: People</p>
+
+<nav aria-label="Main">
+<ul>
+<li><a href="/">Home</a></li>
+<li><a href="/me">My profile</a></li>
+<li><a href="/people">Directory</a></li>
+<li><a href="/org">Org chart</a></li>
+<li><a href="/team">My team</a></li>
+<li><a href="/oneonones">1:1s</a></li>
+<li><a href="/goals">Goals</a></li>
+<li><a href="/timeoff">Time off</a></li>
+<li><a href="/reviews">Reviews</a></li>
+<li><a href="/feedback">Feedback requests</a></li>
+<li><a href="/policies" aria-current="page">Policies</a></li>
+
+<li><a href="http://admin.localhost/notifications">Notifications</a></li>
+</ul>
+</nav>
+<form method="post" action="/logout" class="logout">
+<input type="hidden" name="csrf" value="CSRF">
+<button type="submit">Log out</button>
+</form>
+
+</header>
+<main id="main">
+
+
+<h1>Handbook</h1>
+<p class="actions"><a href="/policies/manage">Publish and follow up</a></p>
+
+<section aria-labelledby="h-versions">
+<h2 id="h-versions">Versions</h2>
+<ul class="list">
+<li><a href="/policies/versions/ID">Version 1</a> <span class="muted">Published Tue 10 Mar 2026 09:00 UTC</span> <a href="/policies/versions/ID/report">Completion and evidence</a></li>
+
+</ul>
+</section>
+
+
+<section aria-labelledby="h-next">
+<h2 id="h-next">Publish a new version</h2>
+<p class="hint">Everyone it applies to is asked to acknowledge the new version.</p>
+
+<form method="post" action="/policies/manage/ID" class="card">
+<input type="hidden" name="csrf" value="CSRF">
+<input type="hidden" name="base_version" value="1">
+<p><label for="title">Title</label><input id="title" name="title" type="text" maxlength="200" required value="Handbook"></p>
+<p><label for="body">Text (plain text)</label>
+<textarea id="body" name="body" rows="16" required>
+Lock your screen.</textarea></p>
+<fieldset>
+<legend>Who must acknowledge</legend>
+<p><label for="everyone"><input id="everyone" type="checkbox" name="everyone" value="yes" checked> Everyone</label></p>
+<p><label for="u-ID"><input id="u-ID" type="checkbox" name="team_id" value="ID"> Team: Core</label></p>
+
+</fieldset>
+<p><label for="due_days">Days to acknowledge</label><input id="due_days" name="due_days" type="number" min="0" max="365" required value="14"></p>
+<p><button type="submit">Publish</button></p>
+</form>
+
+</section>
+
+<section aria-labelledby="h-archive">
+<h2 id="h-archive">Archive this policy</h2>
+<p class="hint">Nobody is asked any more. Acknowledgements are kept. This cannot be undone.</p>
+<form method="post" action="/policies/manage/ID/archive" class="inline">
+<input type="hidden" name="csrf" value="CSRF">
+<button type="submit">Archive this policy</button>
+</form>
+</section>
+
+
+</main>
+<footer>
+<p>Company in a Can people self-service. Apache-2.0. A tool, not legal or HR advice.</p>
+</footer>
+</body>
+</html>

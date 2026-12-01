@@ -1,0 +1,22 @@
+{{define "content"}}
+<h1>{{.Data.R.Version.Title}}</h1>
+<p class="muted">{{t "pol.report"}}. {{t "pol.version_n" .Data.R.Version.Version}}</p>
+{{if .Data.R.ContentIntact}}<p>{{t "pol.intact"}}</p>{{else}}<p class="error">{{t "pol.not_intact"}}</p>{{end}}
+<dl class="facts">
+<dt>{{t "pol.hash"}}</dt><dd class="hash">{{.Data.R.Version.SHA256}}</dd>
+{{if .Data.R.Version.Current}}<dt>{{t "pol.progress"}}</dt><dd>{{t "pol.of" .Data.R.Acknowledged .Data.R.Required}}</dd>
+<dt>{{t "pol.late"}}</dt><dd>{{.Data.R.Overdue}}</dd>{{end}}
+</dl>
+{{if not .Data.R.Version.Current}}<p class="notice">{{t "pol.report_old"}}</p>{{end}}
+{{if .Data.Rows}}
+<div class="scroll">
+<table>
+<caption>{{t "pol.report"}}</caption>
+<thead><tr><th scope="col">{{t "pol.person"}}</th><th scope="col">{{t "pol.state"}}</th><th scope="col">{{t "pol.due"}}</th><th scope="col">{{t "pol.acked_at"}}</th><th scope="col">{{t "pol.hash"}}</th></tr></thead>
+<tbody>{{range .Data.Rows}}<tr><th scope="row"><a href="/people/{{.ID}}">{{.Name}}</a>{{if not .Required}} <span class="muted">{{t "pol.not_required"}}</span>{{end}}</th><td{{if .Overdue}} class="overdue"{{end}}>{{.State}}</td><td>{{.Due}}</td><td>{{.Acked}}</td><td class="hash">{{.SHA256}}</td></tr>
+{{end}}</tbody>
+</table>
+</div>
+{{else}}<p class="muted">{{t "pol.report_none"}}</p>{{end}}
+<p class="actions"><a href="/policies/manage/{{.Data.R.Version.PolicyID}}">{{t "pol.versions"}}</a></p>
+{{end}}

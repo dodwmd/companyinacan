@@ -282,3 +282,13 @@ var TimeOffRequestedV1 []byte
 //
 //go:embed timeoff.decided.v1.json
 var TimeOffDecidedV1 []byte
+
+// PolicyAckRequestedV1 is the JSON Schema of the policy.ack_requested.v1 event.
+//
+//go:embed policy.ack_requested.v1.json
+var PolicyAckRequestedV1 []byte
+
+// PolicyAckOverdueV1 is the JSON Schema of the policy.ack_overdue.v1 event.
+//
+//go:embed policy.ack_overdue.v1.json
+var PolicyAckOverdueV1 []byte

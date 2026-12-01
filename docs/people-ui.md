@@ -72,6 +72,7 @@ removes the paste-a-token form. Not verified in a browser or on a cluster.
 | **1:1s** | Series, meetings, agenda, shared notes, action items. The manager also has a private notes box the other person never sees and cannot detect. When the work tracker is connected, an action item can become a work issue ([people.md](people.md#action-items-as-work-issues)) |
 | **Goals** | Personal, team and company goals, key results with progress, alignment, visibility. Edit forms appear only where the service would allow the change |
 | **Time off** | Balances by leave type, a request form with half days (afternoon start, morning end), draft, submit, cancel; the manager's queue with approve and decline (notes are visible on the request page, not in lists); the team calendar |
+| **Policies** | What is asked of you, with the due date, and what you acknowledged; the text with its content hash and the acknowledge button. HR and admin also publish and archive, and see completion, overdue and evidence ([specs/084](../specs/084-policies/spec.md)). Home lists what is still open |
 | **Reviews** | Your review (self-assessment, nominate peers, the released outcome, acknowledge), reviews of your reports (manager form, approve nominations), feedback requests addressed to you |
 
 ## Privacy properties (tested)

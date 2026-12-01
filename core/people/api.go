@@ -158,8 +158,10 @@ func (a *API) wrap(fn handlerFn) http.HandlerFunc {
 	}
 }
 
-func decode(r *http.Request, v any) error {
-	dec := json.NewDecoder(http.MaxBytesReader(nil, r.Body, maxBody))
+func decode(r *http.Request, v any) error { return decodeLimit(r, v, maxBody) }
+
+func decodeLimit(r *http.Request, v any, limit int64) error {
+	dec := json.NewDecoder(http.MaxBytesReader(nil, r.Body, limit))
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(v); err != nil {
 		return invalid("request body is not valid JSON for this endpoint")
@@ -494,6 +496,7 @@ func (a *API) Handler() http.Handler {
 	})
 
 	a.routesE14b(route)
+	a.routesPolicies(route)
 
 	if a.Can != nil {
 		mux.Handle("POST /v1/can/events", a.Can)

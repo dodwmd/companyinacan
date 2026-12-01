@@ -33,7 +33,7 @@ func TestUIMessageCatalogueComplete(t *testing.T) {
 			used[m[1]] = e.Name()
 		}
 	}
-	for _, f := range []string{"ui.go", "ui_pages.go", "ui_session.go"} {
+	for _, f := range []string{"ui.go", "ui_pages.go", "ui_pages_policies.go", "ui_session.go"} {
 		b, _ := os.ReadFile(f)
 		for _, m := range goRe.FindAllStringSubmatch(string(b), -1) {
 			used[m[1]] = f
@@ -63,6 +63,7 @@ func TestUIMessageCatalogueComplete(t *testing.T) {
 		{"gstatus.", goalStatuses},
 		{"vis.", goalVisibilities},
 		{"goals.", []string{"team", "company"}},
+		{"pstatus.", []string{AckPending, AckOverdue, AckAcknowledged}},
 	} {
 		for _, v := range fam.vals {
 			if _, ok := uiMessagesEN[fam.prefix+v]; !ok {
@@ -138,6 +139,14 @@ func renderAllPages(t *testing.T) []shot {
 	_, err = u.s.Nominate(u.ctx, bossA, rid, benA.PersonID, "peer")
 	u.must(err)
 
+	_, hanaA := u.person("Hana", "", RoleEmployee, RoleHR)
+	_, err = u.s.CreatePolicy(u.ctx, u.hr, PolicyInput{Title: "Code of conduct", Body: "Be kind.", TeamIDs: []string{team.ID}})
+	u.must(err)
+	pv, err := u.s.CreatePolicy(u.ctx, u.hr, PolicyInput{Title: "Handbook", Body: "Lock your screen.", Everyone: true})
+	u.must(err)
+	_, err = u.s.AcknowledgePolicy(u.ctx, bossA, pv.ID, pv.SHA256)
+	u.must(err)
+
 	var out []shot
 	anon := u.client(t)
 	out = append(out, shot{"login", anon.get("/login").Body.String()}, shot{"not-found-anon", anon.get("/nope").Body.String()})
@@ -173,6 +182,13 @@ func renderAllPages(t *testing.T) []shot {
 	add("review-self-form", ca, "/reviews/"+rid)
 	add("review-manager-form", cb, "/reviews/"+rid)
 	add("feedback-inbox", u.login(t, benA), "/feedback")
+	ch := u.login(t, hanaA)
+	add("policies", ca, "/policies")
+	add("policy-read", ca, "/policies/versions/"+pv.ID)
+	add("policy-manage", ch, "/policies/manage")
+	add("policy-edit", ch, "/policies/manage/"+pv.PolicyID)
+	add("policy-report", ch, "/policies/versions/"+pv.ID+"/report")
+	add("policy-overdue", ch, "/policies/overdue")
 	add("err-not-found", ca, "/people/bogus")
 	return out
 }

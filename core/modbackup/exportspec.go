@@ -152,6 +152,13 @@ var exportTables = map[string][]table{
 			Columns: "at actor action resource fields outcome",
 			Omitted: omit{"seq": whyChain, "prev": whyChain, "hash": whyChain},
 			Where:   `NOT (t.action = 'write' AND t.fields = 'feedback') AND t.resource NOT LIKE 'feedback-request:%'`},
+		plain("policies", "Company policies", "id created_by created_at archived_at archived_by"),
+		plain("policy_versions", "Published policy texts; sha256 is of the title, a newline and the body", "seq id policy_id version title body sha256 everyone due_days published_by published_at"),
+		plain("policy_audiences", "Teams and departments a policy version is for", "version_id kind unit_id"),
+		table{Name: "policy_assignments", Description: "Who is asked to acknowledge the current versions, and by when", Columns: "version_id person_id assigned_on due_on",
+			Omitted: omit{"overdue_told": whyPlumbing}},
+		plain("policy_acks", "Acknowledgements of policies: who, which content hash, when", "seq id version_id person_id sha256 due_on acked_at"),
+		skip("ack_guard", whyPlumbing),
 		skip("ledger_guard", whyPlumbing), skip("outbox", whyPlumbing), skip("erasures", whyErasure), skip("approval_queue", whyPlumbing),
 	),
 	"can-jobs": common(

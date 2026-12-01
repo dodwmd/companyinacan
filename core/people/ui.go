@@ -136,6 +136,16 @@ func (u *UI) routes() []route {
 		{"GET /feedback", u.authed(u.feedbackInbox)},
 		{"GET /feedback/{id}", u.authed(u.feedbackForm)},
 		{"POST /feedback/{id}", u.authed(u.feedbackSubmit)},
+		{"GET /policies", u.authed(u.policies)},
+		{"GET /policies/manage", u.authed(u.policyManage)},
+		{"POST /policies/manage", u.authed(u.policyCreate)},
+		{"GET /policies/manage/{id}", u.authed(u.policyEdit)},
+		{"POST /policies/manage/{id}", u.authed(u.policyPublish)},
+		{"POST /policies/manage/{id}/archive", u.authed(u.policyArchive)},
+		{"GET /policies/overdue", u.authed(u.policyOverdue)},
+		{"GET /policies/versions/{id}", u.authed(u.policyRead)},
+		{"POST /policies/versions/{id}/acknowledge", u.authed(u.policyAck)},
+		{"GET /policies/versions/{id}/report", u.authed(u.policyReport)},
 		{"GET /static/{file}", u.static},
 		{"GET /manifest.webmanifest", u.manifest},
 	}
@@ -216,10 +226,18 @@ func (u *UI) Handler() http.Handler {
 				u.renderError(rec, r, nil, Actor{}, http.StatusForbidden, "err.csrf_title", "err.csrf")
 				return
 			}
-			r.Body = http.MaxBytesReader(rec, r.Body, 64<<10)
+			r.Body = http.MaxBytesReader(rec, r.Body, formLimit(r.URL.Path))
 		}
 		mux.ServeHTTP(rec, r)
 	})
+}
+
+// formLimit bounds a posted form. Publishing a policy carries its whole text, form-encoded.
+func formLimit(path string) int64 {
+	if path == "/policies/manage" || (strings.HasPrefix(path, "/policies/manage/") && !strings.HasSuffix(path, "/archive")) {
+		return policyBodyLimit
+	}
+	return 64 << 10
 }
 
 // uiCtx is what a handler gets: the session, the resolved caller and the request.
@@ -303,6 +321,7 @@ func (u *UI) nav(path string) []navItem {
 		{"/", "nav.home"}, {"/me", "nav.profile"}, {"/people", "nav.directory"}, {"/org", "nav.org"},
 		{"/team", "nav.team"}, {"/oneonones", "nav.oneonones"}, {"/goals", "nav.goals"},
 		{"/timeoff", "nav.timeoff"}, {"/reviews", "nav.reviews"}, {"/feedback", "nav.feedback"},
+		{"/policies", "nav.policies"},
 	}
 	out := make([]navItem, 0, len(items))
 	for _, it := range items {

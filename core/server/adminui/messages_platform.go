@@ -140,6 +140,8 @@ func init() {
 		"nt.type_timesheet_decided":    "My timesheet was decided",
 		"nt.type_timeoff_requested":    "Time off is waiting for approval",
 		"nt.type_timeoff_decided":      "My time off request was decided",
+		"nt.type_policy_requested":     "A company policy needs my acknowledgement",
+		"nt.type_policy_overdue":       "My acknowledgement of a policy is overdue",
 		"nt.type_application_received": "A job application arrived",
 		"nt.type_issue_p0":             "An issue is priority P0",
 		"nt.type_filing_due":           "A filing is coming due",

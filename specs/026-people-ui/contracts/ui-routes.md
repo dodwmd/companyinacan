@@ -80,6 +80,16 @@ Every response carries `Cache-Control: no-store` (static files excepted) and no 
 | `POST /feedback/{id}` | yes | `SubmitFeedback` | rev.feedback.give | Fields `r_<question>`, `t_<question>`; once; an anonymous cycle stores no reviewer |
 | `GET /static/{file}` | no | - | - | Embedded stylesheet and icon (cacheable) |
 | `GET /manifest.webmanifest` | no | - | - | Web app manifest (installable on a phone; no service worker) |
+| `GET /policies` | yes | `MyPolicies` | `ActPolicyRead` | The policies to acknowledge and those acknowledged |
+| `GET /policies/manage` | yes | `ListPolicies` | `ActPolicyReport` | Every policy with its completion; form for a new one |
+| `POST /policies/manage` | yes | `CreatePolicy` | `ActPolicyManage` | Fields `title`, `body`, `everyone`, `team_id`, `department_id`, `due_days`. Body limit 256 KiB |
+| `GET /policies/manage/{id}` | yes | `PolicyVersions` | `ActPolicyReport` | Versions of a policy; form for the next one |
+| `POST /policies/manage/{id}` | yes | `PublishPolicyVersion` | `ActPolicyManage` | As for a new policy, plus `base_version` |
+| `POST /policies/manage/{id}/archive` | yes | `ArchivePolicy` | `ActPolicyManage` | Withdraws the policy |
+| `GET /policies/overdue` | yes | `OverduePolicies` | `ActPolicyReport` | Late acknowledgements |
+| `GET /policies/versions/{id}` | yes | `GetPolicyVersion` | `ActPolicyRead` | The text, its hash and the acknowledgement form |
+| `POST /policies/versions/{id}/acknowledge` | yes | `AcknowledgePolicy` | `ActPolicyAck` | Fields `sha256`, `confirm=yes`; only for oneself |
+| `GET /policies/versions/{id}/report` | yes | `PolicyCompletion` | `ActPolicyReport` | Completion and evidence of a version |
 
 ## Not in this build
 

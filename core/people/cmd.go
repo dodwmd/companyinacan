@@ -228,6 +228,11 @@ func background(ctx context.Context, svc *Service, d *Dispatcher, log *slog.Logg
 	}
 	maint := func() {
 		due()
+		if n, err := svc.SweepPolicies(ctx); err != nil && ctx.Err() == nil {
+			log.Error("policy reminders", "error", err)
+		} else if n > 0 {
+			log.Info("overdue policy acknowledgements", "count", n)
+		}
 		if n, err := svc.AccrueDue(ctx); err != nil && ctx.Err() == nil {
 			log.Error("leave accruals", "error", err)
 		} else if n > 0 {

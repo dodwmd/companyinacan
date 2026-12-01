@@ -1,6 +1,16 @@
 {{define "content"}}
 <h1>{{t "home.title" .Data.Name}}</h1>
 
+{{if .Data.Policies}}
+<section aria-labelledby="h-policies">
+<h2 id="h-policies">{{t "home.policies"}}</h2>
+<ul class="list">
+{{range .Data.Policies}}<li><a href="/policies/versions/{{.VersionID}}">{{.Title}}</a> <span class="muted{{if .Overdue}} overdue{{end}}">{{t "home.due" .Due}}{{if .Overdue}} {{t "home.overdue"}}{{end}}</span></li>
+{{end}}
+</ul>
+</section>
+{{end}}
+
 <section aria-labelledby="h-tasks">
 <h2 id="h-tasks">{{t "home.tasks"}}</h2>
 {{if .Data.Tasks}}

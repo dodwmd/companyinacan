@@ -1,0 +1,12 @@
+{
+  "id": "evt_0123456789abcdef01234560",
+  "type": "policy.ack_overdue.v1",
+  "time": "2026-12-01T10:00:00Z",
+  "source": "people",
+  "data": {
+    "policy_id": "pol_0123456789abcdef01234567",
+    "version_id": "pver_0123456789abcdef01234567",
+    "person_id": "pers_0123456789abcdef01234567",
+    "account": "user:ann"
+  }
+}
