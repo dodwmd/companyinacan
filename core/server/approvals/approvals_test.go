@@ -519,8 +519,8 @@ func TestIdempotentCreate(t *testing.T) {
 		t.Fatalf("replay: id %s/%s created %v err %v", a.ID, b.ID, c2, err)
 	}
 	req.Amount = 6
-	if _, _, err := x.e.Create(ctx, req); !errors.Is(err, ErrIdempotencyConflict) {
-		t.Fatalf("same key, different body: %v", err)
+	if r, _, err := x.e.Create(ctx, req); !errors.Is(err, ErrIdempotencyConflict) || r.ID != a.ID || r.Requester != "" {
+		t.Fatalf("same key, different body: %+v %v", r, err)
 	}
 	// keys are per module
 	other := req

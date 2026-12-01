@@ -111,6 +111,7 @@ func (u *UI) routes() []route {
 		{"POST /meetings/{id}/status", u.authed(u.meetingStatus)},
 		{"POST /actions/{id}/status", u.authed(u.actionStatus)},
 		{"POST /actions/{id}/work-issue", u.authed(u.actionIssue)},
+		{"POST /actions/{id}/unlink", u.authed(u.actionUnlink)},
 		{"GET /goals", u.authed(u.goals)},
 		{"POST /goals", u.authed(u.goalCreate)},
 		{"GET /goals/{id}", u.authed(u.goal)},

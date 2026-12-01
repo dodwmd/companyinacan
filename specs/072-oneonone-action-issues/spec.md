@@ -68,10 +68,16 @@ issue stands, unfinished actions come up in the next 1:1, and nothing else of th
   records reference to issue in the same transaction that makes the issue, with no expiry (not the 7-day
   `Idempotency-Key` store), so repeats, double submits, lost replies and either participant retrying give one
   issue. A repeat returns the existing issue whatever else it says.
+- **FR-012a** The assignee and due date asked for are stored with the reference and applied to the item when an
+  issue whose answer was lost is found; a retry asks the tracker about the reference before asking again. A link
+  typed by hand over an unconfirmed request sets the reference aside, and clearing the link puts it back. A manager
+  who is no longer the report's manager cannot be made the assignee.
 - **FR-013** If the issue is later deleted (retention), the reference still exists and a retry answers `gone`
   rather than making it again.
 - **FR-014** A request whose outcome is unknown shows as "not confirmed". The next page view finds the issue by
-  reference if it was made. Nothing is retried in the background.
+  reference if it was made. Nothing is retried in the background. A definite refusal (no project, project not
+  available, invalid) is not "not confirmed": nothing is shown and the item can be closed by hand even while the
+  tracker is unreachable.
 
 ### Status and carry-over
 
@@ -79,7 +85,11 @@ issue stands, unfinished actions come up in the next 1:1, and nothing else of th
   other category open; this is written back, so the last known value holds while the tracker is away.
 - **FR-016** While the tracker is connected and has the issue, done and open are not set by hand (409), and the
   link cannot be changed. When it is unreachable a change by hand gets 503. When the issue is gone or the tracker
-  is not connected, it may be set by hand; a later answer from the tracker overrides it.
+  is not connected, it may be set by hand; a later answer from the tracker overrides it. When the issue is gone its
+  stored key is not shown (after a restore of the tracker it may name another issue) and the link may be removed
+  (`work_issue_id: ""`), after which a new issue can be asked for.
+- **FR-016a** Each person may ask the tracker 30 times a minute about issues and 10 times to make one; past that the
+  status shows as unavailable and a create is 409. The tracker counts reads and creates of this connection apart.
 
 ### Degrading
 
@@ -100,6 +110,7 @@ issue stands, unfinished actions come up in the next 1:1, and nothing else of th
 | Where | Change | Class |
 |---|---|---|
 | `people` `action_items.work_ref` (migration 008) | random reference, empty until a create is asked for | `performance-oneonone` |
+| `people` migration 009: `held_ref`, `work_refused`, `asked_assignee`, `asked_due` | state of the request; `asked_assignee` is a person id | `performance-oneonone` |
 | `work` `action_links` (migration 006): `ref`, `issue_id`, `created_at` | new table; no personal data | `work-issue` (it is kept after the issue is deleted) |
 
 ## Threat model
@@ -116,8 +127,8 @@ issue stands, unfinished actions come up in the next 1:1, and nothing else of th
 
 ## Not built
 
-- Turning an existing issue into the action's tracked issue (typed links stay untracked), unlinking, or editing the
-  issue from the 1:1.
+- Turning an existing issue into the action's tracked issue (typed links stay untracked), unlinking an issue the
+  tracker still has, or editing the issue from the 1:1.
 - Choosing a project, type or labels; P0.
 - Push updates: nothing subscribes to `work.issue.transitioned.v1`; status is read on demand. The home page and
   meeting lists show no issue status.

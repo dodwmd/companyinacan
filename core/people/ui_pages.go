@@ -606,6 +606,8 @@ type actionRow struct {
 	Follows bool
 	// CanIssue: an issue can be asked for (again, when the last request was not confirmed).
 	CanIssue bool
+	// CanUnlink: the tracker no longer has the issue, so the link can be removed.
+	CanUnlink bool
 	// IssueLine is what the tracker last said, in words ("" for an item without an issue).
 	IssueLine string
 }
@@ -679,7 +681,7 @@ func (u *UI) actionRow(a ActionItem, assignee string, tracker bool) actionRow {
 	case a.Work.State == WorkPending:
 		r.IssueLine = u.msg("work.pending")
 	case a.Work.State == WorkGone:
-		r.IssueLine = u.msg("work.gone")
+		r.IssueLine, r.CanUnlink = u.msg("work.gone"), true
 	default:
 		// Without an answer the buttons stay only when the tracker is not connected at all.
 		r.Follows = a.Work.State == WorkUnavailable && a.WorkIssueID != ""
@@ -697,6 +699,15 @@ func (u *UI) actionIssue(c *uiCtx) error {
 	assignee, due := c.form("assignee_id"), c.form("due_date")
 	it, _, err := u.Svc.CreateActionIssue(c.r.Context(), c.a, c.r.PathValue("id"),
 		ActionIssueInput{Title: c.form("title"), AssigneeID: &assignee, DueDate: &due, Priority: c.form("priority")})
+	if err != nil {
+		return err
+	}
+	return c.redirect(withOK("/meetings/"+esc(it.MeetingID), "saved"))
+}
+
+func (u *UI) actionUnlink(c *uiCtx) error {
+	none := ""
+	it, err := u.Svc.UpdateAction(c.r.Context(), c.a, c.r.PathValue("id"), nil, &none)
 	if err != nil {
 		return err
 	}

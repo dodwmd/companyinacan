@@ -208,6 +208,29 @@ func TestActionItemAssigneeIsErasedWithTheirOtherTraces(t *testing.T) {
 	}
 }
 
+// Asking how issues stand cannot use up the allowance for making them.
+func TestActionItemReadsAndCreatesHaveTheirOwnAllowance(t *testing.T) {
+	h := linkHarness(t, "TEAM", linkToken)
+	h.app.srv.limiter = newRateLimiter(2, time.Minute, 100, h.clk.Now)
+	status := map[string]any{"refs": []string{refA}}
+	for range 2 {
+		h.mustDo(200, "POST", worklink.PathStatus, linkToken, status)
+	}
+	h.mustDo(429, "POST", worklink.PathStatus, linkToken, status)
+	h.mustDo(201, "POST", worklink.PathCreate, linkToken, linkReq(refA, "t"))
+}
+
+// docs/people.md: how to find what was made from 1:1s before erasing someone.
+func TestActionItemIssuesAreFoundByReporter(t *testing.T) {
+	h := linkHarness(t, "TEAM", linkToken)
+	h.mustDo(201, "POST", worklink.PathCreate, linkToken, linkReq(refA, "t"))
+	h.mustDo(201, "POST", "/v1/projects/SEC/issues", bootstrap, map[string]any{"type": "task", "title": "Other"})
+	r := h.do("GET", "/v1/issues?q=reporter%3Acan%3Apeople", bootstrap, nil)
+	if r.Code != 200 || !strings.Contains(string(r.Body), "TEAM-1") || strings.Contains(string(r.Body), "SEC-1") {
+		t.Fatalf("%d %s", r.Code, r.Body)
+	}
+}
+
 func TestPeopleTokenIsChecked(t *testing.T) {
 	env := map[string]string{"CAN_WORK_ADMIN_TOKEN": bootstrap}
 	for _, tc := range []struct {

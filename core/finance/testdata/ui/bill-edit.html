@@ -60,7 +60,8 @@
 <p><label for="b-due">Due date</label>
 <input id="b-due" name="due_date" type="date" value="2026-11-15" required></p>
 <p><label for="b-cur">Currency</label>
-<input id="b-cur" name="currency" value="USD" required maxlength="3"></p>
+<input id="b-cur" name="currency" value="USD" maxlength="3" aria-describedby="b-cur-hint"></p>
+<p id="b-cur-hint" class="hint">Leave empty to use the purchase order&#39;s currency, else the vendor&#39;s.</p>
 <p><label for="b-project">Project</label>
 <input id="b-project" name="project" value="" maxlength="10"></p>
 
