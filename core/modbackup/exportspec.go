@@ -20,6 +20,7 @@ const (
 	whyReplay   = "request replay cache of the API, not company data"
 	whyErasure  = "erasure bookkeeping; it names what was erased"
 	whyMigr     = "database schema version"
+	whyWorkRef  = "retry reference between a 1:1 action item and the issue made of it; action_items.work_issue_id names the issue"
 	whyFeedback = "peer and upward feedback: who was asked, who answered and what they wrote are not exported, so that no export can tie an answer to a person"
 )
 
@@ -71,6 +72,7 @@ var exportTables = map[string][]table{
 		plain("saved_filters", "Saved searches", "id owner name project query sort shared created_at"),
 		plain("audit_log", "Audit log", "id actor action target detail at"),
 		skip("api_tokens", whySecret), skip("idempotency", whyReplay), skip("outbox", whyPlumbing), skip("erasures", whyErasure),
+		skip("action_links", whyWorkRef),
 	),
 	"can-people": common(
 		plain("departments", "Departments", "id name created_at"),
@@ -90,7 +92,8 @@ var exportTables = map[string][]table{
 		table{Name: "oneonone_meetings", Description: "1:1 meetings and their notes", Columns: "id series_id scheduled_at status created_at updated_at",
 			Sealed: sealed{"shared_notes_sealed": idAAD("t.id", "shared_notes"), "private_notes_sealed": idAAD("t.id", "private_notes")}},
 		plain("agenda_items", "1:1 agenda items", "id meeting_id author_id text created_at"),
-		plain("action_items", "1:1 action items", "id meeting_id text assignee_id due_date status work_issue_id created_by created_at"),
+		table{Name: "action_items", Description: "1:1 action items", Columns: "id meeting_id text assignee_id due_date status work_issue_id created_by created_at",
+			Omitted: omit{"work_ref": whyWorkRef}},
 		plain("goals", "Goals", "id scope owner_id team_id title description period visibility status parent_id created_by created_at updated_at"),
 		plain("key_results", "Key results", "id goal_id title unit start_value target_value current_value created_at"),
 		plain("goal_updates", "Progress updates", "id goal_id kr_id author_id value comment created_at"),

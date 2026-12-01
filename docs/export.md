@@ -87,6 +87,9 @@ exported. The tables and columns each service exports are listed in
   bookkeeping (tombstones), event payloads, notification texts, mail queues and API replay caches are
   left out too, because they can name what was erased. Records kept by law (see SPEC section 3.7)
   are still records, and are there.
+- The retry references between 1:1 action items and the work issues made of them
+  (`action_items.work_ref` of `people`, `action_links` of `work`). The issue's key stays, in
+  `action_items.work_issue_id`. 1:1 notes, shared and private, stay sealed fields as below.
 - Diversity answers of `jobs` (published only as suppressed aggregates), `board`'s open ballots and
   vote receipts.
 - Peer and upward feedback of `people`, anonymous or not, with or without `--include-sealed`: neither
