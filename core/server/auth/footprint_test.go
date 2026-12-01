@@ -1,6 +1,7 @@
 package auth
 
 import (
+	"context"
 	"runtime"
 	"testing"
 )
@@ -61,6 +62,40 @@ func TestNewServiceInstallsAValidDummy(t *testing.T) {
 	if got := after.TotalAlloc - before.TotalAlloc; ok || err != nil || got < uint64(DefaultParams.Memory)*1024 {
 		t.Fatalf("verifying the dummy: ok=%v err=%v allocated=%d", ok, err, got)
 	}
+}
+
+// Memory is returned to the system on both sides of an argon2 evaluation, inside the hash slot:
+// before, so its working memory does not add to what earlier work left behind (the process's peak),
+// and after, so it does not stay resident.
+func TestHashingReleasesMemoryBeforeAndAfterInsideTheSlot(t *testing.T) {
+	savedParams, savedFree := currentParams, freeOSMemory
+	t.Cleanup(func() { currentParams, freeOSMemory = savedParams, savedFree })
+	currentParams = DefaultParams
+	s := NewService(nil, nil, Options{})
+
+	var start runtime.MemStats
+	var hashed []bool // at each release: had argon2 allocated its memory yet?
+	freeOSMemory = func() {
+		var now runtime.MemStats
+		runtime.ReadMemStats(&now)
+		hashed = append(hashed, now.TotalAlloc-start.TotalAlloc >= uint64(DefaultParams.Memory)*1024)
+		if len(s.slots) != 1 {
+			t.Error("memory released outside the hash slot")
+		}
+	}
+	const password = "any password at all"
+	check := func(name string, run func() error) {
+		hashed = nil
+		runtime.ReadMemStats(&start)
+		if err := run(); err != nil {
+			t.Fatal(name, err)
+		}
+		if len(hashed) != 2 || hashed[0] || !hashed[1] {
+			t.Errorf("%s: want one release before argon2 and one after, got (after argon2?) %v", name, hashed)
+		}
+	}
+	check("verify", func() error { _, err := s.verify(context.Background(), password, s.dummy); return err })
+	check("hash", func() error { _, err := s.hash(context.Background(), password); return err })
 }
 
 // The security parameters are a floor: memory savings must never come from lowering them.
