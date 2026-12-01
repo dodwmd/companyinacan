@@ -234,17 +234,16 @@ func (e *Engine) Waiting(ctx context.Context, actor string, limit int) ([]Reques
 	q := `SELECT ` + prefixCols("r.") + ` FROM approval_requests r WHERE r.status='pending'
 		AND r.requester<>? AND ` + notExcluded + `
 		AND (` + strings.Join(may, ` OR `) + `)
-		AND NOT EXISTS (SELECT 1 FROM approval_decisions d WHERE d.request_id=r.id AND d.kind IN ('approve','reject') AND (d.actor IN (` + placeholders(len(subjects)) + `) OR d.on_behalf_of IN (` + placeholders(len(subjects)) + `)))`
+		AND NOT EXISTS (SELECT 1 FROM approval_decisions d WHERE d.request_id=r.id AND d.kind IN ('approve','reject') AND (d.actor=? OR d.on_behalf_of=?))`
 	args := append([]any{actor, actor}, mayArgs...)
-	args = append(args, argsOf(subjects)...)
-	args = append(args, argsOf(subjects)...)
+	args = append(args, actor, actor)
 	const order = ` ORDER BY r.created_at DESC, r.id LIMIT ?`
 	want := clampLimit(limit)
 	if len(delegators) == 0 {
 		return e.listRequests(ctx, q+order, append(args, want)...)
 	}
 	// What is left for CanAct to refuse (which delegation a vote would use, and whether that one has
-	// voted) is not in the query, so read page after page, each starting after the last row of the one
+	// voted: a delegator's vote does not bar a vote in one's own right) is not in the query, so read page after page, each starting after the last row of the one
 	// before, until enough are kept. A page does not shrink with a small limit.
 	size := max(want, delegatePage)
 	out := []Request{}

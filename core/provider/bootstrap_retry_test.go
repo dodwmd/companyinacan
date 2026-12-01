@@ -62,6 +62,24 @@ func TestBootstrapDownloadRetries(t *testing.T) {
 	}
 }
 
+func TestBootstrapDownloadDoesNotRetryAClientError(t *testing.T) {
+	const call = `download "$DIR/out" https://example.invalid/x x.tar; echo reached-the-end`
+	// curl -w '%{http_code}' prints the status on standard output, also when -f makes it fail.
+	for status, final := range map[string]bool{"404": true, "403": true, "410": true, "408": false, "429": false, "500": false, "000": false} {
+		out, pauses, err := runRetry(t, "printf "+status+"; exit 22", call)
+		want := "5 20 45 80"
+		if final {
+			want = ""
+		}
+		if err == nil || pauses != want || strings.Contains(out, "reached-the-end") {
+			t.Errorf("%s: %v pauses=%q\n%s", status, err, pauses, out)
+		}
+		if final && !strings.Contains(out, "CAN_ERROR: download of x.tar failed with HTTP status "+status) {
+			t.Errorf("%s: %s", status, out)
+		}
+	}
+}
+
 func TestBootstrapRetriesTheInstallerOnlyForDownloads(t *testing.T) {
 	// The fake curl writes the installer that install_k3s then runs with sh.
 	run := func(installer string) (string, string, error) {

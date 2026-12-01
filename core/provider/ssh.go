@@ -136,12 +136,11 @@ func (p *SSH) Create(ctx context.Context, spec Spec, st *Store, out io.Writer) e
 			return p.deps.Redactor.Err(fmt.Errorf("upload bootstrap script: %w", err))
 		}
 		log, err := r.Run(ctx, "bash "+bootstrapPath)
-		fmt.Fprint(out, indent(p.deps.Redactor.Redact(log)))
+		shown := p.remoteLog(log)
+		fmt.Fprint(out, indent(shown))
 		if err != nil {
-			// Redacted before a line is picked and cut, so no part of a secret survives the cut,
-			// and again after cleaning, which can join a secret that control characters split.
-			red := p.deps.Redactor
-			return red.Err(bootstrapError(red.Redact(printable(red.Redact(log))), err))
+			// Redacted before a line is picked and cut, so no part of a secret survives the cut.
+			return p.deps.Redactor.Err(bootstrapError(shown, err))
 		}
 	}
 	return st.Mutate(func(s *State) error {
@@ -167,11 +166,18 @@ func (p *SSH) Destroy(ctx context.Context, spec Spec, st *Store, out io.Writer) 
 	}
 	fmt.Fprintf(out, "uninstalling k3s and can-core from %s (the server itself is left as is)\n", t.Host)
 	log, err := p.deps.Runner(t).Run(ctx, UninstallScript())
-	fmt.Fprint(out, indent(p.deps.Redactor.Redact(log)))
+	fmt.Fprint(out, indent(p.remoteLog(log)))
 	if err != nil {
 		return p.deps.Redactor.Err(fmt.Errorf("uninstall failed: %w", err))
 	}
 	return st.Remove()
+}
+
+// remoteLog makes the log of a remote script fit to show: redacted, without terminal control
+// sequences, and redacted again, since cleaning can join a secret that control characters split.
+func (p *SSH) remoteLog(log string) string {
+	red := p.deps.Redactor
+	return red.Redact(printable(red.Redact(strings.ReplaceAll(log, "\r\n", "\n"))))
 }
 
 // StatusScript is the read-only probe behind Status.

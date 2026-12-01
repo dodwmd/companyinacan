@@ -143,15 +143,50 @@ func TestUpStopsAtFirstFailure(t *testing.T) {
 	m := New(cfg(), f)
 	m.sleep = func(time.Duration) {}
 	err := m.Up(context.Background())
-	// 1 status call, then CreateAttempts creates with a cleanup delete between them; nothing after.
-	want := 1 + CreateAttempts + (CreateAttempts - 1)
-	if !errors.Is(err, boom) || len(f.calls) != want {
+	// 1 status call, then CreateAttempts creates, each followed by a cleanup delete; nothing after.
+	want := 1 + 2*CreateAttempts
+	if !errors.Is(err, boom) || len(f.calls) != want || f.calls[want-1].String() != "k3d cluster delete companyinacan-dev" {
 		t.Fatalf("err=%v calls=%v", err, f.lines())
 	}
 	for _, l := range f.lines() {
 		if strings.HasPrefix(l, "kubectl") {
 			t.Fatalf("must not continue after a failed create: %v", f.lines())
 		}
+	}
+}
+
+// interruptedFake ends the context during the create, as a signal does, and records whether each
+// command still had a live context.
+type interruptedFake struct {
+	fake
+	cancel context.CancelFunc
+	live   map[string]bool
+}
+
+func (f *interruptedFake) Run(ctx context.Context, c Cmd) (string, error) {
+	out, err := f.fake.Run(ctx, c)
+	if strings.HasPrefix(c.String(), "k3d cluster create") {
+		f.cancel()
+	}
+	f.live[c.String()] = ctx.Err() == nil
+	return out, err
+}
+
+func TestAnInterruptedCreateIsCleanedUp(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	const del = "k3d cluster delete companyinacan-dev"
+	f := &interruptedFake{cancel: cancel, live: map[string]bool{}, fake: fake{err: map[string]error{
+		listKey: errors.New("No nodes found"),
+		"k3d cluster create companyinacan-dev --config dev/k3d.yaml": context.Canceled,
+		del: errors.New("daemon gone"),
+	}}}
+	err := New(cfg(), f).Up(ctx)
+	if !errors.Is(err, context.Canceled) || len(f.calls) != 3 || !f.live[del] {
+		t.Fatalf("err=%v calls=%v live=%v", err, f.lines(), f.live)
+	}
+	if !strings.Contains(err.Error(), "remove it by hand with `"+del+"`") {
+		t.Errorf("a failed cleanup is not reported: %v", err)
 	}
 }
 

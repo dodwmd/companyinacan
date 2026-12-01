@@ -213,6 +213,7 @@ func (m *Manager) Up(ctx context.Context) error {
 // CreateAttempts bounds how often `k3d cluster create` is tried. k3d sometimes fails with "could not
 // start a docker container" (a docker daemon or runner hiccup, not a defect of the cluster
 // definition); a half-created cluster is deleted and the create is retried after a growing pause.
+// The last attempt's leftovers are deleted too: the next `up` would take them for a cluster.
 const CreateAttempts = 3
 
 func (m *Manager) create(ctx context.Context) error {
@@ -223,11 +224,15 @@ func (m *Manager) create(ctx context.Context) error {
 			return m.runPlan(ctx, plan[1:])
 		}
 		err = fmt.Errorf("%s: %w", plan[0], err)
+		// Remove whatever the failed attempt left behind, also when ctx has ended.
+		del := m.cfg.DeletePlan()[0]
+		_, derr := m.ex.Run(context.WithoutCancel(ctx), del)
 		if attempt == CreateAttempts || ctx.Err() != nil {
+			if derr != nil {
+				err = fmt.Errorf("%w\nremoving what it left behind also failed, remove it by hand with `%s`: %v", err, del, derr)
+			}
 			break
 		}
-		// Remove whatever the failed attempt left behind; its failure is not interesting.
-		_, _ = m.ex.Run(ctx, m.cfg.DeletePlan()[0])
 		m.sleep(time.Duration(attempt) * RetryEvery)
 	}
 	return err

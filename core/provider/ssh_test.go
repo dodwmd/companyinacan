@@ -117,6 +117,29 @@ func TestSSHOutputIsRedacted(t *testing.T) {
 	}
 }
 
+// The remote log is printed without the terminal control sequences the server put in it.
+func TestSSHRemoteLogHasNoControlSequences(t *testing.T) {
+	const log = "CAN_STEP: swap\r\n\x1b]0;owned\x07\x1b[2J\x1b[31mred\x1b[0m\x08 text\n"
+	r := newFakeRunner(
+		fakeRule{contains: "id -u", out: probeGood},
+		fakeRule{contains: "bash /usr/local/sbin/can-bootstrap.sh", out: log},
+		fakeRule{contains: "k3s-uninstall.sh", out: log},
+	)
+	p, st := newSSH(r), NewStore(t.TempDir())
+	var created, destroyed strings.Builder
+	if err := p.Create(context.Background(), sshSpec(), st, &created); err != nil {
+		t.Fatal(err)
+	}
+	if err := p.Destroy(context.Background(), sshSpec(), st, &destroyed); err != nil {
+		t.Fatal(err)
+	}
+	for _, got := range []string{created.String(), destroyed.String()} {
+		if !strings.Contains(got, "  CAN_STEP: swap\n  red text\n") || strings.ContainsAny(got, "\x1b\x07\x08\r") || strings.Contains(got, "owned") {
+			t.Errorf("%q", got)
+		}
+	}
+}
+
 func TestSSHPlanDoesNotTouchTheHost(t *testing.T) {
 	r := newFakeRunner()
 	st := NewStore(t.TempDir())
