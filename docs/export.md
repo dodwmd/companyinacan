@@ -1,6 +1,7 @@
 # Exporting your data (`can export`)
 
-Everything the company holds, in open formats, in one file on your machine. Design and decisions:
+The company's data in open formats, in one file on your machine. **Not every application has an
+export** (wiki, status, crm: see [Is everything in it?](#is-everything-in-it)). Design and decisions:
 [specs/071-company-export](../specs/071-company-export/spec.md). An export is not a backup: nothing
 restores from it (for that, [backup-restore.md](backup-restore.md)), and there is no importer for it.
 
@@ -35,9 +36,10 @@ the `owner` role holds unless an owner grants it). It asks for a recent sign-in 
 - Each module's Job has one hour, and it sends at the speed of your download.
 - If anything fails, no file is kept (`can`), or the download breaks off (admin UI; a failure to read
   `company.yaml`, the site or the control plane's database is found before the download starts and
-  shows as a page). A complete
-  archive ends with `manifest.json`. A module that cannot be exported **fails the export**;
-  `--skip <module>` leaves it out, and the manifest says the export is partial.
+  shows as a page). An archive that was written to its end has `manifest.json` as its last entry.
+- A module whose export **fails** fails the whole export; `--skip <module>` leaves it out, and the
+  manifest says the export is partial. A module that **has no export at all** does not fail it: the
+  rest is exported, and the file says what it lacks (below).
   The same holds for the control plane's part: a `company.yaml` that cannot be parsed or a published
   website that cannot be read fails the export (`--skip core` leaves the part out). A server on which
   no site was ever published, or no `company.yaml` applied, only warns. A file of a wrapped
@@ -45,8 +47,21 @@ the `owner` role holds unless an owner grants it). It asks for a recent sign-in 
 - Every export is in the control plane's audit log: `company.export` (who, which parts, whether
   sealed fields were included) before any data leaves, then `.completed` or `.failed`.
 
-**Read the warnings.** `can export` prints them, and they are in `manifest.json`. They name what is
-not in the file.
+## Is everything in it?
+
+Check before you delete a server, a module or its data on the strength of an export.
+
+- `manifest.json` has `"complete": false` and lists under `not_included` every installed part that is
+  not in the file, with why: a module with no export (wiki, status, crm), or one left out with
+  `--skip` or `--module` (`"partial": true` too). `README.txt` in the archive starts with the list.
+- `can export` names those parts before the data arrives and again at the end (with `--json`:
+  `complete` and `not_included`). It still writes the file and exits 0.
+- The admin UI's **Export** page lists what a download would not include, and what the last finished
+  export (since can-core started) did not include.
+- `"complete": true` is about parts, not about every byte: **read the warnings** too (`can export`
+  prints them, and they are in `manifest.json`). They name what is missing from within a part, such
+  as files kept in an S3 bucket or a wrapped application's uploads directory that was not found.
+- Left out by design, in every export: [what is never in it](#what-is-never-in-it).
 
 ## What is in it
 
@@ -61,7 +76,7 @@ modules/<id>/schema.json           tables, columns, types; what was left out and
 modules/<id>/files/                file bytes (files, jobs resumes, wrapped uploads)
 modules/<id>/native/database.sql   a wrapped application's own plain SQL dump
 modules/<id>/manifest.json         row and file counts, notes, warnings
-manifest.json                      last entry: modules, their status, warnings
+manifest.json                      last entry: complete, not_included, modules, warnings
 ```
 
 Conventions:
@@ -159,9 +174,9 @@ Their schemas are theirs; nothing here maps them.
 | Module | What you get | Left out |
 |---|---|---|
 | analytics (GoatCounter) | its SQLite tables as JSON Lines and CSV | accounts, API tokens, sessions |
-| support (FreeScout) | `pg_dump --format=plain` and the volume's `storage/app` (attachments) | agent accounts, mailbox settings, options, sessions, jobs; the rest of the volume (its configuration file holds the application key and database password; sessions, caches, logs, uploaded add-on modules) |
+| support (FreeScout) | `pg_dump --format=plain`, the volume's `storage/app` (attachments), and each mailbox's id, name and address (`records/mailboxes.*`), which conversations refer to | agent accounts, the other mailbox settings, options, sessions, jobs; the rest of the volume (its configuration file holds the application key and database password; sessions, caches, logs, uploaded add-on modules) |
 | newsletter (Listmonk) | `pg_dump --format=plain` and the uploads | accounts, sessions, settings (they hold the relay password) |
-| wiki, status, crm | **nothing** (the manifest says so) | their hooks are shell scripts without an export: use the application's own export |
+| wiki, status, crm | **nothing** (`not_included` in the manifest, `complete: false`) | their hooks are shell scripts without an export: use the application's own export |
 
 Besides the tables above, tables named like credentials are left out, columns named like credentials
 are blanked, and files such as `.env` and `*.key` are not copied. **The table and column rules go by name.** A

@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http/httptest"
 	"net/url"
@@ -18,6 +19,7 @@ import (
 	"github.com/dodwmd/companyinacan/core/exportcrypt"
 	"github.com/dodwmd/companyinacan/core/server/audit"
 	"github.com/dodwmd/companyinacan/core/server/companyexport"
+	"github.com/dodwmd/companyinacan/core/server/dumps"
 	"github.com/dodwmd/companyinacan/core/server/store"
 )
 
@@ -181,5 +183,48 @@ func TestExportFailurePage(t *testing.T) {
 		if r.StatusCode != 502 || r.Header.Get("Content-Disposition") != "" || !strings.Contains(r.body, `action="/export"`) {
 			t.Errorf("%s: %d %v", name, r.StatusCode, r.Header)
 		}
+	}
+}
+
+// wikiHasNoExport runs no Job: every module but wiki has an export and no data.
+type wikiHasNoExport struct{}
+
+func (wikiHasNoExport) Exportable(_ context.Context, module string) error {
+	if module == "wiki" {
+		return fmt.Errorf("%w: its data hooks are shell scripts", dumps.ErrNoExport)
+	}
+	return nil
+}
+
+func (r wikiHasNoExport) RunExport(ctx context.Context, module string, _ bool) error {
+	if err := r.Exportable(ctx, module); err != nil {
+		return err
+	}
+	return dumps.ErrNoData
+}
+
+// The page names what a download will not hold, before it and after it.
+func TestExportPageNamesWhatIsMissing(t *testing.T) {
+	h := newHarness(t)
+	withExport(t, h)
+	h.ui.Export.Hooks = wikiHasNoExport{}
+	h.ui.Export.Modules = func(context.Context) ([]store.Module, error) {
+		return []store.Module{{ID: "forms"}, {ID: "wiki"}}, nil
+	}
+	s := h.login()
+	page := h.do("GET", "/export", nil, s.with()...)
+	if !strings.Contains(page.body, "will NOT hold everything") || !strings.Contains(page.body, "<li>wiki: ") ||
+		strings.Contains(page.body, "<li>forms") || strings.Contains(page.body, "The last finished export") || strings.Contains(page.body, "everything the company holds") {
+		t.Fatal(page.body)
+	}
+	if probs := a11yProblems(page.body); len(probs) > 0 {
+		t.Error(probs)
+	}
+	if r := h.do("POST", "/export", url.Values{"csrf": {s.csrf}}, s.with()...); r.StatusCode != 200 {
+		t.Fatal(r.StatusCode, r.body)
+	}
+	page = h.do("GET", "/export", nil, s.with()...)
+	if !strings.Contains(page.body, "did NOT hold everything") {
+		t.Fatal(page.body)
 	}
 }

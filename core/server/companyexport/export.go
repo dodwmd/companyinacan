@@ -35,6 +35,9 @@ import (
 // implements it.
 type Runner interface {
 	RunExport(ctx context.Context, module string, includeSealed bool) error
+	// Exportable reports, without running anything, whether a module has an export: an error
+	// that is dumps.ErrNoExport says why it has none.
+	Exportable(ctx context.Context, module string) error
 }
 
 // Errors.
@@ -81,6 +84,7 @@ type Service struct {
 	mu     sync.Mutex
 	active bool
 	cur    *turn
+	last   *Result
 }
 
 // Options of one export.
@@ -115,15 +119,35 @@ type ModuleReport struct {
 	Export  *modbackup.ModuleExport `json:"export,omitempty"`
 }
 
+// NotIncluded is a part of the company whose data is not in an export: "core" or a module.
+type NotIncluded struct {
+	ID     string `json:"id"`
+	Reason string `json:"reason"`
+}
+
+// reasonLeftOut is why a part the operator did not ask for is not there.
+const reasonLeftOut = "left out on request"
+
+// Result is the outcome of the last export that was written to its end.
+type Result struct {
+	At          time.Time
+	Actor       string
+	NotIncluded []NotIncluded
+}
+
 // Manifest is manifest.json, the last entry of an archive.
 type Manifest struct {
-	Format        int       `json:"format"`
-	Complete      bool      `json:"complete"`
-	Company       string    `json:"company"`
-	CreatedAt     time.Time `json:"created_at"`
-	CreatedBy     string    `json:"created_by"`
-	CanCore       string    `json:"can_core_version"`
-	IncludeSealed bool      `json:"sealed_fields_decrypted"`
+	Format int `json:"format"`
+	// Complete: every installed part is in the archive, that is, NotIncluded is empty. What is
+	// missing from within a part is in Warnings. An archive that has a manifest at all was
+	// written to its end.
+	Complete      bool          `json:"complete"`
+	NotIncluded   []NotIncluded `json:"not_included"`
+	Company       string        `json:"company"`
+	CreatedAt     time.Time     `json:"created_at"`
+	CreatedBy     string        `json:"created_by"`
+	CanCore       string        `json:"can_core_version"`
+	IncludeSealed bool          `json:"sealed_fields_decrypted"`
 	// Partial: the export was restricted to some modules, or left some out on request.
 	Partial  bool           `json:"partial"`
 	Modules  []ModuleReport `json:"modules"`
@@ -162,6 +186,10 @@ type Request struct {
 	o       Options
 	modules []store.Module
 	core    bool
+	// excluded are the parts the operator left out.
+	excluded []NotIncluded
+	// NotIncluded is what is known, before anything is written, not to be in the export.
+	NotIncluded []NotIncluded
 	// Seal, when set, ends what wraps the writer given to Write (the last chunk of an encrypted
 	// file). The export is recorded as completed only when it succeeds.
 	Seal func() error
@@ -207,10 +235,15 @@ func (s *Service) prepare(ctx context.Context, o Options) (*Request, error) {
 	}
 	r := &Request{s: s, o: o, core: wanted(CorePart)}
 	var ids []string
+	if !r.core {
+		r.excluded = append(r.excluded, NotIncluded{CorePart, reasonLeftOut})
+	}
 	for _, m := range all {
 		if wanted(m.ID) {
 			r.modules = append(r.modules, m)
 			ids = append(ids, m.ID)
+		} else if s.NeverInstalled == nil || !s.NeverInstalled(ctx, m.ID) {
+			r.excluded = append(r.excluded, NotIncluded{m.ID, reasonLeftOut})
 		}
 	}
 	sort.Slice(r.modules, func(i, j int) bool { return r.modules[i].ID < r.modules[j].ID })
@@ -221,6 +254,13 @@ func (s *Service) prepare(ctx context.Context, o Options) (*Request, error) {
 	if len(ids) == 0 {
 		return nil, fmt.Errorf("%w: nothing is left to export", ErrBadRequest)
 	}
+	// A module that cannot be checked is not named here; its export then fails or is reported
+	// in the manifest.
+	without, err := s.withoutExport(ctx, r.modules)
+	if err != nil {
+		s.log().Warn("export: what will be included cannot be checked", "error", err)
+	}
+	r.NotIncluded = sortParts(append(without, r.excluded...))
 	// On record before any data leaves.
 	if _, err := s.Audit.Append(ctx, audit.Entry{Actor: o.Actor, Action: "company.export", Target: "company",
 		Detail: map[string]any{"include_sealed": o.IncludeSealed, "parts": ids}}); err != nil {
@@ -228,6 +268,51 @@ func (s *Service) prepare(ctx context.Context, o Options) (*Request, error) {
 	}
 	return r, nil
 }
+
+// withoutExport returns the modules that have no export. The error says that some module could
+// not be checked.
+func (s *Service) withoutExport(ctx context.Context, modules []store.Module) (out []NotIncluded, unchecked error) {
+	if s.Hooks == nil {
+		return nil, nil
+	}
+	for _, m := range modules {
+		if s.NeverInstalled != nil && s.NeverInstalled(ctx, m.ID) {
+			continue
+		}
+		switch err := s.Hooks.Exportable(ctx, m.ID); {
+		case errors.Is(err, dumps.ErrNoExport):
+			out = append(out, NotIncluded{m.ID, oneLine(err.Error())})
+		case err != nil:
+			unchecked = errors.Join(unchecked, fmt.Errorf("module %s: %w", m.ID, err))
+		}
+	}
+	return out, unchecked
+}
+
+// Preview returns what an export of everything would not include, without exporting anything.
+// With an error the list may be short of some module.
+func (s *Service) Preview(ctx context.Context) ([]NotIncluded, error) {
+	all, err := s.Modules(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("list modules: %w", err)
+	}
+	out, err := s.withoutExport(ctx, all)
+	return sortParts(out), err
+}
+
+// Last returns the last export written to its end since can-core started, nil if there is none.
+func (s *Service) Last() *Result {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.last
+}
+
+func sortParts(p []NotIncluded) []NotIncluded {
+	sort.Slice(p, func(i, j int) bool { return p[i].ID < p[j].ID })
+	return p
+}
+
+func oneLine(s string) string { return strings.Join(strings.Fields(s), " ") }
 
 func (s *Service) release() {
 	s.mu.Lock()
@@ -254,6 +339,9 @@ func (r *Request) Write(ctx context.Context, w io.Writer) (m Manifest, err error
 				status[mod.ID] = mod.Status
 			}
 			detail["modules"] = status
+			s.mu.Lock()
+			s.last = &Result{At: m.CreatedAt, Actor: r.o.Actor, NotIncluded: m.NotIncluded}
+			s.mu.Unlock()
 		}
 		if _, aerr := s.Audit.Append(context.WithoutCancel(ctx), audit.Entry{Actor: r.o.Actor, Action: action, Target: "company", Detail: detail}); aerr != nil {
 			s.log().Error("the end of an export could not be recorded", "error", aerr)
@@ -272,9 +360,9 @@ func (r *Request) Write(ctx context.Context, w io.Writer) (m Manifest, err error
 	}
 	now := s.now().UTC()
 	a := exportfmt.NewArchive(zw, now)
-	m = Manifest{Format: exportfmt.FormatVersion, Complete: true, Company: s.Company, CreatedAt: now, CreatedBy: r.o.Actor, CanCore: s.Version,
+	m = Manifest{Format: exportfmt.FormatVersion, NotIncluded: append([]NotIncluded{}, r.excluded...), Company: s.Company, CreatedAt: now, CreatedBy: r.o.Actor, CanCore: s.Version,
 		IncludeSealed: r.o.IncludeSealed, Partial: len(r.o.Only) > 0 || len(r.o.Skip) > 0, Modules: []ModuleReport{}}
-	if err := a.Bytes("README.txt", []byte(readme(r.o.IncludeSealed))); err != nil {
+	if err := a.Bytes("README.txt", []byte(readme(r.o.IncludeSealed, r.NotIncluded))); err != nil {
 		return m, err
 	}
 	if r.core {
@@ -291,6 +379,7 @@ func (r *Request) Write(ctx context.Context, w io.Writer) (m Manifest, err error
 		}
 		switch rep.Status {
 		case StatusNotExported:
+			m.NotIncluded = append(m.NotIncluded, NotIncluded{mod.ID, oneLine(rep.Reason)})
 			m.Warnings = append(m.Warnings, fmt.Sprintf("module %s is NOT in this export: %s", mod.ID, rep.Reason))
 		case StatusExported:
 			if rep.Export != nil {
@@ -304,6 +393,8 @@ func (r *Request) Write(ctx context.Context, w io.Writer) (m Manifest, err error
 			return m, err
 		}
 	}
+	m.NotIncluded = sortParts(m.NotIncluded)
+	m.Complete = len(m.NotIncluded) == 0
 	if err := a.JSON(exportfmt.ManifestName, m); err != nil {
 		return m, err
 	}
@@ -452,12 +543,19 @@ func (s *Service) stateDB() (*sql.DB, error) {
 	return sql.Open("sqlite", "file:"+s.DBPath+"?mode=ro&_pragma=busy_timeout(30000)")
 }
 
-func readme(sealed bool) string {
+func readme(sealed bool, missing []NotIncluded) string {
 	b := &strings.Builder{}
+	if len(missing) > 0 {
+		b.WriteString("THIS EXPORT DOES NOT HOLD EVERYTHING. Not included:\n")
+		for _, p := range missing {
+			b.WriteString("  " + p.ID + ": " + p.Reason + "\n")
+		}
+		b.WriteString("Do not delete the server or its data on the strength of this file.\n\n")
+	}
 	b.WriteString(`Company in a Can: export of your company's data. Format 1 (docs/export.md).
 
-manifest.json            what is in here, and what is not (read its "warnings"). It is the last
-                         entry: an archive without it is incomplete.
+manifest.json            what is in here, and what is not: read "not_included" and "warnings".
+                         It is the last entry: an archive without it was cut off.
 company/company.yaml     the company's configuration
 company/records/         the control plane: accounts, roles, approvals and the audit log
 company/schema.json      the columns of those tables

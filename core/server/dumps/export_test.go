@@ -115,6 +115,13 @@ func TestWrappedExportJob(t *testing.T) {
 		t.Fatal(raw)
 	}
 	script := init[0].Command[2]
+	// Of the mailboxes, whose rows the dump leaves out, only the allowed columns are selected.
+	if want := `SELECT row_to_json(r) FROM (SELECT id, name, email FROM public.mailboxes ORDER BY id) AS r" >/work/reference-mailboxes.jsonl`; !strings.Contains(script, want) {
+		t.Errorf("script lacks %s:\n%s", want, script)
+	}
+	if strings.Count(script, "FROM public.mailboxes") != 1 {
+		t.Errorf("the mailboxes are read more than once:\n%s", script)
+	}
 	for _, want := range []string{"--format=plain", "--exclude-table-data='public.users'", "--exclude-table-data='public.mailboxes'", "--exclude-table-data='*.*token*'", "/work/database.sql"} {
 		if !strings.Contains(script, want) {
 			t.Errorf("script lacks %s:\n%s", want, script)
@@ -132,6 +139,10 @@ func TestWrappedExportJob(t *testing.T) {
 func TestExportRefusals(t *testing.T) {
 	h, _, m := hookFixture(t) // shell script hooks
 	ctx := context.Background()
+	// What is asked beforehand agrees with what running says.
+	if err := h.Exportable(ctx, "wiki"); !errors.Is(err, ErrNoExport) {
+		t.Fatal(err)
+	}
 	if err := h.RunExport(ctx, "wiki", false); !errors.Is(err, ErrNoExport) {
 		t.Fatal(err)
 	}

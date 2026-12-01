@@ -8,7 +8,10 @@ package modbackup
 // credential is blanked.
 
 import (
+	"bytes"
 	"context"
+	"encoding/csv"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -33,8 +36,23 @@ type wrappedRules struct {
 	// holds nothing else. Only it is copied: an application keeps its configuration (with its keys
 	// and database password), sessions and caches elsewhere on the same volume.
 	uploads string
-	note    string
+	// references are columns of left-out tables that are exported nonetheless.
+	references []PGReference
+	note       string
 }
+
+// PGReference names the columns, an allow-list, of a PostgreSQL table whose rows the dump leaves
+// out but other rows refer to by id (the id column is one of them).
+type PGReference struct {
+	Table   string
+	Columns []string
+}
+
+// File is the name, in the work directory, of the table's rows as JSON, one object per line.
+func (r PGReference) File() string { return "reference-" + r.Table + ".jsonl" }
+
+// PGExportReferences returns the left-out tables of a module of which some columns are exported.
+func PGExportReferences(module string) []PGReference { return wrapped[module].references }
 
 var wrapped = map[string]wrappedRules{
 	"analytics": {secretTables: []string{"users", "api_tokens", "sessions", "store"},
@@ -42,7 +60,8 @@ var wrapped = map[string]wrappedRules{
 	"newsletter": {secretTables: []string{"users", "sessions", "settings"}, uploads: ".",
 		note: "Listmonk: a plain SQL pg_dump (load with psql) and the uploads. Accounts, sessions and the settings (which hold the mail relay password) are left out."},
 	"support": {secretTables: []string{"users", "password_resets", "sessions", "options", "mailboxes", "jobs", "failed_jobs"}, uploads: "storage/app",
-		note: "FreeScout: a plain SQL pg_dump (load with psql) and the attachments (storage/app). Agent accounts, mailbox settings (with their passwords), application options and the rest of the volume (configuration, sessions, caches, logs) are left out."},
+		references: []PGReference{{Table: "mailboxes", Columns: []string{"id", "name", "email"}}},
+		note:       "FreeScout: a plain SQL pg_dump (load with psql) and the attachments (storage/app). The id, name and address of each mailbox, which conversations refer to, are in records/mailboxes. Agent accounts, the rest of the mailbox settings (with their passwords), application options and the rest of the volume (configuration, sessions, caches, logs) are left out."},
 }
 
 // secretPatterns are table names that are left out of every wrapped export, whatever the rules say.
@@ -114,6 +133,11 @@ func ExportWrapped(ctx context.Context, w Wrapped, getenv func(string) string, s
 			if err := a.Render("native/database.sql", func(out io.Writer) error { return redactSQL(w.PGDump, out, rules.secretTables) }); err != nil {
 				return err
 			}
+			for _, ref := range rules.references {
+				if err := exportReference(a, filepath.Join(filepath.Dir(w.PGDump), ref.File()), ref, &m); err != nil {
+					return err
+				}
+			}
 		}
 		if copyPath != "" {
 			if err := exportForeign(ctx, a, copyPath, rules, &m); err != nil {
@@ -134,6 +158,70 @@ func ExportWrapped(ctx context.Context, w Wrapped, getenv func(string) string, s
 		fmt.Fprintln(stdout, "export ok")
 	}
 	return err
+}
+
+// exportReference writes the allowed columns of a left-out table as records/<table>.jsonl and
+// .csv, from the JSON lines at file. Anything else in a line is dropped.
+func exportReference(a *exportfmt.Archive, file string, ref PGReference, m *ModuleExport) error {
+	b, err := os.ReadFile(file) //nolint:gosec // the work directory
+	if errors.Is(err, fs.ErrNotExist) {
+		m.Warnings = append(m.Warnings, fmt.Sprintf("table %s was not found: its %s are NOT in this export", ref.Table, strings.Join(ref.Columns, ", ")))
+		return nil
+	} else if err != nil {
+		return err
+	}
+	var jsonl, table bytes.Buffer
+	cw := csv.NewWriter(&table)
+	if err := cw.Write(ref.Columns); err != nil {
+		return err
+	}
+	rows := 0
+	for _, line := range bytes.Split(b, []byte("\n")) {
+		if len(bytes.TrimSpace(line)) == 0 {
+			continue
+		}
+		var row map[string]json.RawMessage
+		if err := json.Unmarshal(line, &row); err != nil {
+			return fmt.Errorf("the rows of table %s cannot be read", ref.Table)
+		}
+		rec := make([]string, len(ref.Columns))
+		jsonl.WriteByte('{')
+		for i, c := range ref.Columns {
+			v, ok := row[c]
+			if !ok {
+				return fmt.Errorf("a row of table %s has no %s", ref.Table, c)
+			}
+			if i > 0 {
+				jsonl.WriteByte(',')
+			}
+			fmt.Fprintf(&jsonl, "%q:%s", c, v)
+			var s string
+			switch {
+			case string(v) == "null":
+			case json.Unmarshal(v, &s) == nil:
+				rec[i] = exportfmt.CSVSafe(s)
+			default:
+				rec[i] = string(v)
+			}
+		}
+		jsonl.WriteString("}\n")
+		if err := cw.Write(rec); err != nil {
+			return err
+		}
+		rows++
+	}
+	cw.Flush()
+	if err := cw.Error(); err != nil {
+		return err
+	}
+	if m.Tables == nil {
+		m.Tables = map[string]int{}
+	}
+	m.Tables[ref.Table] = rows
+	if err := a.Bytes("records/"+ref.Table+".jsonl", jsonl.Bytes()); err != nil {
+		return err
+	}
+	return a.Bytes("records/"+ref.Table+".csv", table.Bytes())
 }
 
 // exportForeign writes every table of a SQLite database whose schema is not ours.
@@ -195,6 +283,7 @@ func exportForeign(ctx context.Context, a *exportfmt.Archive, dbPath string, rul
 		}
 		if len(keep) == 0 || !exportfmt.ValidName("records/"+n+".jsonl") || strings.Contains(n, "/") {
 			t.Skip = "nothing exportable"
+			m.Warnings = append(m.Warnings, fmt.Sprintf("table %s is NOT in this export: nothing in it is exportable (no column this version may and can write, or a name an archive cannot hold)", n))
 		}
 		tables = append(tables, t)
 	}
@@ -238,7 +327,11 @@ func exportVolume(ctx context.Context, a *exportfmt.Archive, dir, uploads string
 			return cerr
 		}
 		if err != nil {
-			if errors.Is(err, fs.ErrNotExist) && p != "." { // also: nothing was ever uploaded
+			if errors.Is(err, fs.ErrNotExist) && p != "." {
+				// Nothing was ever uploaded, or this version looks in the wrong place.
+				if p == uploads {
+					m.Warnings = append(m.Warnings, fmt.Sprintf("the uploads directory %s is not on the volume: no files are in this export (check that nothing was ever uploaded)", uploads))
+				}
 				return nil
 			}
 			return err

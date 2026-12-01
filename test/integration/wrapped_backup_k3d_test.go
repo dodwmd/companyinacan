@@ -206,6 +206,11 @@ func TestWrappedModuleBackupOnK3d(t *testing.T) {
 		}
 	}
 	holds(t, exported, "manifest.json", `"complete": true`)
+	// The mailboxes conversations refer to: id, name and address, nothing of their settings.
+	holds(t, exported, "modules/support/records/mailboxes.jsonl", `"email":"help@`+wrappedDomain+`"`)
+	if got := exported["modules/support/records/mailboxes.csv"]; !strings.HasPrefix(got, "id,name,email\n") {
+		t.Errorf("support: mailboxes.csv: %.200s", got)
+	}
 	// The dumps, with their redactions and left-out rows, still load into an empty database.
 	for id := range wrappedVolumes {
 		db := "export_check_" + id

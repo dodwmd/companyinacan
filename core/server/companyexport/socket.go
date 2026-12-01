@@ -15,12 +15,16 @@ import (
 	"os"
 	"strings"
 	"time"
+
+	"github.com/dodwmd/companyinacan/core/exportfmt"
 )
 
 const (
 	socketPath = "/export"
 	// errorTrailer says why a stream that started did not finish.
 	errorTrailer = "X-Export-Error"
+	// missingHeader names, before the data, each part that will not be in the export.
+	missingHeader = "X-Export-Not-Included"
 	// Timeout bounds a whole export.
 	Timeout = 12 * time.Hour
 )
@@ -95,14 +99,21 @@ func (s *Service) serveSocket(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Content-Type", "application/gzip")
 	w.Header().Set("Trailer", errorTrailer)
+	for _, p := range req.NotIncluded {
+		w.Header().Add(missingHeader, p.ID+": "+p.Reason)
+	}
+	// The caller hears what is missing before the data, which may take long.
+	if err := http.NewResponseController(w).Flush(); err != nil {
+		s.log().Warn("export: the response cannot be flushed", "error", err)
+	}
 	if _, err := req.Write(ctx, w); err != nil {
 		w.Header().Set(errorTrailer, strings.Join(strings.Fields(err.Error()), " "))
 	}
 }
 
 // Fetch asks the can-core listening on socket for an export and copies it to w. It is what
-// `can-core export` runs.
-func Fetch(ctx context.Context, socket string, o Options, w io.Writer) error {
+// `can-core export` runs. What will not be in the export is written to notes before the data.
+func Fetch(ctx context.Context, socket string, o Options, w, notes io.Writer) error {
 	body, err := json.Marshal(socketRequest{IncludeSealed: o.IncludeSealed, Only: o.Only, Skip: o.Skip})
 	if err != nil {
 		return err
@@ -124,6 +135,9 @@ func Fetch(ctx context.Context, socket string, o Options, w io.Writer) error {
 	if resp.StatusCode != http.StatusOK {
 		b, _ := io.ReadAll(io.LimitReader(resp.Body, 2048))
 		return errors.New(strings.TrimSpace(string(b)))
+	}
+	for _, p := range resp.Header.Values(missingHeader) {
+		fmt.Fprintln(notes, exportfmt.NotIncludedPrefix+p)
 	}
 	if _, err := io.Copy(w, resp.Body); err != nil {
 		return fmt.Errorf("the export broke off: %w", err)

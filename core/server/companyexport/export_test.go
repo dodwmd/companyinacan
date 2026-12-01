@@ -39,6 +39,14 @@ func (r *runner) RunExport(_ context.Context, module string, sealed bool) error 
 	return r.run[module]()
 }
 
+// Exportable knows what the fixture's wiki is: a module without an export.
+func (r *runner) Exportable(_ context.Context, module string) error {
+	if module == "wiki" {
+		return errors.Join(dumps.ErrNoExport, errors.New("shell scripts"))
+	}
+	return nil
+}
+
 type fixture struct {
 	s  *Service
 	db *store.DB
@@ -168,13 +176,55 @@ func TestExportOfTheWholeCompany(t *testing.T) {
 	if len(m.Warnings) != 1 || !strings.Contains(m.Warnings[0], "wiki is NOT in this export") || m.Partial {
 		t.Fatalf("%+v", m)
 	}
+	// A module without an export does not fail the export, but the export is not complete and
+	// says what it lacks, in the manifest and in the first file.
 	var inFile Manifest
 	must(t, json.Unmarshal([]byte(files["manifest.json"]), &inFile))
-	if !inFile.Complete || inFile.IncludeSealed {
+	if inFile.Complete || inFile.IncludeSealed || len(inFile.NotIncluded) != 1 || inFile.NotIncluded[0].ID != "wiki" ||
+		!strings.Contains(inFile.NotIncluded[0].Reason, "shell scripts") || strings.Contains(inFile.NotIncluded[0].Reason, "\n") {
 		t.Fatalf("%+v", inFile)
+	}
+	if got := files["README.txt"]; !strings.HasPrefix(got, "THIS EXPORT DOES NOT HOLD EVERYTHING") || !strings.Contains(got, "  wiki: ") {
+		t.Error(got)
+	}
+	if last := f.s.Last(); last == nil || last.Actor != "root" || len(last.NotIncluded) != 1 {
+		t.Errorf("%+v", last)
 	}
 	if got := f.actions(t); got != "root company.export.completed, root company.export" {
 		t.Fatal(got)
+	}
+}
+
+// With every module exportable the export is complete.
+func TestExportWithNothingMissing(t *testing.T) {
+	f := newFixture(t)
+	f.s.Hooks = allExportable{f.r}
+	f.r.run["wiki"] = func() error { return dumps.ErrNoData }
+	archive, _, err := f.export(t, Options{})
+	must(t, err)
+	files, _ := read(t, archive)
+	if got := files["manifest.json"]; !strings.Contains(got, `"complete": true`) || !strings.Contains(got, `"not_included": []`) {
+		t.Error(got)
+	}
+	if strings.Contains(files["README.txt"], "DOES NOT HOLD EVERYTHING") {
+		t.Error(files["README.txt"])
+	}
+}
+
+type allExportable struct{ *runner }
+
+func (allExportable) Exportable(context.Context, string) error { return nil }
+
+func TestPreviewNamesWhatWouldBeMissing(t *testing.T) {
+	f := newFixture(t)
+	got, err := f.s.Preview(context.Background())
+	must(t, err)
+	if len(got) != 1 || got[0].ID != "wiki" || len(f.r.ran) != 0 {
+		t.Fatalf("%+v %v", got, f.r.ran)
+	}
+	f.s.NeverInstalled = func(_ context.Context, id string) bool { return id == "wiki" }
+	if got, err = f.s.Preview(context.Background()); err != nil || len(got) != 0 {
+		t.Fatalf("a module that never held data: %+v %v", got, err)
 	}
 }
 
@@ -185,6 +235,13 @@ func TestExportOfSomeModules(t *testing.T) {
 	files, _ := read(t, archive)
 	if _, ok := files["company/company.yaml"]; ok || !m.Partial || len(f.r.ran) != 1 || !f.r.seen[0] {
 		t.Fatalf("%v %v %+v", f.r.ran, f.r.seen, m)
+	}
+	var left []string
+	for _, p := range m.NotIncluded {
+		left = append(left, p.ID+": "+p.Reason)
+	}
+	if got := strings.Join(left, ", "); m.Complete || got != "core: left out on request, wiki: left out on request, work: left out on request" {
+		t.Fatal(got)
 	}
 	if _, _, err := f.export(t, Options{Skip: []string{"nope"}}); !errors.Is(err, ErrBadRequest) {
 		t.Fatal(err)
@@ -326,16 +383,19 @@ func TestSocket(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error)
 	go func() { done <- f.s.Serve(ctx, l) }()
-	var out bytes.Buffer
-	must(t, Fetch(ctx, path, Options{}, &out))
+	var out, notes bytes.Buffer
+	must(t, Fetch(ctx, path, Options{}, &out, &notes))
+	if got := notes.String(); !strings.HasPrefix(got, exportfmt.NotIncludedPrefix+"wiki: ") || strings.Count(got, "\n") != 1 {
+		t.Fatalf("%q", got)
+	}
 	if files, _ := read(t, out.Bytes()); !strings.Contains(files["manifest.json"], `"created_by": "cli"`) {
 		t.Fatal(files["manifest.json"])
 	}
-	if err := Fetch(ctx, path, Options{Only: []string{"nope"}}, io.Discard); err == nil || !strings.Contains(err.Error(), "no module") {
+	if err := Fetch(ctx, path, Options{Only: []string{"nope"}}, io.Discard, io.Discard); err == nil || !strings.Contains(err.Error(), "no module") {
 		t.Fatal(err)
 	}
 	f.r.run["forms"] = func() error { return errors.New("exit 1") }
-	if err := Fetch(ctx, path, Options{}, io.Discard); err == nil || !strings.Contains(err.Error(), "module forms") {
+	if err := Fetch(ctx, path, Options{}, io.Discard, io.Discard); err == nil || !strings.Contains(err.Error(), "module forms") {
 		t.Fatal("a failure in mid-stream must reach the client", err)
 	}
 	cancel()
@@ -372,7 +432,8 @@ func TestExportFailsWhenAPartCannotBeWritten(t *testing.T) {
 	f.s.Site = func(context.Context) ([]byte, error) { return nil, ErrNoSite }
 	_, m, err := f.export(t, Options{Only: []string{CorePart}})
 	must(t, err)
-	if !m.Complete || !strings.Contains(strings.Join(m.Warnings, " "), ErrNoSite.Error()) {
+	// The modules were left out on request; can-core's own part is in.
+	if (len(m.NotIncluded) > 0 && m.NotIncluded[0].ID == CorePart) || !strings.Contains(strings.Join(m.Warnings, " "), ErrNoSite.Error()) {
 		t.Errorf("%+v", m)
 	}
 }

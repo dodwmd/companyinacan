@@ -170,6 +170,41 @@ func TestExportUsage(t *testing.T) {
 	}
 }
 
+// An export that lacks a module is kept, and says so before and after.
+func TestExportSaysWhatItDoesNotHold(t *testing.T) {
+	archive := func(manifest map[string]any) []byte {
+		var b bytes.Buffer
+		zw := gzip.NewWriter(&b)
+		a := exportfmt.NewArchive(zw, time.Now())
+		if err := errors.Join(a.JSON("manifest.json", manifest), a.Close(), zw.Close()); err != nil {
+			t.Fatal(err)
+		}
+		return b.Bytes()
+	}
+	missing := map[string]any{"complete": false, "not_included": []map[string]string{{"id": "wiki", "reason": "no export yet"}}}
+	fakeExport(t, archive(missing), nil, exportfmt.NotIncludedPrefix+"wiki: no export yet\n")
+	out := filepath.Join(t.TempDir(), "x.tar.gz")
+	code, _, errs := run(t, "export", "--context", "k3d-x", "--out", out)
+	before, after := strings.Index(errs, "WARNING: will not be in this export: wiki: no export yet"), strings.Index(errs, "DOES NOT HOLD EVERYTHING")
+	if code != ExitOK || before < 0 || after < before || !strings.Contains(errs[after:], "wiki: no export yet") {
+		t.Fatalf("%d %s", code, errs)
+	}
+	if _, err := os.Stat(out); err != nil {
+		t.Fatal(err)
+	}
+	// The lines about what is missing are not mistaken for the reason of a failure.
+	fakeExport(t, nil, errors.New("exit status 1"), exportfmt.NotIncludedPrefix+"wiki: no export yet\nerror: can-core says no\n")
+	code, _, errs = run(t, "export", "--context", "k3d-x", "--out", out+".2")
+	if code != ExitFailure || !strings.Contains(errs, "no export was written: error: can-core says no") {
+		t.Fatalf("%d %s", code, errs)
+	}
+	// Incomplete without saying what lacks is not accepted.
+	fakeExport(t, archive(map[string]any{"complete": false}), nil, "")
+	if code, _, errs = run(t, "export", "--context", "k3d-x", "--out", out+".3"); code != ExitFailure {
+		t.Fatalf("%d %s", code, errs)
+	}
+}
+
 // The default file name is kept out of git.
 func TestExportIgnoresItsFiles(t *testing.T) {
 	dir := t.TempDir()

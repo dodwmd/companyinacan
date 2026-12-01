@@ -41,17 +41,16 @@ func (h *KubeHooks) RunExport(ctx context.Context, module string, includeSealed 
 	if err != nil {
 		return err
 	}
+	if err := exportable(module, m); err != nil {
+		return err
+	}
 	var job kube.Object
 	name := fmt.Sprintf("%s%d", exportJobPrefix, time.Now().UnixNano())
 	switch {
 	case m.Hooks.Builtin != nil:
 		job, err = h.builtinExportJob(ctx, name, module, m)
-	case m.Hooks.Command != "":
-		job, err = h.nativeExportJob(ctx, name, module, m, includeSealed)
-	case m.Hooks.Backup == "":
-		return fmt.Errorf("%w: it declares no data hook", ErrNoExport)
 	default:
-		return fmt.Errorf("%w: its data hooks are shell scripts, which have no export yet (use the application's own export)", ErrNoExport)
+		job, err = h.nativeExportJob(ctx, name, module, m, includeSealed)
 	}
 	if err != nil {
 		return err
@@ -67,6 +66,40 @@ func (h *KubeHooks) RunExport(ctx context.Context, module string, includeSealed 
 	}()
 	if err := h.wait(ctx, ns, name); err != nil {
 		return h.explain(ctx, ns, name, err)
+	}
+	return nil
+}
+
+// Exportable reports, without running anything, whether this version can export the module: nil,
+// or an ErrNoExport that says why not.
+func (h *KubeHooks) Exportable(ctx context.Context, module string) error {
+	if !moduleRe.MatchString(module) {
+		return ErrBadName
+	}
+	m, err := h.Manifest(ctx, module)
+	if err != nil {
+		return err
+	}
+	return exportable(module, m)
+}
+
+func exportable(module string, m *config.Module) error {
+	switch {
+	case m.Hooks.Builtin != nil:
+		if _, ok := modbackup.PGExportExcludes(module); !ok {
+			return fmt.Errorf("%w: this version does not know which of its data is secret", ErrNoExport)
+		}
+		if m.Requires.Database == "mariadb" {
+			return fmt.Errorf("%w: can-core cannot dump a MariaDB database", ErrNoExport)
+		}
+	case m.Hooks.Command != "":
+		if commandRe.MatchString(m.Hooks.Command) && m.Requires.Database != "sqlite" {
+			return fmt.Errorf("%w: it requires %q, not SQLite", ErrNoExport, m.Requires.Database)
+		}
+	case m.Hooks.Backup == "":
+		return fmt.Errorf("%w: it declares no data hook", ErrNoExport)
+	default:
+		return fmt.Errorf("%w: its data hooks are shell scripts, which have no export yet (use the application's own export)", ErrNoExport)
 	}
 	return nil
 }
@@ -87,9 +120,6 @@ func asExport(job kube.Object) (pod obj) {
 func (h *KubeHooks) nativeExportJob(ctx context.Context, name, module string, m *config.Module, includeSealed bool) (kube.Object, error) {
 	if !commandRe.MatchString(m.Hooks.Command) {
 		return nil, errors.New("hooks.command does not name a module binary")
-	}
-	if m.Requires.Database != "sqlite" {
-		return nil, fmt.Errorf("%w: it requires %q, not SQLite", ErrNoExport, m.Requires.Database)
 	}
 	ns := "mod-" + module
 	if ok, err := h.hasData(ctx, ns, false); err != nil {
@@ -177,17 +207,25 @@ func pgExportScript(excludes []string) string {
 	return "set -eu\numask 027\n" + pgWait + "pg_dump --format=plain --no-owner --no-privileges" + flags.String() + " >" + pgExportFile + "\n"
 }
 
+// pgReferenceScript writes, as one JSON object per line, the allowed columns of tables whose rows
+// the dump leaves out but other rows refer to by id. Only the named columns are ever selected. A
+// table that is not there writes no file, which the export reports.
+func pgReferenceScript(refs []modbackup.PGReference) string {
+	var b strings.Builder
+	for _, r := range refs {
+		fmt.Fprintf(&b, `has=$(psql -X -tA -v ON_ERROR_STOP=1 -c "SELECT to_regclass('public.%s') IS NOT NULL")
+if [ "$has" = t ]; then
+psql -X -tA -v ON_ERROR_STOP=1 -c "SELECT row_to_json(r) FROM (SELECT %s FROM public.%s ORDER BY id) AS r" >%s/%s
+fi
+`, r.Table, strings.Join(r.Columns, ", "), r.Table, pgWorkDir, r.File())
+	}
+	return b.String()
+}
+
 func (h *KubeHooks) builtinExportJob(ctx context.Context, name, module string, m *config.Module) (kube.Object, error) {
 	b := m.Hooks.Builtin
-	excludes, ok := modbackup.PGExportExcludes(module)
-	if !ok {
-		return nil, fmt.Errorf("%w: this version does not know which of its data is secret", ErrNoExport)
-	}
-	database := m.Requires.Database
-	if database == "mariadb" {
-		return nil, fmt.Errorf("%w: can-core cannot dump a MariaDB database", ErrNoExport)
-	}
-	postgres := database == "postgres"
+	excludes, _ := modbackup.PGExportExcludes(module) // exportable checked that there are rules
+	postgres := m.Requires.Database == "postgres"
 	ns := "mod-" + module
 	if ok, err := h.hasData(ctx, ns, postgres); err != nil {
 		return nil, err
@@ -236,7 +274,7 @@ func (h *KubeHooks) builtinExportJob(ctx context.Context, name, module string, m
 		command = append(command, "--pgdump", pgExportFile)
 		init, _ := pod["initContainers"].([]any)
 		client, _ := init[0].(obj)
-		client["command"] = []any{"/bin/sh", "-c", pgExportScript(excludes)}
+		client["command"] = []any{"/bin/sh", "-c", pgExportScript(excludes) + pgReferenceScript(modbackup.PGExportReferences(module))}
 	}
 	data["command"] = command
 	return job, nil

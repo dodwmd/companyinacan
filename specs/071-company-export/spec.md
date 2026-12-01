@@ -32,6 +32,8 @@ section 6.5, [specs/037](../037-backup-dumps/spec.md), [042](../042-restore/spec
 - **FR-008** Audit entry before data leaves, and one for the outcome. Admin UI: `platform.export`,
   step-up, CSRF.
 - **FR-009** Erased data is absent.
+- **FR-013** The manifest is `complete` only when every installed part is in the archive;
+  `not_included` names the others. They are named before the data (CLI, admin page) and after it.
 - **FR-010** No peer or upward feedback of `people` is exported (D8).
 - **FR-011** `company.yaml` and its recorded edits are redacted by allow-list (D9).
 - **FR-012** Nothing exported lets a withheld or erased value be rebuilt or a guess of it confirmed
@@ -51,6 +53,8 @@ section 6.5, [specs/037](../037-backup-dumps/spec.md), [042](../042-restore/spec
 | D8 | No peer or upward feedback at all: not the requests, the responses or the audit entries of answering, anonymous cycle or not | the recipient may be the subject; repeating the service's thresholds in SQL could drift and show more than the service does |
 | D9 | `company.yaml` is redacted by an allow-list of schema paths; open objects keep their keys only | a deny-list of credential shapes failed twice |
 | D10 | Where rows or values are left out, the unkeyed hashes and sequence numbers that cover them are left out too; the `people` audit log is exported without `seq`, `prev` and `hash` | entries left out of a SHA-256 chain over guessable values were all rebuilt from the export |
+| D11 | A module with no export does not fail the export: it is written without it, with `complete: false` and `not_included` | failing would make the export unusable for every company running wiki, status or crm; a manifest that said complete could lead the owner to destroy data believed to be saved |
+| D12 | Of FreeScout's `mailboxes` the id, name and address are selected, by name, and nothing else | conversations refer to mailboxes by id; the table also holds the mail passwords |
 
 ## Success criteria
 
@@ -62,7 +66,7 @@ section 6.5, [specs/037](../037-backup-dumps/spec.md), [042](../042-restore/spec
 
 - A real server; export Jobs of people, jobs, finance, equity, board and provisioning on a cluster;
   memory and time on large data.
-- wiki, status and crm: their script hooks have no export; the manifest says so.
+- wiki, status and crm: their script hooks have no export (D11).
 - Module data held outside the module (an `s3` files bucket) is listed, not copied.
 - The wrapped applications' secret rules go by table, column and file names and have not been
   audited against every version of their schemas.
