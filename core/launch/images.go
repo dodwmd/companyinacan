@@ -254,6 +254,18 @@ func fileSHA256(path string) (string, error) {
 	return hex.EncodeToString(h.Sum(nil)), nil
 }
 
+// Size is the size of the tarball of a SourceDir image; 0 for anything else.
+func (i Image) Size() int64 {
+	if i.path == "" {
+		return 0
+	}
+	st, err := os.Stat(i.path)
+	if err != nil {
+		return 0
+	}
+	return st.Size()
+}
+
 // Read returns the tarball bytes of a SourceDir image, re-verified against the recorded checksum
 // at the moment of use (the file could have changed since LoadDir).
 func (i Image) Read() ([]byte, error) {

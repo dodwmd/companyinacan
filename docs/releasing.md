@@ -197,6 +197,16 @@ work 0.5.0 and people 0.7.0 (specs/079-hire-leave). Say this in the release note
 - people 0.7.0 no longer adds its default onboarding checklist once the company has another automatic
   onboarding template.
 
+## Upgrade note: the equity of people who leave
+
+equity 0.5.0 (specs/080-equity-leavers). Say this in the release notes:
+
+- The `equity` upgrade **waits for approval**: its manifest now receives `person.status_changed.v1`,
+  `person.offboarded.v1` and `person.erased.v1`. Until it is approved, nothing else of the new `equity` version
+  reaches the server.
+- Nothing is terminated by itself. **Only changes after the approval are listed**: for people already
+  offboarding or former, record the leaving date on their grants as before.
+
 ## Cutting a release
 
 ```sh
@@ -228,10 +238,9 @@ See [SECURITY.md](../SECURITY.md#verifying-a-release) for `cosign verify`, `cosi
 
 Published tags, images and signatures are immutable by policy; a bad release is fixed forward.
 
-- **Operators** roll back by redeploying the previous version (digests of every release are in its notes):
-  `can-core` upgrades are atomic Helm releases; restore data from the pre-upgrade snapshot
-  ([backup-restore.md](backup-restore.md)). Helm does not undo database migrations, which is why `can upgrade`
-  snapshots first.
+- **Operators** upgrade with `can upgrade` ([upgrading.md](upgrading.md)). There is no automatic rollback:
+  database migrations only go forward. Going back means restoring the snapshot `can upgrade` took, with the previous
+  `can` and images (digests of every release are in its notes).
 - **Maintainers**: cut `vX.Y.Z+1` from the last good commit (`git revert` on `main` or a fix) and mark the bad
   release in its GitHub release notes ("do not use, see vX.Y.Z+1"). Mark it as a pre-release or edit the notes;
   do not delete the tag or the images: people may already pin their digests and deleting breaks them silently.

@@ -83,6 +83,8 @@ type Options struct {
 	// CLI supplies the `can` installed on the server (specs/061-can-on-server). Required when
 	// Backup is set and there is a server.
 	CLI canbin.Source
+	// Stamp is recorded on the can-core Deployment; nil records nothing.
+	Stamp *Stamp
 	// Mods are the manifests of the company's modules that could be read, for backup warnings.
 	Mods     map[string]*config.Module
 	Timeouts Timeouts
@@ -138,11 +140,16 @@ type Result struct {
 type PhaseError struct {
 	Phase string
 	Err   error
+	// Resume replaces the `can up` advice for another command.
+	Resume string
 }
 
 func (e *PhaseError) Error() string {
-	return fmt.Sprintf("phase %q failed: %v\n  look:   %s\n  resume: run `can up` again; finished phases are skipped or re-applied harmlessly, nothing is wiped",
-		e.Phase, e.Err, hints[e.Phase])
+	resume := e.Resume
+	if resume == "" {
+		resume = "run `can up` again; finished phases are skipped or re-applied harmlessly, nothing is wiped"
+	}
+	return fmt.Sprintf("phase %q failed: %v\n  look:   %s\n  resume: %s", e.Phase, e.Err, hints[e.Phase], resume)
 }
 
 // Unwrap exposes the cause.
@@ -160,6 +167,8 @@ var hints = map[string]string{
 	PhaseCLI:     "ssh to the server and check /usr/local/bin/can and the free disk space there",
 	PhaseBackup:  "the can binary for the server (--release-manifest, --can-binary or a source checkout with Go); check that the server can reach github.com (pinned restic download) and apt (sqlite3), and the bucket endpoint and credentials; journalctl -u can-backup on the server",
 	PhaseReady:   "kubectl -n can-system get pods; kubectl -n mod-forms get pods",
+
+	PhaseSiteImage: "kubectl -n can-system describe pod -l app.kubernetes.io/name=site",
 }
 
 type runner struct {
@@ -348,7 +357,12 @@ func Run(ctx context.Context, o Options, d Deps) (*Result, error) {
 
 	r.tot = len(steps)
 	// A run in progress is not "ready", whatever an earlier run recorded.
-	if err := d.Store.Mutate(func(s *provider.State) error { delete(launchOf(s).Phases, PhaseReady); return nil }); err != nil {
+	if err := d.Store.Mutate(func(s *provider.State) error {
+		l := launchOf(s)
+		delete(l.Phases, PhaseReady)
+		l.Upgrading = false
+		return nil
+	}); err != nil {
 		return nil, err
 	}
 	for _, s := range steps {
@@ -417,6 +431,11 @@ func (r *runner) images(ctx context.Context) (bool, string, error) {
 	}
 	if r.d.Loader == nil {
 		return false, "", errors.New("no way to reach the server to upload images")
+	}
+	// A load that stops half way has already replaced some tarballs and tags on the server: forget
+	// what it held first, so that whatever is deployed next loads all of its images again.
+	if err := r.d.Store.Mutate(func(s *provider.State) error { launchOf(s).ImagesFingerprint = ""; return nil }); err != nil {
+		return false, "", err
 	}
 	if err := r.d.Loader.Load(ctx, r.o.Images, func(s string) { r.say("      %s", s) }); err != nil {
 		return false, "", err
@@ -574,6 +593,11 @@ func (r *runner) core(ctx context.Context, c CoreOptions) error {
 	if err := r.hostDumpsDir(ctx); err != nil {
 		return err
 	}
+	stamp, err := r.withHighWater(ctx)
+	if err != nil {
+		return err
+	}
+	c.Stamp = stamp
 	m, err := CoreManifests(c)
 	if err != nil {
 		return err
@@ -823,6 +847,9 @@ func Status(ctx context.Context, st *provider.Store, kube Kube) ([]provider.Chec
 	detail := "all phases finished"
 	if !ready {
 		detail = "the last `can up` did not finish; run `can up` again to resume"
+		if s.Launch.Upgrading {
+			detail = "the last `can upgrade` did not finish; run `can upgrade` again to resume (docs/upgrading.md)"
+		}
 	}
 	checks := []provider.Check{{Name: "phases", OK: ready, Detail: detail}}
 	all := ready

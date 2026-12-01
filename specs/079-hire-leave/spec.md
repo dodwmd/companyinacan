@@ -18,7 +18,7 @@ section 4.3 (event catalogue); [012](../012-people-directory/spec.md), [028](../
 | Access ends on the leaving date | Built: `provisioning` leaver, can-core's revocation of tokens and sessions |
 | Offboarding checklist | Only if HR had made a template. **Closed here** |
 | Open issues of a leaver reassigned or flagged | Not built. **Closed here** (flagged) |
-| Equity vesting stops, exercise window starts | Not built ([below](#not-built)) |
+| Equity vesting stops, exercise window starts | Not built here. [080](../080-equity-leavers/spec.md) lists leavers in `equity` for a person to confirm ([below](#not-built)) |
 
 ## User stories
 
@@ -92,9 +92,9 @@ people 0.7.0 (image 0.5.0) carries the default checklist; its manifest widens no
 
 ## Not built
 
-- **Equity**: vesting does not stop and the exercise window does not start by itself. The checklist asks HR to
-  record the leaving date on each grant. The automatic part would be a leaver queue in `equity` that a person
-  confirms, fed by `person.offboarded.v1` through the event receiver `equity` has since specs/076.
+- **Equity** (not in this slice): vesting does not stop and the exercise window does not start by itself, and
+  neither does [080](../080-equity-leavers/spec.md), added since: it lists a leaver's grants in `equity` for a
+  person to confirm. The checklist asks HR to record the leaving date on each grant.
 - Assets and equipment (no module), final timesheet and expense automation in `finance`, reassigning support
   tickets and CRM deals, exporting a leaver's files, retention timers started by leaving.
 - Starting a hire from a signed offer (`offer.accepted.v1`), onboarding tasks as tracker issues, payroll.

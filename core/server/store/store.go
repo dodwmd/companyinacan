@@ -58,6 +58,21 @@ func Open(ctx context.Context, path string) (*DB, error) {
 	return db, nil
 }
 
+// LatestMigration is the highest migration number this build carries.
+func LatestMigration() int {
+	entries, err := migrationFS.ReadDir("migrations")
+	if err != nil {
+		return 0
+	}
+	latest := 0
+	for _, e := range entries {
+		if n, err := strconv.Atoi(strings.SplitN(e.Name(), "_", 2)[0]); err == nil && n > latest {
+			latest = n
+		}
+	}
+	return latest
+}
+
 // SchemaVersion returns the highest applied migration number.
 func (db *DB) SchemaVersion(ctx context.Context) (int, error) {
 	var v sql.NullInt64

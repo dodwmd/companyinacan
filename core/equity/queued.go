@@ -449,8 +449,13 @@ func (s *Service) markExerciseApproved(ctx context.Context, tx *sqlTx, id, appro
 }
 
 // CanEventHandler handles the events can-core delivers to this module (manifest `subscribes`).
+// The people module's events only record who is leaving (leavers.go), with or without the inbox.
 func (s *Service) CanEventHandler() func(context.Context, modclient.Event) error {
 	return func(ctx context.Context, ev modclient.Event) error {
+		switch ev.Type {
+		case evStatusChanged, evOffboarded, evPersonErased:
+			return s.applyPersonEvent(ctx, ev)
+		}
 		d, ok := modapproval.Decode(ev)
 		if !ok || s.pump == nil || (d.Type != apGrant && d.Type != apExercise) {
 			return nil // not ours: nothing to retry

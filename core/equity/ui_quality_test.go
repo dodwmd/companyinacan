@@ -93,7 +93,7 @@ func TestUIMessageCatalogueComplete(t *testing.T) {
 		if f == "ui_messages.go" {
 			continue
 		}
-		for _, m := range regexp.MustCompile(`"((?:err|login|flash|stepup|sched|ticket|nav|ex|home|mine|docs|grant|holder|cap|export|company|identity)\.[a-z_]+)"`).FindAllStringSubmatch(src, -1) {
+		for _, m := range regexp.MustCompile(`"((?:err|login|flash|stepup|sched|ticket|nav|ex|home|mine|docs|grant|holder|cap|export|company|identity|leaver)\.[a-z_]+)"`).FindAllStringSubmatch(src, -1) {
 			need(m[1], f)
 		}
 	}
@@ -105,8 +105,12 @@ func TestUIMessageCatalogueComplete(t *testing.T) {
 		"kind": {"founder", "employee", "investor", "advisor"}, "classkind": {"common", "preferred"},
 		"reason": {"cliff", "instalment", "tranche", "milestone", "acceleration"}, "interval": {"monthly", "quarterly"},
 		"rounding": {"floor", "nearest", "fractional"}, "review": {ReviewUnconfirmedLink, ReviewUnattested, ReviewErasedHolder},
-		"gtype": {"ISO", "NSO", "RSU", "SAR"},
-		"inbox": {modapproval.Queued, modapproval.Pending, modapproval.Refused, modapproval.Approved, modapproval.Rejected},
+		"gtype":   {"ISO", "NSO", "RSU", "SAR"},
+		"lstate":  {LeaverLeaving, LeaverLeft, LeaverStayed, LeaverErased},
+		"lhelp":   {LeaverLeaving, LeaverLeft, LeaverStayed, LeaverErased},
+		"laction": {LeaverTerminate, LeaverActivateOrCancel, LeaverCancel, LeaverCorrect, LeaverEnterDate, LeaverRecorded},
+		"lwarn":   {WarnPendingExercise, WarnExercisedUnvest, WarnDeadlinePassed, WarnFutureDate, WarnAcceleration, WarnDateDiffers, WarnStayed, WarnBeforeVestStart, WarnSAR},
+		"inbox":   {modapproval.Queued, modapproval.Pending, modapproval.Refused, modapproval.Approved, modapproval.Rejected},
 	}
 	for fam, vals := range families {
 		for _, v := range vals {

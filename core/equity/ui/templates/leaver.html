@@ -1,0 +1,70 @@
+{{define "content"}}
+{{$d := .Data}}{{$l := .Data.Leaver}}
+<h1>{{t "leaver.title"}}</h1>
+<p><a href="/company/leavers">{{t "leaver.list_title"}}</a></p>
+<p>{{if $d.Holder}}{{$d.Holder}}{{else}}<code>{{$l.PartyID}}</code>{{end}} <span class="badge">{{label "lstate" $l.State}}</span>{{with $l.LeavingOn}} <span class="muted">{{t "leaver.on" (date .)}}</span>{{end}}</p>
+<p class="notice">{{label "lhelp" $l.State}}</p>
+<p class="hint">{{t "leaver.rehired_note"}}</p>
+{{if $l.Dismissed}}<p class="notice">{{t "leaver.is_dismissed"}}</p>{{end}}
+{{if ne $l.State "stayed"}}
+<form method="get" action="/company/leavers/{{$l.PartyID}}" class="card">
+<p><label for="on">{{t "leaver.date"}}</label><input id="on" type="date" name="on" value="{{$d.Date}}" required></p>
+<p class="hint">{{t "leaver.date_hint"}}</p>
+<p><button type="submit">{{t "leaver.compute"}}</button></p>
+</form>
+{{end}}
+{{with $d.Confirm}}
+<h2>{{t "leaver.confirm_title"}}</h2>
+<form method="post" action="/company/leavers/{{$l.PartyID}}/grants/{{.GrantID}}/terminate" class="card">
+{{template "csrf" $}}
+<input type="hidden" name="revision" value="{{$l.Revision}}">
+<input type="hidden" name="grant_revision" value="{{.GrantRevision}}">
+<input type="hidden" name="termination_date" value="{{.TerminationDate}}">
+<p>{{t "leaver.confirm_what" (date .TerminationDate)}} {{t "mine.grant" .Type (qty .Quantity) (date .GrantDate)}} <code>{{.GrantID}}</code></p>
+<p>{{t "leaver.confirm_figures" (qty .Lapsing) (qty .VestedOpen) (qty .ForCauseForfeits)}}</p>
+{{with .ExerciseBy}}<p>{{t "leaver.exercise_by"}}: {{date .}}</p>{{end}}
+{{range .Warnings}}<p class="notice">{{label "lwarn" .}}</p>{{end}}
+<p><input id="for_cause" type="checkbox" name="for_cause" value="yes"> <label for="for_cause" class="check">{{t "leaver.for_cause"}}</label></p>
+{{template "stepup" $}}
+<p><button type="submit">{{t "leaver.confirm"}}</button></p>
+</form>
+{{end}}
+<h2>{{t "grant.list_title"}}</h2>
+{{range $l.Grants}}
+<section class="card">
+<h3><a href="/company/grants/{{.GrantID}}">{{t "mine.grant" .Type (qty .Quantity) (date .GrantDate)}}</a></h3>
+<p><span class="badge">{{label "gstatus" .Status}}</span> {{label "laction" .Action}}</p>
+{{if .AsOf}}
+<dl class="facts">
+<dt>{{t "leaver.termination_date"}}</dt><dd>{{date .TerminationDate}}</dd>
+<dt>{{t "vest.asof"}}</dt><dd>{{date .AsOf}}</dd>
+<dt>{{t "vest.vested"}}</dt><dd class="num">{{qty .Vested}}</dd>
+<dt>{{t "leaver.lapsing"}}</dt><dd class="num">{{qty .Lapsing}}</dd>
+<dt>{{t "vest.exercised"}}</dt><dd class="num">{{qty .Exercised}}</dd>
+<dt>{{t "leaver.vested_open"}}</dt><dd class="num">{{qty .VestedOpen}}</dd>
+{{with .ExerciseBy}}<dt>{{t "leaver.exercise_by"}}</dt><dd>{{date .}}</dd>{{end}}
+{{if ne .Action "recorded"}}<dt>{{t "leaver.if_for_cause"}}</dt><dd class="num">{{qty .ForCauseForfeits}}</dd>{{end}}
+</dl>
+{{end}}
+{{range .Warnings}}<p class="notice">{{label "lwarn" .}}</p>{{end}}
+{{if .OtherPersonNeeded}}<p class="notice">{{t "leaver.other_person"}}</p>
+{{else if and (eq .Action "terminate") (not $l.Dismissed)}}<p><a href="/company/leavers/{{$l.PartyID}}?on={{.TerminationDate}}&amp;grant={{.GrantID}}">{{t "leaver.review" (date .TerminationDate)}}</a></p>{{end}}
+</section>
+{{else}}<p class="muted">{{t "grant.none"}}</p>
+{{end}}
+{{if $l.Dismissed}}
+<form method="post" action="/company/leavers/{{$l.PartyID}}/reopen" class="card">
+{{template "csrf" .}}
+<input type="hidden" name="revision" value="{{$l.Revision}}">
+<p><button type="submit">{{t "leaver.reopen"}}</button></p>
+</form>
+{{else}}
+<form method="post" action="/company/leavers/{{$l.PartyID}}/dismiss" class="card">
+{{template "csrf" .}}
+<input type="hidden" name="revision" value="{{$l.Revision}}">
+<p>{{t "leaver.dismiss_what"}}</p>
+<p><button type="submit">{{t "leaver.dismiss"}}</button></p>
+</form>
+{{end}}
+<p class="notice">{{$l.Notice}}</p>
+{{end}}

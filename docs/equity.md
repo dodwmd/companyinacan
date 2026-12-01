@@ -201,6 +201,32 @@ cannot be amended (cancel the rest and grant again).
   (a simplification: real plans differ).
 - Milestone achievements and acceleration trigger events are append-only facts recorded separately.
 
+### When someone leaves
+
+[`specs/080-equity-leavers`](../specs/080-equity-leavers/spec.md). Under can-core with the `people` module,
+equity hears who is leaving and lists their grants for `hr` and `admin`: web UI **Leavers**, or
+`GET /v1/leavers`. For each grant it shows, at the directory's leaving date or at one you enter, what has
+vested, what would lapse, what termination for cause would forfeit and the proposed last day to exercise.
+
+- **No event changes a grant.** A termination is recorded only when a person confirms it, grant by grant,
+  with the rules of *terminate*: `hr` or `admin`, and not the holder, creator, an editor, the submitter or
+  any approver (inbox approvers and those they voted for included). The web UI also asks for a recent
+  sign-in.
+- **Check the date.** The one you confirm is recorded, whatever the directory says. If the directory says
+  something new after you looked, or an exercise, milestone or acceleration event of the grant was
+  recorded, the confirmation is refused.
+- **A recorded termination cannot be undone.** If it was wrong, or the person stayed, cancel the grant and
+  draft a new one (it needs approval again). A forfeited or expired grant cannot be cancelled: only a new
+  grant puts it right. Someone who stayed with a termination on record is listed with a warning.
+- A rehired person is a new record in the directory, so the old entry stays until it is dismissed or the
+  holder record is relinked.
+- **Dismiss** a person for whom nothing is to be recorded (rehired as a new directory person, keeps vesting
+  as an advisor). It changes no grant and can be undone.
+- A grant that is approved but not active cannot be terminated, and cancelling it releases all of it, the
+  vested part too: decide with your plan's terms whether to activate it first. Drafts and pending grants are
+  cancelled.
+- Only holder records linked to the person's directory id are found.
+
 ### Approvals inbox
 
 [`specs/076-equity-approvals`](../specs/076-equity-approvals/spec.md). Under can-core **in directory mode**,
@@ -368,6 +394,10 @@ All carry ids and dates only (never names, quantities, prices or valuations); sc
   several instalments between two sweeps give one event.
 - `equity.exercise.recorded.v1`: `exercise_id`, `grant_id`, `stakeholder_id`, `entity_id`,
   `recorded_on`. Emitted when the shares are issued into the ledger.
+
+Received from can-core: `approval.decided.v1` (the inbox, above) and, from `people`,
+`person.status_changed.v1`, `person.offboarded.v1` and `person.erased.v1` ([when someone
+leaves](#when-someone-leaves)).
 
 ## Configuration
 

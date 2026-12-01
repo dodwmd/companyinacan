@@ -3578,6 +3578,313 @@
             "application/json":
               "schema":
                 "$ref": "#/components/schemas/Error"
+  "/v1/leavers":
+    "get":
+      "operationId": "list_leavers"
+      "summary": "hr or admin"
+      "description": "hr or admin. People who are leaving or have left and still have grants to act on, with what would vest and lapse at the leaving date. dismissed=true lists the dismissed ones instead. Requires permission equity.write (coarse); the policy layer decides per caller, record and field."
+      "tags":
+        - "leavers"
+      "parameters":
+        -
+          "name": "dismissed"
+          "in": "query"
+          "required": false
+          "schema":
+            "type": "boolean"
+      "responses":
+        "200":
+          "description": "ok"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/LeaverList"
+        "400":
+          "description": "invalid"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "401":
+          "description": "unauthenticated"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "403":
+          "description": "not permitted, or separation of duties"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "404":
+          "description": "not found, or not visible to the caller"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "409":
+          "description": "conflict with the current state"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "429":
+          "description": "rate limited (failed authentications only)"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+  "/v1/leavers/{id}":
+    "get":
+      "operationId": "get_leaver"
+      "summary": "hr or admin"
+      "description": "hr or admin. One person (id is the directory person id), computed for leaving_on or for the date of the directory. Records nothing about a grant. Requires permission equity.write (coarse); the policy layer decides per caller, record and field."
+      "tags":
+        - "leavers"
+      "parameters":
+        -
+          "name": "id"
+          "in": "path"
+          "required": true
+          "schema":
+            "type": "string"
+        -
+          "name": "leaving_on"
+          "in": "query"
+          "required": false
+          "schema":
+            "type": "string"
+      "responses":
+        "200":
+          "description": "ok"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Leaver"
+        "400":
+          "description": "invalid"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "401":
+          "description": "unauthenticated"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "403":
+          "description": "not permitted, or separation of duties"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "404":
+          "description": "not found, or not visible to the caller"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "409":
+          "description": "conflict with the current state"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "429":
+          "description": "rate limited (failed authentications only)"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+  "/v1/leavers/{id}/grants/{grant}/terminate":
+    "post":
+      "operationId": "confirm_leaver_termination"
+      "summary": "hr or admin"
+      "description": "hr or admin. terminate_grant, refused when the leaver record (revision) or the grant's exercises, milestones or acceleration events (grant_revision) changed since they were read. Requires permission equity.write (coarse); the policy layer decides per caller, record and field."
+      "tags":
+        - "leavers"
+      "parameters":
+        -
+          "name": "id"
+          "in": "path"
+          "required": true
+          "schema":
+            "type": "string"
+        -
+          "name": "grant"
+          "in": "path"
+          "required": true
+          "schema":
+            "type": "string"
+      "requestBody":
+        "required": true
+        "content":
+          "application/json":
+            "schema":
+              "$ref": "#/components/schemas/ConfirmLeaverRequest"
+      "responses":
+        "200":
+          "description": "ok"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Grant"
+        "400":
+          "description": "invalid"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "401":
+          "description": "unauthenticated"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "403":
+          "description": "not permitted, or separation of duties"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "404":
+          "description": "not found, or not visible to the caller"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "409":
+          "description": "conflict with the current state"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "429":
+          "description": "rate limited (failed authentications only)"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+  "/v1/leavers/{id}/dismiss":
+    "post":
+      "operationId": "dismiss_leaver"
+      "summary": "hr or admin"
+      "description": "hr or admin, not the person themself. Takes the person off the list; changes no grant. Requires permission equity.write (coarse); the policy layer decides per caller, record and field."
+      "tags":
+        - "leavers"
+      "parameters":
+        -
+          "name": "id"
+          "in": "path"
+          "required": true
+          "schema":
+            "type": "string"
+      "requestBody":
+        "required": true
+        "content":
+          "application/json":
+            "schema":
+              "$ref": "#/components/schemas/LeaverRevision"
+      "responses":
+        "204":
+          "description": "done"
+        "400":
+          "description": "invalid"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "401":
+          "description": "unauthenticated"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "403":
+          "description": "not permitted, or separation of duties"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "404":
+          "description": "not found, or not visible to the caller"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "409":
+          "description": "conflict with the current state"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "429":
+          "description": "rate limited (failed authentications only)"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+  "/v1/leavers/{id}/reopen":
+    "post":
+      "operationId": "reopen_leaver"
+      "summary": "hr or admin"
+      "description": "hr or admin, not the person themself. Undoes dismiss. Requires permission equity.write (coarse); the policy layer decides per caller, record and field."
+      "tags":
+        - "leavers"
+      "parameters":
+        -
+          "name": "id"
+          "in": "path"
+          "required": true
+          "schema":
+            "type": "string"
+      "requestBody":
+        "required": true
+        "content":
+          "application/json":
+            "schema":
+              "$ref": "#/components/schemas/LeaverRevision"
+      "responses":
+        "204":
+          "description": "done"
+        "400":
+          "description": "invalid"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "401":
+          "description": "unauthenticated"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "403":
+          "description": "not permitted, or separation of duties"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "404":
+          "description": "not found, or not visible to the caller"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "409":
+          "description": "conflict with the current state"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "429":
+          "description": "rate limited (failed authentications only)"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
 "components":
   "securitySchemes":
     "bearer":
@@ -3585,6 +3892,112 @@
       "scheme": "bearer"
       "description": "Service-account token or a user token introspected by can-core."
   "schemas":
+    "LeaverGrant":
+      "type": "object"
+      "additionalProperties": false
+      "properties":
+        "grant_id":
+          "type": "string"
+        "entity_id":
+          "type": "string"
+        "stakeholder_id":
+          "type": "string"
+        "type":
+          "type": "string"
+        "status":
+          "type": "string"
+        "action":
+          "type": "string"
+        "grant_date":
+          "type": "string"
+        "vesting_start":
+          "type": "string"
+        "quantity":
+          "type": "string"
+        "exercised":
+          "type": "string"
+        "reserved":
+          "type": "string"
+        "termination_date":
+          "type": "string"
+        "as_of":
+          "type": "string"
+        "vested":
+          "type": "string"
+        "lapsing":
+          "type": "string"
+        "vested_unexercised":
+          "type": "string"
+        "exercise_by":
+          "type": "string"
+        "for_cause_forfeits":
+          "type": "string"
+        "recorded_termination_date":
+          "type": "string"
+        "recorded_for_cause":
+          "type": "boolean"
+        "warnings":
+          "type": "array"
+          "items":
+            "type": "string"
+        "grant_revision":
+          "type": "string"
+        "other_person_needed":
+          "type": "boolean"
+    "Leaver":
+      "type": "object"
+      "additionalProperties": false
+      "properties":
+        "party_id":
+          "type": "string"
+        "state":
+          "type": "string"
+        "leaving_on":
+          "type": "string"
+        "revision":
+          "type": "integer"
+        "dismissed":
+          "type": "boolean"
+        "grants":
+          "type": "array"
+          "items":
+            "$ref": "#/components/schemas/LeaverGrant"
+        "notice":
+          "type": "string"
+    "LeaverList":
+      "type": "object"
+      "additionalProperties": false
+      "properties":
+        "items":
+          "type": "array"
+          "items":
+            "$ref": "#/components/schemas/Leaver"
+        "truncated":
+          "type": "boolean"
+    "ConfirmLeaverRequest":
+      "type": "object"
+      "required":
+        - "termination_date"
+        - "revision"
+        - "grant_revision"
+      "additionalProperties": false
+      "properties":
+        "termination_date":
+          "type": "string"
+        "for_cause":
+          "type": "boolean"
+        "revision":
+          "type": "integer"
+        "grant_revision":
+          "type": "string"
+    "LeaverRevision":
+      "type": "object"
+      "required":
+        - "revision"
+      "additionalProperties": false
+      "properties":
+        "revision":
+          "type": "integer"
     "Error":
       "type": "object"
       "additionalProperties": false
