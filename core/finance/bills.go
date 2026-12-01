@@ -78,6 +78,7 @@ type Bill struct {
 	// and approved or rejected for a decision not applied).
 	Approval string `json:"approval,omitempty"`
 	editors  []string
+	askers   []string // everyone who asked for its approval
 }
 
 // POMatch compares a purchase order with everything billed against it.
@@ -191,18 +192,18 @@ func (in *NewBill) check() error {
 
 const billCols = `id, vendor_id, supplier_number, po_id, status, currency, project, bill_date, due_date, lines, subtotal_minor, tax_minor,
 	rounding_minor, total_minor, notes, attachment_filename, attachment_content_type, attachment_size, attachment_sha256, vendor_snapshot,
-	editors, created_by, approved_by, approved_at, paid_on, paid_method, paid_reference, paid_by, cancel_reason, version, created_at, updated_at`
+	editors, created_by, approved_by, approved_at, paid_on, paid_method, paid_reference, paid_by, cancel_reason, version, created_at, updated_at, askers`
 
 func scanBill(sc scanner) (*Bill, error) {
 	var b Bill
 	var po, appAt sql.NullInt64
 	var appBy, paidOn, paidBy sql.NullString
-	var lines, snap, editors string
+	var lines, snap, editors, askers string
 	var att Receipt
 	var c, u int64
 	if err := sc.Scan(&b.ID, &b.VendorID, &b.SupplierNumber, &po, &b.Status, &b.Currency, &b.Project, &b.BillDate, &b.DueDate, &lines,
 		&b.SubtotalMinor, &b.TaxMinor, &b.RoundingMinor, &b.TotalMinor, &b.Notes, &att.Filename, &att.ContentType, &att.SizeBytes, &att.SHA256, &snap,
-		&editors, &b.CreatedBy, &appBy, &appAt, &paidOn, &b.PaidMethod, &b.PaidReference, &paidBy, &b.CancelReason, &b.Version, &c, &u); err != nil {
+		&editors, &b.CreatedBy, &appBy, &appAt, &paidOn, &b.PaidMethod, &b.PaidReference, &paidBy, &b.CancelReason, &b.Version, &c, &u, &askers); err != nil {
 		return nil, err
 	}
 	if po.Valid {
@@ -220,6 +221,9 @@ func scanBill(sc scanner) (*Bill, error) {
 	}
 	b.ApprovedBy, b.ApprovedAt, b.PaidOn, b.PaidBy = nullStr(appBy), nullTime(appAt), nullStr(paidOn), nullStr(paidBy)
 	b.CreatedAt, b.UpdatedAt = fromUnix(c), fromUnix(u)
+	if err := json.Unmarshal([]byte(askers), &b.askers); err != nil {
+		return nil, err
+	}
 	if err := json.Unmarshal([]byte(editors), &b.editors); err != nil {
 		return nil, err
 	}
@@ -715,6 +719,9 @@ func (s *Store) UpdateBill(ctx context.Context, a *Principal, id int64, ifMatch 
 		}
 		editors := b.editors
 		if !slices.ContainsFunc(editors, func(x string) bool { return sameSubject(x, a.Subject) }) {
+			if s.pump != nil && b.tooManyToExclude(a.Subject) {
+				return errBillTooManyHands
+			}
 			editors = append(editors, a.Subject)
 		}
 		ej, _ := json.Marshal(editors)
@@ -764,7 +771,7 @@ func (s *Store) applyBillApproval(ctx context.Context, tx dbq, b *Bill, by strin
 // it works only for a bill the engine has approved and finance could not apply then.
 func (s *Store) ApproveBill(ctx context.Context, a *Principal, id int64, ifMatch *int64) (*Bill, error) {
 	return s.withBill(ctx, a, id, ifMatch, func(tx *sql.Tx, b *Bill) error {
-		if err := s.authorizeApproval(withTx(ctx, tx), a, ApprovalRequest{Kind: apBill}, b.involved()...); err != nil {
+		if err := s.authorizeApproval(withTx(ctx, tx), a, ApprovalRequest{Kind: apBill}, b.mayNotApprove()...); err != nil {
 			return err
 		}
 		if b.Status != BillDraft {

@@ -449,7 +449,18 @@ P1 to P3. The meeting shows the issue's status as the tracker has it; unfinished
   the priority are sent: not the action's text, the notes or the agenda. Do not put anything private in the title.
 - The assignee needs a linked account (`sso_subject`), the same one they use in the tracker.
 - Without the connection, 1:1s work as before and a linked item shows its key only.
-- Erasing a person here deletes their 1:1s, not the issues made from them; erase the person in `work` as well.
+- A link typed by hand over a request that was never confirmed is shown instead of it; clearing the link brings
+  the request back, so asking again cannot make a second issue.
+- If the tracker no longer has an issue (deleted, or the tracker restored from an older backup), its key is not
+  shown, because it may now name another issue. Remove the link to ask for a new one.
+- Erasing a person here deletes their 1:1s, not the issues made from them. Do these in order:
+  1. **Before** erasing them here, note their account (`sso_subject` in `GET /v1/people/{id}`): erasure removes it
+     from the record, and `work` needs it.
+  2. In `work`, list the issues made from 1:1s (`GET /v1/issues?q=reporter:can:people`, following
+     `next_cursor`) and edit out titles that name the person, theirs and other people's: erasure does not change
+     titles.
+  3. Erase them in `work` with that account ([work-tracker.md](work-tracker.md#privacy-and-retention)).
+  4. Erase them here.
 
 Not run on a cluster or in the compose stack yet. Details and limits:
 [specs/072](../specs/072-oneonone-action-issues/spec.md).

@@ -41,6 +41,9 @@ type ActionItem struct {
 
 	Work    *ActionWork `json:"work,omitempty"`
 	workRef string
+	// See migration 009.
+	heldRef, askedAssignee, askedDue string
+	refused                          bool
 }
 
 // Meeting is one occurrence. PrivateNotes is set only for the manager of the series; for
@@ -304,7 +307,7 @@ func (s *Service) GetMeeting(ctx context.Context, a Actor, meetingID string) (*M
 	for i := range m.FollowUps {
 		items = append(items, &m.FollowUps[i])
 	}
-	if err := s.refreshWork(ctx, items); err != nil {
+	if err := s.refreshWork(ctx, a.PersonID, items); err != nil {
 		return nil, err
 	}
 	m.FollowUps = slices.DeleteFunc(m.FollowUps, func(it ActionItem) bool { return it.Status != "open" })
@@ -426,7 +429,7 @@ func (s *Service) AddAction(ctx context.Context, a Actor, meetingID, text, assig
 
 // UpdateAction sets status and/or the linked work issue. Either participant. An action whose
 // issue was made from here keeps that link, and its status follows the tracker while the tracker
-// has the issue and is connected.
+// has the issue and is connected; once the tracker no longer has it, the link can be removed.
 func (s *Service) UpdateAction(ctx context.Context, a Actor, actionID string, status, workIssue *string) (*ActionItem, error) {
 	it, err := s.action(ctx, actionID)
 	if err != nil {
@@ -442,38 +445,92 @@ func (s *Service) UpdateAction(ctx context.Context, a Actor, actionID string, st
 	if status != nil && *status != "open" && *status != "done" {
 		return nil, invalid("status must be open or done")
 	}
-	if workIssue != nil {
-		if *workIssue != "" && !issueIDRe.MatchString(*workIssue) {
-			return nil, invalid("work_issue_id has an invalid format")
+	if workIssue != nil && *workIssue != "" && !issueIDRe.MatchString(*workIssue) {
+		return nil, invalid("work_issue_id has an invalid format")
+	}
+	made := it.workRef != "" && it.WorkIssueID != ""
+	if made && workIssue != nil && *workIssue != "" {
+		return nil, errLinkFixed()
+	}
+	// Ask the tracker how the issue stands where the answer decides what may be done. A request
+	// it refused made nothing, so there is nothing to ask about.
+	state := ""
+	if it.workRef != "" && s.work != nil && (!it.refused || it.WorkIssueID != "") &&
+		(status != nil || (workIssue != nil && *workIssue == "")) {
+		asked := *it
+		if err := s.refreshWork(ctx, a.PersonID, []*ActionItem{&asked}); err != nil {
+			return nil, err
 		}
-		if it.workRef != "" && it.WorkIssueID != "" {
-			return nil, conflict("the issue of this action item was made from here; the link cannot be changed")
+		if asked.Work != nil {
+			state = asked.Work.State
 		}
+		if it, err = s.action(ctx, actionID); err != nil {
+			return nil, err
+		}
+		made = it.workRef != "" && it.WorkIssueID != ""
+	}
+	unlink := workIssue != nil && *workIssue == "" && it.workRef != "" && state == WorkGone
+	if made && workIssue != nil && !unlink {
+		if state == WorkUnavailable {
+			return nil, worklink.ErrUnavailable
+		}
+		return nil, errLinkFixed()
 	}
 	if status != nil {
-		if it.workRef != "" && s.work != nil {
-			if err := s.refreshWork(ctx, []*ActionItem{it}); err != nil {
-				return nil, err
-			}
-			switch it.Work.State {
-			case WorkLinked:
-				return nil, conflict("the status of this action item follows %s: change it in the work tracker", it.WorkIssueID)
-			case WorkUnavailable:
-				return nil, worklink.ErrUnavailable
-			}
-		}
-		if _, err := s.db.ExecContext(ctx, `UPDATE action_items SET status = ? WHERE id = ?`, *status, actionID); err != nil {
-			return nil, err
+		switch state {
+		case WorkLinked:
+			return nil, conflict("the status of this action item follows %s: change it in the work tracker", it.WorkIssueID)
+		case WorkUnavailable:
+			return nil, worklink.ErrUnavailable
 		}
 	}
-	if workIssue != nil {
-		// A link typed in replaces a request that was never confirmed.
-		if _, err := s.db.ExecContext(ctx, `UPDATE action_items SET work_issue_id = ?1, work_ref = CASE WHEN ?1 = '' THEN work_ref ELSE '' END WHERE id = ?2`, *workIssue, actionID); err != nil {
-			return nil, err
+	if s.actionHook != nil {
+		s.actionHook()
+	}
+	// What was decided above holds only for the link as it was read: a create or another change
+	// may have run since, so look again in the transaction that writes.
+	if err := s.tx(ctx, func(tx *sqlTx) error {
+		var ref, key string
+		if err := tx.QueryRowContext(ctx, `SELECT work_ref, work_issue_id FROM action_items WHERE id = ?`, actionID).Scan(&ref, &key); err != nil {
+			if errors.Is(err, sql.ErrNoRows) {
+				return ErrNotFound
+			}
+			return err
 		}
+		if ref != it.workRef || key != it.WorkIssueID {
+			return conflict("this action item changed, try again")
+		}
+		if status != nil {
+			if _, err := tx.ExecContext(ctx, `UPDATE action_items SET status = ? WHERE id = ?`, *status, actionID); err != nil {
+				return err
+			}
+		}
+		switch {
+		case unlink:
+			_, err := tx.ExecContext(ctx, `UPDATE action_items SET work_issue_id = '', work_ref = '', held_ref = '', work_refused = 0, asked_assignee = '', asked_due = '' WHERE id = ?`, actionID)
+			return err
+		case workIssue != nil:
+			// A link typed in replaces a request that was never confirmed. Its reference is set
+			// aside, not dropped: the issue may exist, and clearing the link finds it again.
+			_, err := tx.ExecContext(ctx, `UPDATE action_items SET work_issue_id = ?1,
+				work_ref = CASE WHEN ?1 != '' THEN '' WHEN held_ref != '' THEN held_ref ELSE work_ref END,
+				held_ref = CASE WHEN ?1 = '' THEN '' WHEN work_ref != '' THEN work_ref ELSE held_ref END
+				WHERE id = ?2`, *workIssue, actionID)
+			return err
+		}
+		return nil
+	}); err != nil {
+		return nil, err
 	}
 	if it, err = s.action(ctx, actionID); err != nil {
 		return nil, err
 	}
+	if state == WorkGone && !unlink && it.workRef != "" {
+		it.WorkIssueID, it.Work = "", &ActionWork{State: WorkGone} // the key may name another issue by now
+	}
 	return it, s.auditWrite(ctx, a, "write", "meeting:"+meetingID, []string{"actions"})
+}
+
+func errLinkFixed() error {
+	return conflict("the issue of this action item was made from here; the link cannot be changed")
 }

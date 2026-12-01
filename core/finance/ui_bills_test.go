@@ -64,3 +64,16 @@ func TestUIBillHidesAnOrderOutsideScope(t *testing.T) {
 	status(t, scoped.get("/bills/"+bill+"/edit"), 409)
 	mustHave(t, w.writer.get("/bills/"+bill), "PO-00001", "9876.00")
 }
+
+// The new bill form leaves the currency to the order or the vendor, as the API does.
+func TestUINewBillTakesTheVendorsCurrency(t *testing.T) {
+	w := newWorld(t)
+	vr := w.writer.post("/parties", url.Values{"kind": {"vendor"}, "name": {"Tokyo Parts"}, "currency": {"JPY"}})
+	vendor := locID(t, vr.Header().Get("Location"), "/parties/")
+	mustHave(t, w.writer.get("/bills/new"), `name="currency" value=""`)
+	r := w.writer.post("/bills", url.Values{"vendor_id": {vendor}, "supplier_number": {"TP-1"}, "currency": {""}, "bill_date": {"2026-11-01"}, "due_date": {"2026-12-01"},
+		"idem": {"bill-ui-cur-0001"}, "desc": {"Widgets"}, "qty": {"1"}, "price": {"2500"}, "disc": {""}, "tax": {""}, "sku": {""}})
+	status(t, r, 303)
+	page := w.writer.get(r.Header().Get("Location")[:len("/bills/")] + locID(t, r.Header().Get("Location"), "/bills/"))
+	mustHave(t, page, "JPY", "2500")
+}

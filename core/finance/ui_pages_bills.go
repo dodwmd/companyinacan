@@ -1,6 +1,7 @@
 package finance
 
 import (
+	"errors"
 	"net/http"
 	"slices"
 	"strconv"
@@ -134,7 +135,7 @@ func (u *UI) billFormData(c *uiCtx, f *billForm) error {
 
 func (u *UI) billNew(c *uiCtx) error {
 	today := c.today()
-	f := billForm{Idem: session.NewToken()[:32], Rows: blankRows(4), Currency: u.Cfg.BaseCurrency, BillDate: today,
+	f := billForm{Idem: session.NewToken()[:32], Rows: blankRows(4), BillDate: today,
 		DueDate: parseDate(today).AddDate(0, 0, 30).Format(time.DateOnly)}
 	if err := u.billFormData(c, &f); err != nil {
 		return err
@@ -176,9 +177,40 @@ func (u *UI) billEdit(c *uiCtx) error {
 	return nil
 }
 
-func billInput(c *uiCtx) (NewBill, error) {
+// billCurrency is what a bill without a currency is in: its order's, else its vendor's, else the
+// base currency (the API's rule, priceBill). What cannot be read is left to the write to refuse.
+func (u *UI) billCurrency(c *uiCtx, vendorID int64) (string, error) {
+	if id, err := parseID(c.form("po_id")); err == nil {
+		po, err := u.Store.GetPurchaseOrder(c.ctx(), c.p, id)
+		if err == nil {
+			return po.Currency, nil
+		}
+		if !errors.Is(err, ErrNotFound) {
+			return "", err
+		}
+	}
+	v, err := u.Store.GetParty(c.ctx(), c.p, vendorID)
+	switch {
+	case errors.Is(err, ErrNotFound):
+	case err != nil:
+		return "", err
+	case v.Currency != "":
+		return v.Currency, nil
+	}
+	return u.Cfg.BaseCurrency, nil
+}
+
+func (u *UI) billInput(c *uiCtx) (NewBill, error) {
 	var in NewBill
+	vendor, _ := strconv.ParseInt(c.form("vendor_id"), 10, 64)
 	cur := stringsUpper(c.form("currency"))
+	if cur == "" {
+		// The amounts typed are read in this currency, so it is settled here.
+		var err error
+		if cur, err = u.billCurrency(c, vendor); err != nil {
+			return in, err
+		}
+	}
 	if _, ok := CurrencyExponent(cur); !ok {
 		return in, invalid("currency", "unknown currency code")
 	}
@@ -186,7 +218,6 @@ func billInput(c *uiCtx) (NewBill, error) {
 	if err != nil {
 		return in, err
 	}
-	vendor, _ := strconv.ParseInt(c.form("vendor_id"), 10, 64)
 	in = NewBill{VendorID: vendor, SupplierNumber: c.form("supplier_number"), Currency: cur, Project: strings.ToUpper(c.form("project")),
 		BillDate: c.form("bill_date"), DueDate: c.form("due_date"), Notes: c.r.PostForm.Get("notes"), Lines: lines}
 	if v := c.form("po_id"); v != "" {
@@ -219,7 +250,7 @@ func (u *UI) billCreate(c *uiCtx) error {
 	if err != nil {
 		return err
 	}
-	in, err := billInput(c)
+	in, err := u.billInput(c)
 	if err != nil {
 		return err
 	}
@@ -245,7 +276,7 @@ func (u *UI) billUpdate(c *uiCtx) error {
 	if err != nil {
 		return err
 	}
-	in, err := billInput(c)
+	in, err := u.billInput(c)
 	if err != nil {
 		return err
 	}
@@ -291,7 +322,7 @@ func (u *UI) bill(c *uiCtx) error {
 	d.CanCancel = cp.Write && draft
 	d.CanRequest = d.Engine.On && cp.Write && draft && (d.Engine.State == "" || d.Engine.State == modapproval.Rejected)
 	d.CanApprove = cp.Approve && draft && d.Engine.MayApprove()
-	d.ApproveBlock = d.CanApprove && c.selfMade(b.involved()...)
+	d.ApproveBlock = d.CanApprove && c.selfMade(b.mayNotApprove()...)
 	if m := b.PurchaseOrder; m != nil {
 		d.POGone = b.Status == BillApproved && m.Status != PoApproved && m.Status != PoReceived
 	}

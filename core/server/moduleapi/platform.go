@@ -143,7 +143,13 @@ func (s *Server) createApproval(w http.ResponseWriter, r *http.Request, m store.
 		w.Header().Set("Retry-After", "300")
 		httpx.Problem(w, http.StatusTooManyRequests, err.Error())
 	case errors.Is(err, approvals.ErrIdempotencyConflict):
-		httpx.Problem(w, http.StatusConflict, err.Error())
+		// The module's own earlier request: it may have lost the answer, and can cancel it by this ID.
+		w.Header().Set("Content-Type", "application/problem+json")
+		w.WriteHeader(http.StatusConflict)
+		_ = json.NewEncoder(w).Encode(struct {
+			httpx.ProblemDoc
+			ApprovalID string `json:"approval_id"`
+		}{httpx.ProblemDoc{Type: "about:blank", Title: http.StatusText(http.StatusConflict), Status: http.StatusConflict, Detail: err.Error()}, req.ID})
 	case errors.Is(err, approvals.ErrNoPolicy), errors.Is(err, approvals.ErrNoApprover):
 		httpx.Problem(w, http.StatusUnprocessableEntity, err.Error())
 	case errors.Is(err, approvals.ErrResolver):
