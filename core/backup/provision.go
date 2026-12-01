@@ -16,6 +16,9 @@ var ResticSHA256 = map[string]string{
 // HostToolsScript is the shell script that makes sure the backup script's tools exist on the
 // server: sqlite3 (for the k3s datastore copy) and restic 0.17 or newer, installed to dest from
 // the pinned release when missing or older. It exits non-zero (CAN_NO_RESTIC) if it cannot.
+// A failed download is tried again a bounded number of times: GitHub release downloads fail now
+// and then with statuses (618 for one) that `curl --retry` does not treat as transient. A wrong
+// checksum is never retried.
 func HostToolsScript(dest string) string {
 	return fmt.Sprintf(`set -eu
 if ! command -v sqlite3 >/dev/null 2>&1 || ! command -v bzip2 >/dev/null 2>&1; then
@@ -35,7 +38,13 @@ case "$(uname -m)" in
 esac
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
-curl -fsSL --retry 5 -o "$tmp/restic.bz2" "https://github.com/restic/restic/releases/download/v%[2]s/restic_%[2]s_linux_$arch.bz2"
+n=1
+until curl -fsSL -o "$tmp/restic.bz2" "https://github.com/restic/restic/releases/download/v%[2]s/restic_%[2]s_linux_$arch.bz2"; do
+  [ "$n" -lt 5 ] || { echo "CAN_NO_RESTIC: download of restic %[2]s failed $n times" >&2; exit 4; }
+  echo "restic download failed (attempt $n of 5), retrying in $((n * n * 5))s" >&2
+  sleep $((n * n * 5))
+  n=$((n + 1))
+done
 echo "$sum  $tmp/restic.bz2" | sha256sum -c --status - || { echo "CAN_NO_RESTIC: checksum mismatch for restic %[2]s" >&2; exit 4; }
 bzip2 -dc "$tmp/restic.bz2" >"$tmp/restic"
 install -m 0755 "$tmp/restic" %[1]s

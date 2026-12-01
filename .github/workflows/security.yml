@@ -120,6 +120,7 @@ jobs:
           sh scripts/check-release-env_test.sh
           sh scripts/gen-sbom_test.sh
           sh scripts/flaky-hunt_test.sh
+          sh scripts/ci-retry-download_test.sh
           sh dev/footprint/measure_test.sh
 
   release-readiness:
