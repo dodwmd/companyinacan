@@ -346,6 +346,10 @@ func (u *UI) explain(r *http.Request, err error) (int, string, string) {
 		return ue.status, "err.stepup_title", u.msg(ue.key)
 	case errors.As(err, &inv):
 		return http.StatusBadRequest, "err.invalid_title", inv.Msg
+	case errors.Is(err, ErrIdentityUnavailable):
+		return http.StatusServiceUnavailable, "err.unavailable_title", u.msg("err.directory")
+	case errors.Is(err, ErrIdentityRequired):
+		return http.StatusForbidden, "err.forbidden_title", u.msg("err.identity")
 	case errors.Is(err, ErrNotFound):
 		return http.StatusNotFound, "err.not_found_title", u.msg("err.not_found")
 	case errors.Is(err, ErrSeparation):
@@ -375,6 +379,8 @@ type page struct {
 	Authed bool
 	SSO    bool
 	Flash  string
+	// Notice says why steps that need a named person are missing, with a directory.
+	Notice string
 	Data   any
 }
 
@@ -416,6 +422,12 @@ func (u *UI) render(w http.ResponseWriter, r *http.Request, c *uiCtx, status int
 			path = r.URL.Path // an error page must not show which section the path belongs to
 		}
 		pg.Nav = u.nav(path)
+		switch {
+		case c.a.DirectoryDown:
+			pg.Notice = u.msg("err.directory")
+		case c.a.NeedPerson && c.a.PersonID == "":
+			pg.Notice = u.msg("limit.unlinked")
+		}
 		if k := r.URL.Query().Get("ok"); status < 400 && strings.HasPrefix(k, "flash.") {
 			pg.Flash = uiMessagesEN[k]
 		}
@@ -457,7 +469,8 @@ type homeData struct {
 }
 
 func (u *UI) home(c *uiCtx) error {
-	return u.view(c, "home.html", "home.title", homeData{Entity: u.entitySection(), Board: u.boardSection(), Unlinked: u.boardSection() && c.a.PersonID == ""})
+	return u.view(c, "home.html", "home.title", homeData{Entity: u.entitySection(), Board: u.boardSection(),
+		Unlinked: u.boardSection() && c.a.PersonID == "" && !c.a.NeedPerson})
 }
 
 // ---- login and logout ----------------------------------------------------------------------

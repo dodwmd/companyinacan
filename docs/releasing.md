@@ -80,6 +80,20 @@ Say this in the release notes of the first release that has it (specs/068-equity
 - A personal access token carrying `equity.board` is only issued within 10 minutes of a sign-in or
   confirmation (admin UI and API).
 
+## Upgrade note: board and entity 0.4.0
+
+Say this in the release notes of the first release that has it (specs/077-board-directory-link):
+
+- Apply the new `deploy/base` first: the admission policy gains the pairs `board>people` and `entity>people`.
+- The `board` and `entity` modules **both wait for approval**: each may now use the `directory` capability, and the
+  `entity` `officer` and `director` roles each gain a permission. Whoever holds those roles can sign in to the entity
+  web pages once it is applied (officers see every entity): check the assignments first. Platform owners hold every
+  permission, so they gain the entity officer and director roles.
+- Nobody can vote, approve or attest through can-core until `identity: directory` is set for the module and accounts
+  are linked in `people`. Adding the connection to an installed module waits for approval too.
+- A personal access token carrying `board.vote`, `board.approve` or `entity.attest` is only issued within 10 minutes
+  of a sign-in or confirmation.
+
 ## Upgrade note: work 0.3.0
 
 Say this in the release notes of the first release that has it:

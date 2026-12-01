@@ -273,7 +273,7 @@ func (u *UI) minutesDraft(c *uiCtx) error {
 }
 
 type minutesData struct {
-	Unlinked bool // the sign-in names no person, as no can-core one does
+	Unlinked bool // the sign-in names no person
 	Minutes  *Minutes
 	Meeting  *Meeting
 	Caps     MinutesCaps
@@ -282,7 +282,7 @@ type minutesData struct {
 }
 
 func (u *UI) minutesPage(c *uiCtx) error {
-	d := minutesData{Unlinked: c.a.PersonID == ""}
+	d := minutesData{Unlinked: c.a.PersonID == "" && !c.a.NeedPerson}
 	var err error
 	if d.Minutes, err = u.Svc.GetMinutes(c.ctx(), c.a, c.id()); err != nil {
 		return err
@@ -311,14 +311,7 @@ func (u *UI) minutesApprove(c *uiCtx) error {
 		return err
 	}
 	// The page showed one text: an edit made since then must be read before it is approved.
-	shown, err := u.Svc.GetMinutes(c.ctx(), a, c.id())
-	if err != nil {
-		return err
-	}
-	if c.form("shown") != contentHash(shown.ID, shown.Content) {
-		return conflict("the minutes changed since you read them: reload the page and read them again")
-	}
-	m, err := u.Svc.ApproveMinutes(c.ctx(), a, c.id())
+	m, err := u.Svc.ApproveShownMinutes(c.ctx(), a, c.id(), c.form("shown"))
 	if err != nil {
 		return err
 	}
@@ -345,7 +338,7 @@ func (u *UI) myActions(c *uiCtx) error {
 	if err != nil {
 		return err
 	}
-	return u.view(c, "actions.html", "actions.title", actionsData{l, c.a.PersonID == ""})
+	return u.view(c, "actions.html", "actions.title", actionsData{l, c.a.PersonID == "" && !c.a.NeedPerson})
 }
 
 func (u *UI) actionUpdate(c *uiCtx) error {
@@ -389,7 +382,7 @@ type resolutionData struct {
 }
 
 func (u *UI) resolutionPage(c *uiCtx) error {
-	d := resolutionData{Unlinked: c.a.PersonID == ""}
+	d := resolutionData{Unlinked: c.a.PersonID == "" && !c.a.NeedPerson}
 	var err error
 	if d.R, err = u.Svc.GetResolution(c.ctx(), c.a, c.id()); err != nil {
 		return err

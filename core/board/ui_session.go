@@ -160,7 +160,7 @@ func (u *UI) stepUp(c *uiCtx) (Actor, error) {
 	case err != nil:
 		return Actor{}, &uiError{http.StatusForbidden, "stepup.unconfirmed"}
 	}
-	return u.Svc.ResolveActor(c.ctx(), &p)
+	return u.Svc.ResolveActorFresh(c.ctx(), &p) // who the caller is now, not 15 seconds ago
 }
 
 // ---- single sign-on from the admin UI (specs/036-module-ui-sso) ------------------------------

@@ -41,7 +41,7 @@ func newUIEnv(t *testing.T, section string) *uiEnv {
 func (e *uiEnv) login(a Actor) *client {
 	e.t.Helper()
 	tok := "ui-test-token-" + a.Subject
-	e.toks[tok] = Principal(a)
+	e.toks[tok] = Principal{Subject: a.Subject, Roles: a.Roles, PersonID: a.PersonID}
 	c := &client{t: e.t, h: e.h, cookies: map[string]string{}, token: tok}
 	w := c.submit(c.form("/login", "/login"), http.StatusSeeOther, map[string]string{"token": tok})
 	if w.Header().Get("Location") != "/" {

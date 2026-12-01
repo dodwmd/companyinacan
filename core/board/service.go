@@ -55,6 +55,9 @@ type Options struct {
 	Auditor   Auditor
 	Retention map[string]RetentionRule
 	Now       func() time.Time
+	// Directory says which person a caller is (specs/077-board-directory-link). nil: a caller has
+	// the person id the credential carries, which no can-core credential does.
+	Directory Directory
 }
 
 // Service is the application layer: authorisation, storage, audit and events.
@@ -65,8 +68,12 @@ type Service struct {
 	deny       denyLimiter
 	idemMu     sync.Mutex
 	rotateHook func() // tests: runs between reading a value and its compare-and-swap
-	retention  map[string]RetentionRule
-	now        func() time.Time
+	// approveHook: tests: runs between checking minutes and approving them
+	approveHook func()
+	retention   map[string]RetentionRule
+	now         func() time.Time
+	directory   Directory
+	subjects    subjectCache
 }
 
 // Open opens (creating if needed) the database at path and applies migrations.
@@ -86,7 +93,7 @@ func Open(path string, opt Options) (*Service, error) {
 	}
 	obssql.WatchDefault(db)
 	db.SetMaxOpenConns(1) // serialises writes (pool and balance checks rely on it) and keeps idle RAM low
-	s := &Service{db: db, keys: opt.Keyring, audit: opt.Auditor, retention: opt.Retention, now: opt.Now}
+	s := &Service{db: db, keys: opt.Keyring, audit: opt.Auditor, retention: opt.Retention, now: opt.Now, directory: opt.Directory}
 	if s.now == nil {
 		s.now = time.Now
 	}
@@ -273,16 +280,19 @@ func (a Actor) auditID() string {
 	return "sub:" + canonSubject(a.Subject)
 }
 
-// ResolveActor turns an authenticated Principal into an Actor. Roles were filtered by the
-// authenticator; a caller with no known role is blocked by the policy layer.
-func (s *Service) ResolveActor(_ context.Context, p *Principal) (Actor, error) {
-	return Actor{Subject: p.Subject, Roles: p.Roles, PersonID: p.PersonID}, nil
-}
-
-// authorize returns ErrForbidden (and audits the denial) when the policy says no.
+// authorize returns ErrForbidden (and audits the denial) when the policy says no. A refusal only
+// for want of a person says so.
 func (s *Service) authorize(ctx context.Context, a Actor, act Action, f Fact, resource string) error {
 	if !Decide(a, act, f) {
 		s.auditDeny(ctx, a, string(act), resource, nil)
+		linked := a
+		linked.NeedPerson, linked.CanCore = false, false
+		if a.unidentified(act) && Decide(linked, act, f) {
+			if a.DirectoryDown {
+				return ErrIdentityUnavailable
+			}
+			return ErrIdentityRequired
+		}
 		return ErrForbidden
 	}
 	return nil

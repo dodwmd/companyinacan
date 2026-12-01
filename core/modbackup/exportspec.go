@@ -287,7 +287,7 @@ var exportTables = map[string][]table{
 			Sealed: sealed{"sens_reg_number": idAAD("t.id", "reg_number"), "sens_tax_id": idAAD("t.id", "tax_id")}},
 		table{Name: "entity_contacts", Description: "Registered agents and addresses", Columns: "id entity_id kind person_ref effective_from effective_to created_by created_at",
 			Sealed: sealed{"sens_name": idAAD("t.id", "name"), "sens_address": idAAD("t.id", "address")}},
-		table{Name: "register_entries", Description: "Statutory registers", Columns: "seq id entity_id register kind party_ref office title class_ref quantity effective_on resolution_ref corrects_id recorded_by recorded_at attested_by attested_on",
+		table{Name: "register_entries", Description: "Statutory registers", Columns: "seq id entity_id register kind party_ref office title class_ref quantity effective_on resolution_ref corrects_id recorded_by recorded_at attested_by attested_on recorded_person",
 			Sealed: sealed{"sens_detail": idAAD("t.id", "detail")}},
 		plain("filing_obligations", "Filing obligations", "id entity_id name authority first_due_on recurrence lead_days active created_by created_at"),
 		plain("filings", "Filings", "id obligation_id entity_id due_on status filed_on filed_by doc_ref reminders_sent created_at"),
