@@ -13,3 +13,5 @@
 .claude/worktrees/
 /build/
 flaky-hunt-out/
+# `can export` output (never commit)
+company-export-*
