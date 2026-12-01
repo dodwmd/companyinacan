@@ -15,6 +15,7 @@
 <dt>{{t "common.id"}}</dt><dd><code>{{$r.ID}}</code></dd>
 </dl>
 {{if $r.TextWithheld}}<p class="muted">{{t "common.withheld"}}</p>{{else}}<div class="prose card">{{$r.Text}}</div>{{end}}
+{{if and $d.Unlinked (or (eq $r.Status "proposed") $d.Voting)}}<p class="notice">{{t "limit.vote"}}</p>{{end}}
 {{if $r.Voted}}<p class="notice">{{t "res.you_voted"}}</p>{{end}}
 {{if $r.Conflicts}}<h2>{{t "conflicts.title"}}</h2>
 <ul class="list">{{range $r.Conflicts}}<li><code>{{.PersonID}}</code> <span class="badge">{{label "treatment" .Treatment}}</span> <span class="prose">{{.Nature}}</span></li>{{end}}</ul>{{end}}

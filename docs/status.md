@@ -37,8 +37,8 @@ Columns:
 | `jobs` | experimental | CI; resume uploads are refused (same scanner requirement) | yes; browser, with a careers application | unit | unit | unit |
 | `provisioning` | experimental | CI; reads `people` on k3d. **Cannot yet do its job**: connector credentials cannot be supplied | none | unit | unit | **no** |
 | `equity` | experimental | CI | yes; browser (off by default; grant approval needs `equity:board` and directory mode) | unit | unit | unit |
-| `board` | experimental | CI | yes, off by default; **in-process tests only**; a can-core sign-in works only for the secretary and audit viewer, so no voting or minutes approval | unit | unit | unit |
-| `entity` | experimental | CI (its own instance and database) | yes, off by default; **in-process tests only**; officers and directors cannot sign in through can-core | unit | unit | unit |
+| `board` | experimental | CI | yes, off by default; **in-process tests only**; a can-core sign-in works only for the secretary, so no voting or minutes approval | unit | unit | unit |
+| `entity` | experimental | CI (its own instance and database) | yes, off by default; **in-process tests only**; through can-core only the secretary (and the platform owner) can sign in | unit | unit | unit |
 | `analytics` (GoatCounter) | experimental | CI | upstream | CI | CI (can-core's restore operations, not through restic) | **no** |
 | `newsletter` (Listmonk) | experimental | CI | upstream | CI | CI (same) | **no** |
 | `support` (FreeScout, third-party image) | experimental | CI; mailbox and mail from company.yaml, against an in-memory mail server | upstream | CI | CI (same) | **no** |

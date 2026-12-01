@@ -26,6 +26,7 @@
 {{template "csrf" .}}
 <p><label for="member_id">{{t "members.term"}}</label><select id="member_id" name="member_id">{{range $d.Open}}<option value="{{.ID}}">{{.PersonID}} {{label "role" .Role}}</option>{{end}}</select></p>
 <p><label for="end_date">{{t "members.end_date"}}</label><input id="end_date" type="date" name="end_date" value="{{$d.Today}}"></p>
+<p><input id="end-confirm" type="checkbox" name="confirm" value="yes" required> <label for="end-confirm" class="check">{{t "members.end_confirm"}}</label></p>
 <p><button type="submit">{{t "members.end"}}</button></p>
 </form>{{end}}
 {{end}}

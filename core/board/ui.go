@@ -291,6 +291,14 @@ func (c *uiCtx) done(to, flash string) error {
 	return nil
 }
 
+// confirmed refuses a post whose "are you sure" box is not ticked.
+func (c *uiCtx) confirmed() error {
+	if c.form("confirm") != "yes" {
+		return &uiError{http.StatusBadRequest, "stepup.confirm_required"}
+	}
+	return nil
+}
+
 type uiHandler func(c *uiCtx) error
 
 // authed wraps a handler: it needs a live session, the per-subject limit, the CSRF token on unsafe
@@ -501,6 +509,7 @@ func (u *UI) loginPost(w http.ResponseWriter, r *http.Request) {
 	// Valid credentials are never throttled: authenticate first, and only a failure draws on the
 	// per-address budget, so a flood of bad tokens cannot lock out someone with a good one.
 	token := strings.TrimSpace(r.PostForm.Get("token"))
+	r, why := watchRefusal(r)
 	p, err := u.authenticateToken(r, token)
 	if err != nil {
 		if !u.failIP.allow(u.clientHost(r)) {
@@ -508,7 +517,11 @@ func (u *UI) loginPost(w http.ResponseWriter, r *http.Request) {
 			u.loginForm(w, r, http.StatusTooManyRequests, u.msg("login.locked"))
 			return
 		}
-		u.loginForm(w, r, http.StatusUnauthorized, u.msg("login.invalid"))
+		msg := u.msg("login.invalid")
+		if why.noRole {
+			msg = u.noRoleMessage()
+		}
+		u.loginForm(w, r, http.StatusUnauthorized, msg)
 		return
 	}
 	u.sessions.Start(w, r, p, token)

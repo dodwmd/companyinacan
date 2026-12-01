@@ -1,6 +1,7 @@
 package board
 
 import (
+	"context"
 	"errors"
 	"net/http"
 	"net/http/httptest"
@@ -46,7 +47,12 @@ func (u *UI) newSessions() *session.Manager[Principal] {
 		Subject: func(p Principal) string { return p.Subject },
 		Reauth:  u.authenticateToken,
 		Fresh:   u.authenticateNow,
-		SSO:     func() modclient.SessionAPI { return u.Sessions },
+		SSO: func() modclient.SessionAPI {
+			if u.Sessions == nil {
+				return nil
+			}
+			return noteSessions{u.Sessions, m}
+		},
 		Grant: func(subject string, perms []string) (Principal, bool) {
 			p, ok := personalPrincipal(m, subject, perms)
 			if !ok {
@@ -56,6 +62,34 @@ func (u *UI) newSessions() *session.Manager[Principal] {
 		},
 		ValidSubject: canSubjectRe.MatchString,
 	})
+}
+
+// noteSessions notes a redeemed ticket of somebody whose permissions give no role here.
+type noteSessions struct {
+	modclient.SessionAPI
+	module string
+}
+
+func (n noteSessions) RedeemTicket(ctx context.Context, ticket, binding string) (modclient.LaunchSession, error) {
+	ls, err := n.SessionAPI.RedeemTicket(ctx, ticket, binding)
+	if err == nil && ls.Active && len(rolesFromPermissions(n.module, ls.Permissions)) == 0 {
+		noteNoRole(ctx)
+	}
+	return ls, err
+}
+
+// watchRefusal lets the sign-in code of one request say why it refused.
+func watchRefusal(r *http.Request) (*http.Request, *refusal) {
+	why := &refusal{}
+	return r.WithContext(context.WithValue(r.Context(), refusalKey{}, why)), why
+}
+
+// noRoleMessage says who can sign in with a can-core credential.
+func (u *UI) noRoleMessage() string {
+	if u.module() == ModuleEntity {
+		return u.msg("login.no_role_entity")
+	}
+	return u.msg("login.no_role_board")
 }
 
 // authenticateToken runs the Authenticator over a pasted token.
@@ -131,9 +165,15 @@ func (u *UI) stepUp(c *uiCtx) (Actor, error) {
 
 // ---- single sign-on from the admin UI (specs/036-module-ui-sso) ------------------------------
 
-func (u *UI) launchPages(w http.ResponseWriter, r *http.Request) session.LaunchPages {
+func (u *UI) launchPages(w http.ResponseWriter, r *http.Request, why *refusal) session.LaunchPages {
 	return session.LaunchPages{
-		SignIn: func(status int, key string) { u.loginForm(w, r, status, u.msg(key)) },
+		SignIn: func(status int, key string) {
+			msg := u.msg(key)
+			if key == "login.ticket_invalid" && why.noRole {
+				msg = u.noRoleMessage()
+			}
+			u.loginForm(w, r, status, msg)
+		},
 		Confirm: func(status int, v session.TicketView) {
 			u.render(w, r, nil, status, "ticket.html", "ticket.title", v)
 		},
@@ -147,7 +187,7 @@ func (u *UI) ticketPage(w http.ResponseWriter, r *http.Request) {
 		u.renderError(w, r, nil, http.StatusNotFound, "err.not_found_title", u.msg("err.not_found"))
 		return
 	}
-	u.sessions.TicketPage(w, r, u.launchPages(w, r))
+	u.sessions.TicketPage(w, r, u.launchPages(w, r, &refusal{}))
 }
 
 // ticketPost redeems the ticket.
@@ -161,7 +201,8 @@ func (u *UI) ticketPost(w http.ResponseWriter, r *http.Request) {
 		u.renderError(w, r, nil, http.StatusBadRequest, "err.invalid_title", u.msg("err.bad_form"))
 		return
 	}
-	u.sessions.TicketPost(w, r, u.launchPages(w, r), nil, ssoLanding)
+	r, why := watchRefusal(r)
+	u.sessions.TicketPost(w, r, u.launchPages(w, r, why), nil, ssoLanding)
 }
 
 // returnRe is the allowlist for the landing place can-core passes on: a slash, then letters,

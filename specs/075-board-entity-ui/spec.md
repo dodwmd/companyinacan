@@ -34,9 +34,10 @@ No new domain feature, table, migration or API route.
 6. **Sign-in.** A launch ticket from Apps, a can-core personal access token, or a token the configured
    introspection answers for. Service tokens never sign in. The JSON API's authentication is unchanged: it does
    not accept can-core personal access tokens.
-7. **can-core permissions never widen a role** (`canauth.go`): no `admin`; no `audit-viewer` for somebody whose
-   permissions show a narrower role; neither `officer` nor `director` in `entity`, whose permissions are the
-   same. No can-core credential names a directory person.
+7. **Narrowing only ever reduces access** (`canauth.go`). A role is recognised from permissions held, never from
+   one being absent, and only if one of them is declared by that role alone: `board:director`, `board:secretary`,
+   `entity:secretary`. No `admin`, no `audit-viewer`, no `officer`. No can-core credential names a directory person.
+   A test checks every subset of the manifests' permissions.
 8. **Off by default** (`ui.enabled`), routed only with `modules.<id>.expose.ui`, which also switches the pasted
    token sign-in off unless `token_login` is set.
 9. **Registered**: both manifests declare `runtime.web_login` and `runtime.public_ui` (module 0.3.0, image
@@ -44,11 +45,15 @@ No new domain feature, table, migration or API route.
 
 ## Change to the shared conformance suite
 
+`conformance.Module.SoleRole` is for a UI where can-core can give one role only (`entity`): a demotion then ends the
+session instead of leaving a lesser one.
+
 `conformance.Module.StepUpStatus` lets a module answer a confirmed step-up with a redirect (default 200, as
 before). A refused one must now be a 4xx or 5xx (a redirect no longer counts as a refusal).
 
 ## What the UI cannot do
 
+- Through can-core: sign in as audit viewer, officer or entity director.
 - On a stock `can` installation: vote, sign a written consent, approve minutes, attest a register entry. They
   need a directory person (or, for attestation, an officer or director sign-in), which can-core does not provide.
 - Name people: they appear as directory person ids.

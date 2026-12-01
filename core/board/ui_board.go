@@ -111,6 +111,9 @@ func (u *UI) memberAdd(c *uiCtx) error {
 }
 
 func (u *UI) memberEnd(c *uiCtx) error {
+	if err := c.confirmed(); err != nil {
+		return err
+	}
 	if _, err := u.Svc.EndMember(c.ctx(), c.a, c.id(), c.form("member_id"), c.form("end_date")); err != nil {
 		return err
 	}
@@ -216,6 +219,11 @@ func (u *UI) meetingPage(c *uiCtx) error {
 }
 
 func (u *UI) meetingStatus(c *uiCtx) error {
+	if c.form("status") == "cancelled" {
+		if err := c.confirmed(); err != nil {
+			return err
+		}
+	}
 	if _, err := u.Svc.SetMeetingStatus(c.ctx(), c.a, c.id(), c.form("status")); err != nil {
 		return err
 	}
@@ -265,15 +273,16 @@ func (u *UI) minutesDraft(c *uiCtx) error {
 }
 
 type minutesData struct {
-	Minutes *Minutes
-	Meeting *Meeting
-	Caps    MinutesCaps
+	Unlinked bool // the sign-in names no person, as no can-core one does
+	Minutes  *Minutes
+	Meeting  *Meeting
+	Caps     MinutesCaps
 	// Shown identifies the text on the page, so an approval is of what was read.
 	Shown string
 }
 
 func (u *UI) minutesPage(c *uiCtx) error {
-	var d minutesData
+	d := minutesData{Unlinked: c.a.PersonID == ""}
 	var err error
 	if d.Minutes, err = u.Svc.GetMinutes(c.ctx(), c.a, c.id()); err != nil {
 		return err
@@ -367,6 +376,7 @@ func (u *UI) resolutionCreate(c *uiCtx) error {
 }
 
 type resolutionData struct {
+	Unlinked  bool // the sign-in names no person, as no can-core one does
 	R         *Resolution
 	Body      *Body
 	Caps      ResolutionCaps
@@ -379,7 +389,7 @@ type resolutionData struct {
 }
 
 func (u *UI) resolutionPage(c *uiCtx) error {
-	var d resolutionData
+	d := resolutionData{Unlinked: c.a.PersonID == ""}
 	var err error
 	if d.R, err = u.Svc.GetResolution(c.ctx(), c.a, c.id()); err != nil {
 		return err

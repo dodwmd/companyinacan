@@ -22,6 +22,7 @@
 <span class="badge">{{if .Attested}}{{t "register.attested"}} {{date .AttestedOn}}{{else}}{{t "register.unattested"}}{{end}}</span>
 <code>{{.ID}}</code></li>
 {{end}}</ul>{{else}}<p class="muted">{{t "register.empty"}}</p>{{end}}
+{{if and $d.Unlinked $d.Unattested (not $d.Caps.Attest)}}<p class="notice">{{t "limit.attest"}}</p>{{end}}
 {{if and $d.Caps.Attest $d.Unattested}}
 <h2>{{t "register.attest"}}</h2>
 <form method="post" action="/entities/{{$e.ID}}/registers/{{$v.Register}}/attest" class="card">

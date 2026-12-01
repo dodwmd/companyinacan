@@ -62,6 +62,9 @@ type Module struct {
 	// StepUp is set for a module with irreversible actions: it prepares one as the signed-in
 	// administrator and returns where to post it and with what (without the token).
 	StepUp func(t *testing.T, e *Env, b *Browser) (path string, form url.Values)
+	// SoleRole is set when a can-core credential can hold one role only, so that every demotion ends
+	// the session: Demoted must then give nothing, and being sent to sign in counts as a refusal.
+	SoleRole bool
 	// StepUpStatus is the answer to a confirmed one: 200 (0) or a redirect.
 	StepUpStatus int
 }
@@ -286,6 +289,11 @@ var crossSite = map[string][]string{
 	"Origin null alone":   {"Sec-Fetch-Site", "", "Origin", "null"},
 	"Origin null, none":   {"Sec-Fetch-Site", "none", "Origin", "null"},
 	"unparsable Origin":   {"Origin", "https://%zz"},
+}
+
+// signedOut reports whether the answer sends the browser to sign in.
+func signedOut(m *Module, w *httptest.ResponseRecorder) bool {
+	return w.Code == http.StatusSeeOther && w.Header().Get("Location") == m.Prefix+"/login"
 }
 
 // Run runs the whole suite against a module.
@@ -614,12 +622,16 @@ func Run(t *testing.T, m Module) {
 				demote()
 				s.e.Advance(wait + second)
 				for i := 1; i <= 2; i++ {
-					if w := send(); w.Code != http.StatusForbidden && w.Code != http.StatusNotFound {
+					w := send()
+					if m.SoleRole && signedOut(&m, w) {
+						continue
+					}
+					if w.Code != http.StatusForbidden && w.Code != http.StatusNotFound {
 						t.Errorf("request %d after the demotion: %d %.300s", i, w.Code, w.Body)
 					}
 				}
-				if !b.Alive() {
-					t.Error("the demoted person was signed out, so the refusals prove nothing")
+				if alive := b.Alive(); alive == m.SoleRole {
+					t.Errorf("after the demotion the session is alive: %v (a person who keeps a role stays signed in)", alive)
 				}
 			})
 		}
@@ -735,7 +747,13 @@ func Run(t *testing.T, m Module) {
 		}{
 			"fresh sign-in": {ok: true},
 			"revoked":       {after: func(s *suite) { s.e.Core.EndSessions("user:alice") }},
-			"demoted":       {after: func(s *suite) { s.e.Core.SetSessionPermissions("user:alice", m.User) }},
+			"demoted": {after: func(s *suite) {
+				lesser := m.User
+				if m.SoleRole {
+					lesser = m.Demoted
+				}
+				s.e.Core.SetSessionPermissions("user:alice", lesser)
+			}},
 			"stale sign-in": {after: func(s *suite) { s.e.Advance(5*time.Minute + second) }},
 			"unknown time":  {grant: func(g *fakecore.Grant) { g.NoAuthTime = true }},
 		} {
@@ -753,7 +771,8 @@ func Run(t *testing.T, m Module) {
 					tc.after(s)
 				}
 				w := b.Do("POST", path, form)
-				if tc.ok != (w.Code == confirmed) || (!tc.ok && w.Code < 400) {
+				refused := w.Code >= 400 || (m.SoleRole && signedOut(&m, w))
+				if tc.ok != (w.Code == confirmed) || (!tc.ok && !refused) {
 					t.Errorf("status %d: %.300s", w.Code, w.Body)
 				}
 			})

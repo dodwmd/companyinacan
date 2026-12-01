@@ -15,7 +15,7 @@ version: 0.3.0
 # experimental: see the `board` module (same binary). can-core installs `entity` as its own instance
 # with its own database, so rules that need board membership find nothing there. A server-rendered web UI
 # (specs/075-board-entity-ui), off by default, routed only with expose.ui, not run on a cluster. can-core
-# permissions cannot tell an officer from a director, so neither can sign in to it that way.
+# permissions cannot tell an officer, director or audit viewer apart safely, so only the secretary signs in that way.
 # See modules/entity/README.md.
 status: experimental
 provider:

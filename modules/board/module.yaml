@@ -18,7 +18,7 @@ version: 0.3.0
 # generates the keyring and tokens (CI only waits for Ready on k3d). A server-rendered web UI
 # (specs/075-board-entity-ui) ships in the same binary, off by default (ui.enabled), routed only with
 # expose.ui, tested in-process and not on a cluster. A can-core sign-in names no directory person, so voting
-# and approving minutes are not reachable with it. Token introspection, events and the equity approval seam
+# and approving minutes are not reachable with it; audit viewers cannot sign in. Token introspection, events and the equity approval seam
 # are not wired, and `entity` runs as a separate instance. See modules/board/README.md.
 status: experimental
 provider:

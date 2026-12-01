@@ -345,10 +345,10 @@ func TestUIAuthorisation(t *testing.T) {
 		"/minutes/" + mins.ID: {"content": {"x"}},
 		rp + "/propose":       {},
 		mp + "/pack/issue":    {},
-		body + "/members/end": {"member_id": {"mbr_000000000000000000000000"}},
+		body + "/members/end": {"member_id": {"mbr_000000000000000000000000"}, "confirm": {"yes"}},
 		ep + "/documents":     {"title": {"x"}, "doc_ref": {"y"}},
 		ep + "/share-classes": {"class_ref": {"y"}},
-		mp + "/status":        {"status": {"cancelled"}},
+		mp + "/status":        {"status": {"cancelled"}, "confirm": {"yes"}},
 	} {
 		f.Set("csrf", csrf)
 		if w := dir.do("POST", p, f); w.Code != http.StatusForbidden && w.Code != http.StatusNotFound {

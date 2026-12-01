@@ -1,10 +1,13 @@
 package board
 
 // can-core's personal access tokens and launch tickets carry permissions, not role names. This file
-// turns them into the manifest roles of modules/board and modules/entity for the web UI
-// (specs/075-board-entity-ui). A set of permissions never gains more than the role it was assigned:
-// where two roles cannot be told apart, or one role's permissions are contained in those of a role
-// that sees less, nothing wider is granted.
+// turns them into roles of modules/board and modules/entity for the web UI
+// (specs/075-board-entity-ui).
+//
+// A role is only ever inferred from permissions a credential HOLDS, and only where one of them is
+// declared by that role alone. Nothing is inferred from a permission being absent: a person can
+// narrow their own token and an operator can revoke permissions from a role, and neither may ever
+// give more than before.
 
 import (
 	"context"
@@ -25,44 +28,55 @@ var canSubjectRe = regexp.MustCompile(`^user:[A-Za-z0-9_.@-]{1,64}$`)
 
 type canRole struct {
 	role string
-	need []string
-	// never lists permissions that show the holder was given another, narrower role.
-	never []string
+	need []string // all of them
 }
 
-// canRoles are the roles a can-core credential can carry, per module. `admin` and `integration` are
-// not here: they are service roles and come from the static tokens only (knownRoles).
+// canRoles are the roles a can-core credential can carry, per module. Every entry needs a permission
+// that only this role declares in the module manifest (board.vote and board.approve, board.minutes,
+// entity.write), so no part of another role's permissions adds up to it.
 //
-// board: officer, observer and employee are not here either: they see nothing without a directory
-// person id, which no can-core credential carries. A director is, so that the sign-in can say why
-// there is nothing to see. audit-viewer sees every body, so a director, whose permissions contain the
-// audit-viewer's, never gains it.
+// Not here, on purpose:
+//   - admin and integration are service roles and come from the static tokens only (knownRoles);
+//   - audit-viewer sees every body and entity, and its permissions are part of the director's, the
+//     secretary's and (entity) the officer's: it has no permission of its own to be recognised by;
+//   - board officer, observer and employee have none of their own either, and see nothing without a
+//     directory person id, which no can-core credential carries;
+//   - entity officer and director have identical permissions, and an officer sees every entity.
 //
-// entity: officers and directors have identical permissions (read, attest, sensitive-read), so a
-// credential cannot say which it is. An officer sees every entity and a director only their own, so
-// neither is granted, and neither is audit-viewer, whose permissions are a subset of theirs.
+// A board director is here although it too sees nothing without a person id: the sign-in can then say
+// why.
 var canRoles = map[string][]canRole{
 	ModuleBoard: {
 		{role: RoleDirector, need: []string{"board.read", "board.write", "board.vote", "board.approve", "board.sensitive-read", "board.self-read"}},
 		{role: RoleSecretary, need: []string{"board.read", "board.write", "board.minutes", "board.sensitive-read", "board.self-read"}},
-		{role: RoleAuditViewer, need: []string{"board.read", "board.sensitive-read"}, never: []string{"board.write", "board.vote", "board.approve"}},
 	},
 	ModuleEntity: {
 		{role: RoleSecretary, need: []string{"entity.read", "entity.write", "entity.sensitive-read"}},
-		{role: RoleAuditViewer, need: []string{"entity.read", "entity.sensitive-read"}, never: []string{"entity.attest", "entity.write"}},
 	},
 }
 
-// rolesFromPermissions maps can-core permissions to this module's roles.
+// rolesFromPermissions maps can-core permissions to this module's roles. More permissions never give
+// fewer roles, and fewer never give more.
 func rolesFromPermissions(module string, perms []string) []string {
-	has := func(p string) bool { return slices.Contains(perms, p) }
 	var roles []string
 	for _, r := range canRoles[module] {
-		if !slices.ContainsFunc(r.need, func(p string) bool { return !has(p) }) && !slices.ContainsFunc(r.never, has) {
+		if !slices.ContainsFunc(r.need, func(p string) bool { return !slices.Contains(perms, p) }) {
 			roles = append(roles, r.role)
 		}
 	}
 	return roles
+}
+
+// refusal records, for one sign-in request, that the credential was a real person's but opens nothing
+// here, so the page can say that instead of "try again". It grants nothing.
+type refusal struct{ noRole bool }
+
+type refusalKey struct{}
+
+func noteNoRole(ctx context.Context) {
+	if r, ok := ctx.Value(refusalKey{}).(*refusal); ok {
+		r.noRole = true
+	}
 }
 
 // personalPrincipal maps what can-core says about a person to a Principal. It never has a person id.
@@ -102,6 +116,7 @@ func (a *CanAuth) authenticate(r *http.Request, lookup func(context.Context, str
 	}
 	p, ok := personalPrincipal(a.Module, id.Subject, id.Permissions)
 	if !ok {
+		noteNoRole(r.Context())
 		return nil, ErrUnauthenticated
 	}
 	return p, nil

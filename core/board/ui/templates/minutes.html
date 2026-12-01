@@ -7,6 +7,7 @@
 <dt>{{t "common.status"}}</dt><dd><span class="badge">{{label "minstatus" $m.Status}}</span></dd>
 {{if $m.ApprovedOn}}<dt>{{t "minutes.approved_on"}}</dt><dd>{{date $m.ApprovedOn}}</dd>{{end}}
 </dl>
+{{if and $d.Unlinked (eq $m.Status "draft")}}<p class="notice">{{t "limit.approve"}}</p>{{end}}
 {{if $m.ContentHidden}}<p class="muted">{{t "common.withheld"}}</p>{{else}}<div class="prose card">{{$m.Content}}</div>{{end}}
 {{if $d.Caps.Edit}}
 <h2>{{t "minutes.edit"}}</h2>

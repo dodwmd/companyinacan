@@ -275,23 +275,32 @@ operator's approval.
   entry or attestation, dissolving a company, marking a filing) the person ticks a box and types the token again,
   or, from Apps, must have signed in to the admin UI in the last 5 minutes. The API has no such step.
 
-**Who can sign in, and what they can do.** This is the main limit.
+**Who can sign in, and what they can do.** This is the main limit. A can-core credential (an Apps sign-in or a
+personal access token) carries permissions, not role names. A role is recognised only when the credential holds all of
+that role's permissions, including one no other role declares. Nothing is inferred from a missing permission, so
+narrowing a token, or revoking permissions from a role, only ever takes access away.
 
 | Sign-in | What works |
 |---|---|
+| can-core, platform `owner` | holds every permission, so is treated as **board and entity secretary**: reads and records everything a secretary does, sealed fields included. (On board also as a director, which adds nothing without a person) |
 | can-core, `board:secretary` | everything a secretary does; the secretary never votes or approves minutes |
-| can-core, `board:audit-viewer` | read: bodies, decided resolutions, approved minutes |
 | can-core, `board:director` | signs in and sees **nothing of the board**: can-core names no directory person, and membership needs one |
-| can-core, `board:officer`, `observer`, `employee` only | refused: everything they may see needs a directory person |
 | can-core, `entity:secretary` | everything a secretary does |
-| can-core, `entity:audit-viewer` | read |
+| can-core, `board:audit-viewer`, `entity:audit-viewer` | **refused**: the role has no permission of its own, its two are part of the director's and the secretary's |
+| can-core, `board:officer`, `observer`, `employee` | refused: no permission of their own, and all they may see needs a directory person |
 | can-core, `entity:officer`, `entity:director` | **refused**: the two roles carry identical permissions, and an officer sees every entity |
-| can-core, `board:admin`, `entity:admin` only | the `admin` role is never granted to a person here (it comes from the service token) |
+| can-core, `board:admin`, `entity:admin` | refused: the `admin` role is never granted to a person (it comes from the service token) |
+| a token narrowed below a recognised role | refused |
 | a token your introspection endpoint answers with `person_id` | everything the policy allows that person, voting and approval included |
 
+**`expose.ui` switches token sign-in off.** Routing the UI sets `ui.token_login` from
+`modules.<id>.expose.token_login`, which is false unless you set it: the way in is then **Open** on the Apps page, and
+pasted tokens are refused.
+
 can-core does not wire token introspection to this module, so **on a stock `can` installation nobody can vote,
-approve minutes or attest a register entry through the web pages** (or through the API). Closing that needs a
-directory link as `equity` has (specs/057) and a permission that tells an entity officer from a director.
+approve minutes or attest a register entry through the web pages** (or through the API). The pages say so where it
+matters. Closing that needs a directory link as `equity` has (specs/057) and permissions that tell the entity
+officer, director and audit viewer apart.
 
 ## Limits and gaps
 

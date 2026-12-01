@@ -1,9 +1,12 @@
 package board
 
 import (
+	"fmt"
 	"io/fs"
 	"log/slog"
+	"maps"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -41,10 +44,10 @@ func manifestRoles(t *testing.T, module string) map[string][]string {
 func TestCanRolesNeverWiden(t *testing.T) {
 	for module, want := range map[string]map[string][]string{
 		ModuleBoard: {
-			"director": {"director"}, "secretary": {"secretary"}, "audit-viewer": {"audit-viewer"},
-			"officer": nil, "admin": nil, "observer": nil, "employee": nil, "integration": nil,
+			"director": {"director"}, "secretary": {"secretary"},
+			"audit-viewer": nil, "officer": nil, "admin": nil, "observer": nil, "employee": nil, "integration": nil,
 		},
-		ModuleEntity: {"secretary": {"secretary"}, "admin": nil, "officer": nil, "director": nil, "audit-viewer": {"audit-viewer"}},
+		ModuleEntity: {"secretary": {"secretary"}, "admin": nil, "officer": nil, "director": nil, "audit-viewer": nil},
 	} {
 		perms := manifestRoles(t, module)
 		if len(perms) != len(want) {
@@ -55,15 +58,21 @@ func TestCanRolesNeverWiden(t *testing.T) {
 				t.Errorf("%s:%s gives %v, want %v", module, role, got, roles)
 			}
 		}
-	}
-	for _, module := range []string{ModuleBoard, ModuleEntity, "", "equity"} {
-		for _, other := range []string{"board.integrate", "board.admin", "entity.admin", "equity.read"} {
-			if got := rolesFromPermissions(module, []string{other}); len(got) != 0 {
-				t.Errorf("%s: %s alone gives %v", module, other, got)
+		// every recognised role is recognised by a permission that no other role of the module declares
+		for _, cr := range canRoles[module] {
+			own := slices.ContainsFunc(cr.need, func(p string) bool {
+				for other, held := range perms {
+					if other != cr.role && slices.Contains(held, p) {
+						return false
+					}
+				}
+				return true
+			})
+			if !own {
+				t.Errorf("%s:%s is recognised by permissions other roles also carry", module, cr.role)
 			}
 		}
 	}
-	// a permission of the other module is nothing here
 	secretary := manifestRoles(t, ModuleBoard)["secretary"]
 	if got := rolesFromPermissions(ModuleEntity, secretary); len(got) != 0 {
 		t.Error(got)
@@ -71,6 +80,246 @@ func TestCanRolesNeverWiden(t *testing.T) {
 	if p, ok := personalPrincipal(ModuleBoard, "svc-can-core", secretary); ok {
 		t.Error("a service subject became a person", p)
 	}
+}
+
+// reach is everything the policy would allow a caller with these roles and no person id, over every
+// combination of facts.
+func reach(roles []string) []bool {
+	a := Actor{Subject: "user:x", Roles: roles}
+	var out []bool
+	for n := range 1 << 12 {
+		bit := func(i int) bool { return n&(1<<i) != 0 }
+		f := Fact{Member: bit(0), Chair: bit(1), Attended: bit(2), Invited: bit(3), ObserverOf: bit(4), Recused: bit(5),
+			Conflicted: bit(6), Subject: bit(7), Proposer: bit(8), Drafter: bit(9), Self: bit(10), Final: bit(11)}
+		for _, secret := range []bool{false, true} {
+			f.Secret = secret
+			for _, act := range AllActions {
+				out = append(out, Decide(a, act, f))
+			}
+			for _, field := range SensitiveFields {
+				out = append(out, FieldAccess(a, false, field, f), FieldAccess(a, true, field, f))
+			}
+		}
+	}
+	return out
+}
+
+func subsets(perms []string) [][]string {
+	var out [][]string
+	for n := range 1 << len(perms) {
+		var s []string
+		for i, p := range perms {
+			if n&(1<<i) != 0 {
+				s = append(s, p)
+			}
+		}
+		out = append(out, s)
+	}
+	return out
+}
+
+// The property: taking permissions away never adds access. For every subset of each role's
+// permissions the access is within the role's, and for every set of the module's permissions,
+// dropping any one of them gives nothing new.
+func TestNarrowingPermissionsNeverWidensAccess(t *testing.T) {
+	cache := map[string][]bool{}
+	access := func(module string, perms []string) []bool {
+		roles := rolesFromPermissions(module, perms)
+		k := strings.Join(roles, ",")
+		if cache[k] == nil {
+			cache[k] = reach(roles)
+		}
+		return cache[k]
+	}
+	within := func(a, b []bool) bool {
+		for i := range a {
+			if a[i] && !b[i] {
+				return false
+			}
+		}
+		return true
+	}
+	for _, module := range []string{ModuleBoard, ModuleEntity} {
+		var all []string
+		for role, perms := range manifestRoles(t, module) {
+			full := access(module, perms)
+			for _, s := range subsets(perms) {
+				if !within(access(module, s), full) {
+					t.Errorf("%s:%s narrowed to %v reaches more than the role", module, role, s)
+				}
+			}
+			for _, p := range perms {
+				if !slices.Contains(all, p) {
+					all = append(all, p)
+				}
+			}
+		}
+		slices.Sort(all)
+		for _, s := range subsets(all) {
+			with := access(module, s)
+			for i := range s {
+				less := slices.Delete(slices.Clone(s), i, i+1)
+				if !within(access(module, less), with) {
+					t.Fatalf("%s: dropping %s from %v adds access", module, s[i], s)
+				}
+			}
+		}
+	}
+}
+
+// A director who narrows their own token, or whose role an operator has revoked permissions from,
+// gets no further than before: nothing of any record is shown, and the page says why.
+func TestUINarrowedAndRevokedDirectors(t *testing.T) {
+	for module, c := range map[string]struct{ narrowed []string }{
+		ModuleBoard:  {narrowed: []string{"board.read", "board.sensitive-read"}},
+		ModuleEntity: {narrowed: []string{"entity.read", "entity.sensitive-read"}},
+	} {
+		t.Run(module, func(t *testing.T) {
+			core := fakecore.New(t, module)
+			can := core.Client(t)
+			now := time.Date(2026, 3, 10, 9, 0, 0, 0, time.UTC)
+			core.Now = func() time.Time { return now }
+			e := newEnv(t).base()
+			ent := m(e.s.CreateLegalEntity(e.ctx, e.sec, LegalEntityInput{Name: "RESTRICTED Pty", RegNumber: "RESTRICTED-1"}))
+			res := e.proposed(e.meeting(pD1, pD2, pD3), e.sec)
+			ui := &UI{Svc: e.s, Section: module, Auth: &CanAuth{In: &modclient.Introspector{API: can, Now: core.Now}, Module: module}, Sessions: can,
+				Now: core.Now, Log: slog.New(slog.DiscardHandler)}
+			h := ui.Handler()
+			paths := []string{"/bodies", "/bodies/" + e.body.ID, "/resolutions/" + res.ID}
+			if module == ModuleEntity {
+				paths = []string{"/entities", "/entities/" + ent.ID, "/entities/" + ent.ID + "/identifiers"}
+			}
+			director := manifestRoles(t, module)["director"]
+			nothing := func(b *client, when string) {
+				t.Helper()
+				for _, p := range paths {
+					w := b.do("GET", p, nil)
+					for _, secret := range []string{"RESTRICTED", "RESOLVED", "Board of Directors"} {
+						if strings.Contains(w.Body.String(), secret) {
+							t.Errorf("%s: %s shows %q", when, p, secret)
+						}
+					}
+				}
+			}
+			// narrowed tokens: the director's permissions minus any one, and the audit viewer's two
+			narrowed := [][]string{c.narrowed}
+			for i := range director {
+				narrowed = append(narrowed, slices.Delete(slices.Clone(director), i, i+1))
+			}
+			for i, perms := range narrowed {
+				tok := fmt.Sprintf("canpat_narrowed-director-token-%02d", i)
+				core.AddToken(tok, fakecore.Token{Subject: "user:dee", Permissions: perms, Expires: now.AddDate(1, 0, 0)})
+				b := &client{t: t, h: h, cookies: map[string]string{}}
+				w := b.submit(b.form("/login", "/login"), http.StatusUnauthorized, map[string]string{"token": tok})
+				if !strings.Contains(w.Body.String(), "its roles open nothing here") {
+					t.Errorf("%v: refused without saying why", perms)
+				}
+				nothing(b, strings.Join(perms, " "))
+			}
+			// an unknown token is still only "not accepted"
+			b := &client{t: t, h: h, cookies: map[string]string{}}
+			if w := b.submit(b.form("/login", "/login"), http.StatusUnauthorized, map[string]string{"token": "canpat_unknown-000000000000000000"}); !strings.Contains(w.Body.String(), "That token was not accepted.") {
+				t.Error("an unknown token is told about roles")
+			}
+			// a launch ticket of somebody with those permissions is refused with the explanation
+			land := func(b *client, perms []string) *httptest.ResponseRecorder {
+				tk := core.NewTicket(fakecore.Grant{Subject: "user:dee", Name: "Dee", Permissions: perms})
+				b.cookies["can_launch_"+module] = core.Binding(tk)
+				f := parseForms(b.get("/login/ticket?t="+tk, 200))[0]
+				v, err := f.fill(nil)
+				e.must(err)
+				return b.do("POST", f.action, v)
+			}
+			b = &client{t: t, h: h, cookies: map[string]string{}}
+			if w := land(b, c.narrowed); w.Code != http.StatusUnauthorized || !strings.Contains(w.Body.String(), "its roles open nothing here") {
+				t.Errorf("ticket: %d %s", w.Code, textOf(w.Body.String()))
+			}
+			nothing(b, "refused ticket")
+			// a signed-in director (board only: an entity director is refused outright) whose role then loses permissions
+			b = &client{t: t, h: h, cookies: map[string]string{}}
+			w := land(b, director)
+			if module == ModuleEntity {
+				if w.Code != http.StatusUnauthorized {
+					t.Errorf("an entity director signed in: %d", w.Code)
+				}
+				return
+			}
+			if w.Code != http.StatusSeeOther {
+				t.Fatalf("director: %d %s", w.Code, textOf(w.Body.String()))
+			}
+			nothing(b, "director")
+			core.SetSessionPermissions("user:dee", c.narrowed)
+			now = now.Add(2 * time.Minute)
+			if w := b.do("GET", "/", nil); w.Code != http.StatusSeeOther || w.Header().Get("Location") != "/login" {
+				t.Errorf("the session outlived the revocation: %d", w.Code)
+			}
+			nothing(b, "revoked")
+		})
+	}
+}
+
+// The pages say where a stock installation cannot go on.
+func TestUIStockInstallationNotices(t *testing.T) {
+	e := newUIEnv(t, "")
+	e.base()
+	sec := e.login(Actor{Subject: "user:sam", Roles: []string{RoleSecretary}})
+	mt := e.meeting(pD1, pD2, pD3)
+	res := e.proposed(mt, e.sec)
+	if p := sec.get("/resolutions/"+res.ID, 200); !strings.Contains(p, "no director can vote or sign") {
+		t.Error("nothing said before opening the vote")
+	}
+	sec.send("/resolutions/"+res.ID, "/resolutions/"+res.ID+"/open-vote", nil)
+	if p := sec.get("/resolutions/"+res.ID, 200); !strings.Contains(p, "no director can vote or sign") {
+		t.Error("nothing said once voting is open")
+	}
+	e.must(func() error { _, err := e.s.SetMeetingStatus(e.ctx, e.sec, mt.ID, "held"); return err }())
+	mins := m(e.s.DraftMinutes(e.ctx, e.sec, mt.ID, "x"))
+	if p := sec.get("/minutes/"+mins.ID, 200); !strings.Contains(p, "these minutes stay a draft") {
+		t.Error("nothing said about approval")
+	}
+	ent := m(e.s.CreateLegalEntity(e.ctx, e.sec, LegalEntityInput{Name: "E"}))
+	m(e.s.RecordEntry(e.ctx, e.sec, ent.ID, RegDirectors, EntryInput{Kind: "appointed", PartyRef: pD1, Office: "director", EffectiveOn: "2026-01-01"}))
+	if p := sec.get("/entities/"+ent.ID+"/registers/directors", 200); !strings.Contains(p, "entries stay unattested") {
+		t.Error("nothing said about attestation")
+	}
+}
+
+// Cancelling a meeting and ending a term are not undone, so each asks.
+func TestUIConfirmations(t *testing.T) {
+	e := newUIEnv(t, ModuleBoard)
+	e.base()
+	sec := e.login(e.sec)
+	mt := e.meeting()
+	body, mtg := "/bodies/"+e.body.ID, "/meetings/"+mt.ID
+	for _, c := range []struct {
+		from, action, value string
+		set                 map[string]string
+	}{
+		{mtg, mtg + "/status", "cancelled", map[string]string{}},
+		{body, body + "/members/end", "", map[string]string{"end_date": "2026-03-10"}},
+	} {
+		var which []string
+		if c.value != "" {
+			which = []string{c.value}
+		}
+		f := sec.form(c.from, c.action, which...)
+		if _, err := f.fill(c.set); err == nil {
+			t.Errorf("%s: the browser would send it without the tick", c.action)
+		}
+		set := map[string]string{"confirm": "yes"}
+		maps.Copy(set, c.set)
+		v, err := f.fill(set)
+		e.must(err)
+		v.Del("confirm")
+		if w := sec.do("POST", c.action, v); w.Code != http.StatusBadRequest {
+			t.Errorf("%s unconfirmed: %d", c.action, w.Code)
+		}
+	}
+	if e.count(`SELECT (SELECT COUNT(*) FROM meetings WHERE status = 'cancelled') + (SELECT COUNT(*) FROM body_members WHERE end_date IS NOT NULL)`) != 0 {
+		t.Fatal("an unconfirmed post changed something")
+	}
+	sec.submit(sec.form(mtg, mtg+"/status", "cancelled"), http.StatusSeeOther, nil)
+	sec.submit(sec.form(body, body+"/members/end"), http.StatusSeeOther, map[string]string{"end_date": "2026-03-10"})
 }
 
 // conformanceModule describes one of the two UIs to the shared session suite. ids holds the record
@@ -132,7 +381,9 @@ func TestUISecurityConformanceEntity(t *testing.T) {
 	var ids [2]string
 	mod := conformanceModule(ModuleEntity, &ids)
 	roles := manifestRoles(t, ModuleEntity)
-	mod.User, mod.Privileged = roles["audit-viewer"], roles["secretary"]
+	// the secretary is the only role can-core can give here
+	mod.User, mod.Privileged = roles["secretary"], roles["secretary"]
+	mod.SoleRole, mod.Demoted = true, []string{"entity.read", "entity.sensitive-read"}
 	// every session of this module reads other people's records
 	mod.Recheck, mod.PrivilegedRecheck = time.Minute, time.Minute
 	mod.SSORecheck, mod.SSOPrivilegedRecheck = time.Minute, time.Minute
@@ -231,7 +482,7 @@ func TestUIMessageCatalogueComplete(t *testing.T) {
 		if f == "ui_messages.go" {
 			continue
 		}
-		for _, x := range regexp.MustCompile(`"((?:err|login|flash|stepup|ticket|nav|home|entities|entity|ids|register|filings|filing|bodies|body|meeting|minutes|actions|res|voted)\.[a-z_]+)"`).FindAllStringSubmatch(src, -1) {
+		for _, x := range regexp.MustCompile(`"((?:err|login|flash|stepup|ticket|nav|limit|home|entities|entity|ids|register|filings|filing|bodies|body|meeting|minutes|actions|res|voted)\.[a-z_]+)"`).FindAllStringSubmatch(src, -1) {
 			if !strings.HasSuffix(x[1], ".html") {
 				need(x[1], f)
 			}

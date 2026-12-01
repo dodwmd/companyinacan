@@ -13,8 +13,13 @@
 {{if and $d.Caps.Status $d.Scheduled}}
 <div class="actions">
 {{if $d.Started}}<form method="post" action="/meetings/{{$m.ID}}/status" class="inline">{{template "csrf" .}}<input type="hidden" name="status" value="held"><button type="submit">{{t "meetings.held"}}</button></form>{{end}}
-<form method="post" action="/meetings/{{$m.ID}}/status" class="inline">{{template "csrf" .}}<input type="hidden" name="status" value="cancelled"><button type="submit">{{t "meetings.cancel"}}</button></form>
 </div>
+<form method="post" action="/meetings/{{$m.ID}}/status" class="card">
+{{template "csrf" .}}
+<input type="hidden" name="status" value="cancelled">
+<p><input id="cancel-confirm" type="checkbox" name="confirm" value="yes" required> <label for="cancel-confirm" class="check">{{t "meetings.cancel_confirm"}}</label></p>
+<p><button type="submit">{{t "meetings.cancel"}}</button></p>
+</form>
 {{end}}
 <h2>{{t "agenda.title"}}</h2>
 {{if $d.Agenda}}<ol>{{range $d.Agenda}}<li>{{.Title}} <span class="muted">{{label "agenda" .Kind}}</span>{{if .ResolutionID}} <a href="/resolutions/{{.ResolutionID}}">{{t "res.title"}}</a>{{end}}</li>{{end}}</ol>{{else}}<p class="muted">{{t "common.none"}}</p>{{end}}
