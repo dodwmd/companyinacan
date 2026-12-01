@@ -60,7 +60,8 @@ Check before you delete a server, a module or its data on the strength of an exp
   export (since can-core started) did not include.
 - `"complete": true` is about parts, not about every byte: **read the warnings** too (`can export`
   prints them, and they are in `manifest.json`). They name what is missing from within a part, such
-  as files kept in an S3 bucket or a wrapped application's uploads directory that was not found.
+  as files kept in an S3 bucket or a wrapped application's uploads directory that was not found, and
+  every module whose export found no database or volume (status `no-data`).
 - Left out by design, in every export: [what is never in it](#what-is-never-in-it).
 
 ## What is in it

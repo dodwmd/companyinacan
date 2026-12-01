@@ -14,6 +14,7 @@ import (
 	"net/http"
 	"regexp"
 	"slices"
+	"strings"
 
 	"github.com/dodwmd/companyinacan/core/modclient"
 )
@@ -88,6 +89,31 @@ func personalPrincipal(module, subject string, perms []string) (*Principal, bool
 		return nil, false
 	}
 	return &Principal{Subject: subject, Roles: roles, CanCore: true}, true
+}
+
+// withoutCanTokens keeps can-core's personal access tokens from an external introspection endpoint.
+type withoutCanTokens struct{ in *IntrospectAuthenticator }
+
+// Authenticate implements Authenticator.
+func (a withoutCanTokens) Authenticate(r *http.Request) (*Principal, error) {
+	if isCanToken(r) {
+		return nil, ErrUnauthenticated
+	}
+	return a.in.Authenticate(r)
+}
+
+// AuthenticateFresh implements freshAuthenticator.
+func (a withoutCanTokens) AuthenticateFresh(r *http.Request) (*Principal, error) {
+	if isCanToken(r) {
+		return nil, ErrUnauthenticated
+	}
+	return a.in.AuthenticateFresh(r)
+}
+
+// isCanToken goes by the prefix alone: a mistyped or cut token is still can-core's.
+func isCanToken(r *http.Request) bool {
+	tok, ok := bearer(r)
+	return ok && strings.HasPrefix(tok, modclient.TokenPrefix)
 }
 
 // CanAuth authenticates the personal access tokens can-core issues by asking can-core's token

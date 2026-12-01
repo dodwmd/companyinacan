@@ -133,6 +133,8 @@ type Result struct {
 	At          time.Time
 	Actor       string
 	NotIncluded []NotIncluded
+	// covered are the modules the export speaks of: those in it and those it names as not in it.
+	covered map[string]bool
 }
 
 // Manifest is manifest.json, the last entry of an archive.
@@ -307,6 +309,23 @@ func (s *Service) Last() *Result {
 	return s.last
 }
 
+// InstalledSince returns the modules installed now that last says nothing of: they were installed
+// after it, so it holds none of their data.
+func (s *Service) InstalledSince(ctx context.Context, last *Result) ([]string, error) {
+	all, err := s.Modules(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("list modules: %w", err)
+	}
+	var out []string
+	for _, m := range all {
+		if !last.covered[m.ID] && (s.NeverInstalled == nil || !s.NeverInstalled(ctx, m.ID)) {
+			out = append(out, m.ID)
+		}
+	}
+	sort.Strings(out)
+	return out, nil
+}
+
 func sortParts(p []NotIncluded) []NotIncluded {
 	sort.Slice(p, func(i, j int) bool { return p[i].ID < p[j].ID })
 	return p
@@ -335,12 +354,18 @@ func (r *Request) Write(ctx context.Context, w io.Writer) (m Manifest, err error
 			s.log().Error("export failed", "error", err)
 		} else {
 			status := map[string]any{}
+			covered := map[string]bool{}
 			for _, mod := range m.Modules {
 				status[mod.ID] = mod.Status
+				// A skipped one held nothing then; installed later, it is new to this export.
+				covered[mod.ID] = mod.Status != StatusSkipped
+			}
+			for _, p := range m.NotIncluded {
+				covered[p.ID] = true
 			}
 			detail["modules"] = status
 			s.mu.Lock()
-			s.last = &Result{At: m.CreatedAt, Actor: r.o.Actor, NotIncluded: m.NotIncluded}
+			s.last = &Result{At: m.CreatedAt, Actor: r.o.Actor, NotIncluded: m.NotIncluded, covered: covered}
 			s.mu.Unlock()
 		}
 		if _, aerr := s.Audit.Append(context.WithoutCancel(ctx), audit.Entry{Actor: r.o.Actor, Action: action, Target: "company", Detail: detail}); aerr != nil {
@@ -362,9 +387,6 @@ func (r *Request) Write(ctx context.Context, w io.Writer) (m Manifest, err error
 	a := exportfmt.NewArchive(zw, now)
 	m = Manifest{Format: exportfmt.FormatVersion, NotIncluded: append([]NotIncluded{}, r.excluded...), Company: s.Company, CreatedAt: now, CreatedBy: r.o.Actor, CanCore: s.Version,
 		IncludeSealed: r.o.IncludeSealed, Partial: len(r.o.Only) > 0 || len(r.o.Skip) > 0, Modules: []ModuleReport{}}
-	if err := a.Bytes("README.txt", []byte(readme(r.o.IncludeSealed, r.NotIncluded))); err != nil {
-		return m, err
-	}
 	if r.core {
 		warnings, err := s.writeCore(ctx, a, core)
 		if err != nil {
@@ -381,6 +403,10 @@ func (r *Request) Write(ctx context.Context, w io.Writer) (m Manifest, err error
 		case StatusNotExported:
 			m.NotIncluded = append(m.NotIncluded, NotIncluded{mod.ID, oneLine(rep.Reason)})
 			m.Warnings = append(m.Warnings, fmt.Sprintf("module %s is NOT in this export: %s", mod.ID, rep.Reason))
+		case StatusNoData:
+			// Right for a module that was never used, wrong for one whose database is not where
+			// its export looks: only a person can tell.
+			m.Warnings = append(m.Warnings, fmt.Sprintf("module %s: nothing of it is in this export, %s. If it should hold data, do not rely on this export for it", mod.ID, rep.Reason))
 		case StatusExported:
 			if rep.Export != nil {
 				for _, warn := range rep.Export.Warnings {
@@ -395,6 +421,10 @@ func (r *Request) Write(ctx context.Context, w io.Writer) (m Manifest, err error
 	}
 	m.NotIncluded = sortParts(m.NotIncluded)
 	m.Complete = len(m.NotIncluded) == 0
+	// Written once every module has answered, so that its list is the manifest's.
+	if err := a.Bytes("README.txt", []byte(readme(r.o.IncludeSealed, m.NotIncluded))); err != nil {
+		return m, err
+	}
 	if err := a.JSON(exportfmt.ManifestName, m); err != nil {
 		return m, err
 	}
@@ -445,7 +475,7 @@ func (s *Service) module(ctx context.Context, a *exportfmt.Archive, mod store.Mo
 		rep.Export = report
 		return rep, nil
 	case errors.Is(err, dumps.ErrNoData):
-		rep.Status, rep.Reason = StatusNoData, "it has no database or volume"
+		rep.Status, rep.Reason = StatusNoData, "its export found no database or volume"
 		return rep, nil
 	case errors.Is(err, dumps.ErrNoExport):
 		rep.Status, rep.Reason = StatusNotExported, err.Error()

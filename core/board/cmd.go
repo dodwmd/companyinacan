@@ -176,6 +176,12 @@ func newWebUI(cfg *Config, svc *Service, auth MultiAuth, can *modclient.Client, 
 		NoTokenLogin: !cfg.UI.tokenLogin()}
 	chain := append(MultiAuth{}, auth...)
 	if can != nil {
+		// A pasted can-core token is can-core's alone: it is never shown to an external endpoint.
+		for i, a := range chain {
+			if in, ok := a.(*IntrospectAuthenticator); ok {
+				chain[i] = withoutCanTokens{in}
+			}
+		}
 		if section != "" {
 			chain = append(chain, &CanAuth{In: &modclient.Introspector{API: can}, Module: section})
 		}
