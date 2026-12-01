@@ -75,6 +75,12 @@ func (e *leaverEnv) listed() []Leaver {
 	return m(e.s.Leavers(e.ctx, e.hr2, false)).Items
 }
 
+// rev is the grant's revision as it is now.
+func (e *leaverEnv) rev(grant string) string {
+	e.t.Helper()
+	return m(grantRevision(e.ctx, e.s.db, m(e.s.loadGrant(e.ctx, e.s.db, grant))))
+}
+
 // records is every row an event must never touch.
 func (e *leaverEnv) records() string {
 	e.t.Helper()
@@ -154,7 +160,7 @@ func TestLeaverFiguresAtTheBoundaries(t *testing.T) {
 	}
 	// the directory's date is the default, and the figures agree with the recorded termination
 	proposed := e.look("").Grants[0]
-	if proposed.AsOf != "2027-02-15" {
+	if proposed.TerminationDate != "2027-02-15" || proposed.AsOf != "2027-02-20" {
 		t.Fatalf("proposed as of %s", proposed.AsOf)
 	}
 	// an exercise in progress shows
@@ -164,7 +170,7 @@ func TestLeaverFiguresAtTheBoundaries(t *testing.T) {
 	if g.Reserved != q(100) || !slices.Contains(g.Warnings, WarnPendingExercise) || !slices.Contains(g.Warnings, WarnExercisedUnvest) {
 		t.Fatalf("reserved %s warnings %v (%s)", g.Reserved, g.Warnings, ex)
 	}
-	got := m(e.s.ConfirmLeaverTermination(e.ctx, e.hr2, personEve, e.grant, "2027-02-15", false, e.look("").Revision))
+	got := m(e.s.ConfirmLeaverTermination(e.ctx, e.hr2, personEve, e.grant, "2027-02-15", false, e.look("").Revision, e.rev(e.grant)))
 	if got.TerminationDate != "2027-02-15" || got.Status != GrantActive {
 		t.Fatalf("grant = %+v", got)
 	}
@@ -176,7 +182,7 @@ func TestLeaverFiguresAtTheBoundaries(t *testing.T) {
 		t.Fatalf("still listed after the confirmation: %d", n)
 	}
 	rec := e.look("2027-01-01").Grants[0] // a recorded date is what the figures are for, whatever is asked
-	if rec.Action != LeaverRecorded || rec.AsOf != "2027-02-15" || rec.Vested != q(1300) || rec.ForCauseForfeits != 0 {
+	if rec.Action != LeaverRecorded || rec.TerminationDate != "2027-02-15" || rec.Vested != q(1300) || rec.ForCauseForfeits != 0 {
 		t.Fatalf("recorded = %+v", rec)
 	}
 }
@@ -202,7 +208,7 @@ func TestLeaverExerciseDeadlineStopsAtExpiryAndOtherStatuses(t *testing.T) {
 	if g := by[draft]; g.Action != LeaverCancel || g.AsOf != "" || g.Vested != 0 {
 		t.Errorf("draft = %+v", g)
 	}
-	if _, err := e.s.ConfirmLeaverTermination(e.ctx, e.hr2, personEve, short, "2027-02-15", false, 1); !errors.Is(err, ErrConflict) {
+	if _, err := e.s.ConfirmLeaverTermination(e.ctx, e.hr2, personEve, short, "2027-02-15", false, 1, e.rev(short)); !errors.Is(err, ErrConflict) {
 		t.Errorf("terminating a grant that is not active = %v", err)
 	}
 }
@@ -222,7 +228,7 @@ func TestLeaverAuthorisationAndSeparationOfDuties(t *testing.T) {
 		if _, err := e.s.Leaver(e.ctx, a, personEve, ""); !errors.Is(err, ErrForbidden) {
 			t.Errorf("%s reads: %v", name, err)
 		}
-		if _, err := e.s.ConfirmLeaverTermination(e.ctx, a, personEve, e.grant, "2027-02-15", false, rev); !errors.Is(err, ErrForbidden) {
+		if _, err := e.s.ConfirmLeaverTermination(e.ctx, a, personEve, e.grant, "2027-02-15", false, rev, e.rev(e.grant)); !errors.Is(err, ErrForbidden) {
 			t.Errorf("%s confirms: %v", name, err)
 		}
 		if err := e.s.DismissLeaver(e.ctx, a, personEve, rev, false); !errors.Is(err, ErrForbidden) {
@@ -235,7 +241,7 @@ func TestLeaverAuthorisationAndSeparationOfDuties(t *testing.T) {
 	}
 	grantorAdmin := Actor{Subject: e.board.Subject, Roles: []string{RoleAdmin}}
 	for name, a := range map[string]Actor{"creator": e.hr, "approver": grantorAdmin, "holder": {Subject: "sso-eve-hr", Roles: []string{RoleHR}, PersonID: personEve}} {
-		if _, err := e.s.ConfirmLeaverTermination(e.ctx, a, personEve, e.grant, "2027-02-15", false, rev); !errors.Is(err, ErrSeparation) {
+		if _, err := e.s.ConfirmLeaverTermination(e.ctx, a, personEve, e.grant, "2027-02-15", false, rev, e.rev(e.grant)); !errors.Is(err, ErrSeparation) {
 			t.Errorf("%s confirms: %v", name, err)
 		}
 	}
@@ -245,7 +251,7 @@ func TestLeaverAuthorisationAndSeparationOfDuties(t *testing.T) {
 	if !e.look("").Grants[0].OtherPersonNeeded {
 		t.Error("an inbox approver is not told")
 	}
-	if _, err := e.s.ConfirmLeaverTermination(e.ctx, e.hr2, personEve, e.grant, "2027-02-15", false, rev); !errors.Is(err, ErrSeparation) {
+	if _, err := e.s.ConfirmLeaverTermination(e.ctx, e.hr2, personEve, e.grant, "2027-02-15", false, rev, e.rev(e.grant)); !errors.Is(err, ErrSeparation) {
 		t.Errorf("inbox approver confirms: %v", err)
 	}
 	self := Actor{Subject: "sso-eve-hr", Roles: []string{RoleHR}, PersonID: personEve}
@@ -254,7 +260,7 @@ func TestLeaverAuthorisationAndSeparationOfDuties(t *testing.T) {
 	}
 	// a grant of somebody else is not confirmed through this person's record
 	other := e.active(e.founder.ID, q(10))
-	if _, err := e.s.ConfirmLeaverTermination(e.ctx, e.admin, personEve, other, "2027-02-15", false, rev); !errors.Is(err, ErrNotFound) {
+	if _, err := e.s.ConfirmLeaverTermination(e.ctx, e.admin, personEve, other, "2027-02-15", false, rev, e.rev(other)); !errors.Is(err, ErrNotFound) {
 		t.Errorf("another holder's grant: %v", err)
 	}
 	if m(e.s.loadGrant(e.ctx, e.s.db, e.grant)).TerminationDate != "" || m(e.s.loadGrant(e.ctx, e.s.db, other)).TerminationDate != "" {
@@ -274,7 +280,7 @@ func TestLeaverRedeliveryDismissalAndCorrection(t *testing.T) {
 	e := newLeaverEnv(t, "2027-02-20")
 	off := e.status("active", "offboarding", "2027-02-01")
 	l := e.look("")
-	if l.State != LeaverLeaving || l.LeavingOn != "" || l.Grants[0].Action != LeaverEnterDate || l.Grants[0].AsOf != "" {
+	if l.State != LeaverLeaving || l.LeavingOn != "" || l.Grants[0].Action != LeaverEnterDate || l.Grants[0].AsOf != "" || l.Grants[0].TerminationDate != "" {
 		t.Fatalf("offboarding = %+v", l)
 	}
 	done := e.offboarded("2027-02-15")
@@ -286,7 +292,7 @@ func TestLeaverRedeliveryDismissalAndCorrection(t *testing.T) {
 	if len(e.listed()) != 0 || len(m(e.s.Leavers(e.ctx, e.hr2, true)).Items) != 1 {
 		t.Fatal("dismissal")
 	}
-	if _, err := e.s.ConfirmLeaverTermination(e.ctx, e.hr2, personEve, e.grant, "2027-02-15", false, left.Revision); !errors.Is(err, ErrConflict) {
+	if _, err := e.s.ConfirmLeaverTermination(e.ctx, e.hr2, personEve, e.grant, "2027-02-15", false, left.Revision, e.rev(e.grant)); !errors.Is(err, ErrConflict) {
 		t.Fatalf("confirming a dismissed leaver: %v", err)
 	}
 	// the same events again, and the second event about the same fact, change nothing
@@ -307,7 +313,7 @@ func TestLeaverRedeliveryDismissalAndCorrection(t *testing.T) {
 	if got.Dismissed || got.LeavingOn != "2027-02-19" || got.Revision != left.Revision+1 {
 		t.Fatalf("corrected = %+v", got)
 	}
-	if _, err := e.s.ConfirmLeaverTermination(e.ctx, e.hr2, personEve, e.grant, "2027-02-15", false, left.Revision); !errors.Is(err, ErrConflict) {
+	if _, err := e.s.ConfirmLeaverTermination(e.ctx, e.hr2, personEve, e.grant, "2027-02-15", false, left.Revision, e.rev(e.grant)); !errors.Is(err, ErrConflict) {
 		t.Fatalf("confirming on a stale record: %v", err)
 	}
 	if err := e.s.DismissLeaver(e.ctx, e.hr2, personEve, left.Revision, false); !errors.Is(err, ErrConflict) {
@@ -319,7 +325,7 @@ func TestLeaverRedeliveryDismissalAndCorrection(t *testing.T) {
 		t.Fatalf("an older event won: %+v", got)
 	}
 	// the person confirming may know better than the directory, and the difference stays visible
-	m(e.s.ConfirmLeaverTermination(e.ctx, e.hr2, personEve, e.grant, "2027-02-17", false, got.Revision))
+	m(e.s.ConfirmLeaverTermination(e.ctx, e.hr2, personEve, e.grant, "2027-02-17", false, got.Revision, e.rev(e.grant)))
 	if g := e.look("").Grants[0]; !slices.Contains(g.Warnings, WarnDateDiffers) {
 		t.Fatalf("warnings = %v", g.Warnings)
 	}
@@ -334,12 +340,12 @@ func TestLeaverCalledOffAndRehired(t *testing.T) {
 	if l := e.look("2027-02-15"); l.State != LeaverStayed || len(l.Grants) != 0 || len(e.listed()) != 0 {
 		t.Fatalf("called off = %+v", l)
 	}
-	if _, err := e.s.ConfirmLeaverTermination(e.ctx, e.hr2, personEve, e.grant, "2027-02-15", false, rev+1); !errors.Is(err, ErrConflict) {
+	if _, err := e.s.ConfirmLeaverTermination(e.ctx, e.hr2, personEve, e.grant, "2027-02-15", false, rev+1, e.rev(e.grant)); !errors.Is(err, ErrConflict) {
 		t.Fatalf("confirming after the call-off: %v", err)
 	}
 	// offboarding again, a termination recorded ahead, then called off: the record stays and is shown
 	e.status("active", "offboarding", "2027-02-10")
-	m(e.s.ConfirmLeaverTermination(e.ctx, e.hr2, personEve, e.grant, "2027-03-31", false, e.look("").Revision))
+	m(e.s.ConfirmLeaverTermination(e.ctx, e.hr2, personEve, e.grant, "2027-03-31", false, e.look("").Revision, e.rev(e.grant)))
 	e.status("offboarding", "active", "2027-02-18")
 	items := e.listed()
 	if len(items) != 1 || items[0].State != LeaverStayed || !slices.Contains(items[0].Grants[0].Warnings, WarnStayed) {
@@ -390,7 +396,7 @@ func TestLeaverErasedAndIgnoredEvents(t *testing.T) {
 		t.Fatal("an erased person with a live grant must still be handled")
 	}
 	// the person takes the date from their own records
-	m(e.s.ConfirmLeaverTermination(e.ctx, e.hr2, personEve, e.grant, "2027-02-15", false, l.Revision))
+	m(e.s.ConfirmLeaverTermination(e.ctx, e.hr2, personEve, e.grant, "2027-02-15", false, l.Revision, e.rev(e.grant)))
 
 	// erasing the holder here drops the record
 	e.advance("2027-09-01")
@@ -464,9 +470,13 @@ func TestLeaverEventsThroughTheWebhookAndAPI(t *testing.T) {
 	call(204, "POST", "/v1/leavers/"+personEve+"/dismiss", `{"revision":1}`)
 	call(204, "POST", "/v1/leavers/"+personEve+"/reopen", `{"revision":1}`)
 	path := "/v1/leavers/" + personEve + "/grants/" + e.grant + "/terminate"
-	call(409, "POST", path, `{"termination_date":"2027-02-15","revision":7}`)
-	call(200, "POST", path, `{"termination_date":"2027-02-15","revision":1}`)
-	call(409, "POST", path, `{"termination_date":"2027-02-15","revision":1}`) // recorded once
+	body := func(rev int, grantRev any) string {
+		return fmt.Sprintf(`{"termination_date":"2027-02-15","revision":%d,"grant_revision":"%s"}`, rev, grantRev)
+	}
+	call(409, "POST", path, body(7, g["grant_revision"]))
+	call(409, "POST", path, body(1, ""))
+	call(200, "POST", path, body(1, g["grant_revision"]))
+	call(409, "POST", path, body(1, e.rev(e.grant))) // recorded once
 	call(404, "GET", "/v1/leavers/pers_ffffffffffffffffffffffff", "")
 }
 
@@ -488,7 +498,11 @@ func TestUILeaversPagesAndStepUp(t *testing.T) {
 	confirm := hr.get("/company/leavers/"+personEve+"?on=2027-02-15&grant="+grant, 200)
 	has(t, confirm, `name="confirm"`, `value="2027-02-15"`)
 	path := "/company/leavers/" + personEve + "/grants/" + grant + "/terminate"
-	hr.post(path, 400, "revision", "1", "termination_date", "2027-02-15") // not confirmed
+	has(t, confirm, "NSO for 4,800, granted 15 Jan 2026", "16 May 2027")
+	gr := e.rev(grant)
+	has(t, confirm, `name="grant_revision" value="`+gr+`"`)
+	has(t, hr.get("/company/leavers/"+personEve+"?on=2027-03-15&grant="+grant, 200), "The date is in the future")
+	hr.post(path, 400, "revision", "1", "grant_revision", gr, "termination_date", "2027-02-15") // not confirmed
 	if m(u.s.loadGrant(u.ctx, u.s.db, grant)).TerminationDate != "" {
 		t.Fatal("recorded without a step-up")
 	}
@@ -500,17 +514,112 @@ func TestUILeaversPagesAndStepUp(t *testing.T) {
 	// the grantor sees that somebody else must do it, and is refused
 	grantor := u.login(t, u.hr)
 	has(t, grantor.get("/company/leavers/"+personEve, 200), "Somebody else must confirm")
-	grantor.confirm(path, 403, "revision", "1", "termination_date", "2027-02-15")
+	grantor.confirm(path, 403, "revision", "1", "grant_revision", gr, "termination_date", "2027-02-15")
 	u.login(t, u.fin).get("/company/leavers", 403)
 
 	hr.post("/company/leavers/"+personEve+"/dismiss", 303, "revision", "1")
 	has(t, hr.get("/company/leavers?dismissed=yes", 200), "Eve Example")
 	has(t, hr.get("/company/leavers/"+personEve, 200), "Put back on the list")
 	hr.post("/company/leavers/"+personEve+"/reopen", 303, "revision", "1")
-	hr.confirm(path, 303, "revision", "1", "termination_date", "2027-02-15")
+	hr.confirm(path, 409, "revision", "1", "grant_revision", "stale", "termination_date", "2027-02-15")
+	hr.confirm(path, 303, "revision", "1", "grant_revision", gr, "termination_date", "2027-02-15")
 	if g := m(u.s.loadGrant(u.ctx, u.s.db, grant)); g.TerminationDate != "2027-02-15" || g.ForCause {
 		t.Fatalf("grant = %+v", g.Grant)
 	}
 	has(t, hr.get("/company/leavers", 200), "Nobody is waiting")
 	has(t, hr.get("/company/leavers/"+personEve, 200), "A termination is on record")
+
+	// a window that has already ended is said on the confirmation itself
+	in := u.standardInput(u.eveStk.ID, q(48))
+	in.PTEPDays = 0
+	body, _ := json.Marshal(in)
+	short, _, err := u.s.CreateGrant(u.ctx, u.hr, u.plan.ID, in, "", body)
+	u.must(err)
+	m(u.s.SubmitGrant(u.ctx, u.hr, short))
+	m(u.s.ApproveGrant(u.ctx, u.board, short))
+	m(u.s.ActivateGrant(u.ctx, u.hr, short, ""))
+	has(t, hr.get("/company/leavers/"+personEve+"?on=2027-02-15&grant="+short, 200), `name="confirm"`, "has already ended", "15 Feb 2027")
+}
+
+// A recorded trigger dated after the leaving date, under a clause that applies after termination,
+// vests once the date is recorded: the preview must say so beforehand, and still afterwards.
+func TestLeaverPreviewCountsAccelerationAfterLeaving(t *testing.T) {
+	for _, forCause := range []bool{false, true} {
+		e := newLeaverEnv(t, "2026-03-20")
+		in := e.standardInput(e.eveStk.ID, q(4800))
+		in.Schedule.Acceleration = []Acceleration{{Name: "coc", Type: "single", Triggers: []string{"change_of_control"}, PercentBP: 10000, AppliesAfterTermination: true}}
+		body, _ := json.Marshal(in)
+		id, _, err := e.s.CreateGrant(e.ctx, e.hr, e.plan.ID, in, "", body)
+		e.must(err)
+		m(e.s.SubmitGrant(e.ctx, e.hr, id))
+		m(e.s.ApproveGrant(e.ctx, e.board, id))
+		m(e.s.ActivateGrant(e.ctx, e.hr, id, ""))
+		e.advance("2027-02-20")
+		e.must(e.s.RecordAcceleration(e.ctx, e.hr2, id, "change_of_control", "2027-02-18"))
+		e.offboarded("2027-02-15")
+		grant := func() LeaverGrant {
+			for _, g := range e.look("2027-02-15").Grants {
+				if g.GrantID == id {
+					return g
+				}
+			}
+			t.Fatal("grant not listed")
+			return LeaverGrant{}
+		}
+		p := grant()
+		if p.Vested != q(4800) || p.Lapsing != 0 || p.VestedOpen != q(4800) || p.ExerciseBy != "2027-05-16" {
+			t.Fatalf("preview = %+v", p)
+		}
+		m(e.s.ConfirmLeaverTermination(e.ctx, e.hr2, personEve, id, "2027-02-15", forCause, e.look("").Revision, p.GrantRevision))
+		v := m(e.s.Vesting(e.ctx, e.hr2, id, ""))
+		var after LeaverGrant
+		for _, g := range e.look("").Grants {
+			if g.GrantID == id {
+				after = g
+			}
+		}
+		if forCause {
+			if v.Vested != 0 || after.Vested != 0 || after.Lapsing != q(4800) || after.VestedOpen != 0 || p.ForCauseForfeits != q(4800) {
+				t.Fatalf("for cause: vesting %s, listed %+v", v.Vested, after)
+			}
+			continue
+		}
+		if v.Vested != p.Vested || after.Vested != p.Vested || after.Lapsing != p.Lapsing || after.ExerciseBy != p.ExerciseBy || v.WindowEnd != p.ExerciseBy {
+			t.Fatalf("preview %+v, vesting %s, listed %+v", p, v.Vested, after)
+		}
+	}
+}
+
+// Whatever is recorded about the grant after somebody looked refuses their confirmation.
+func TestLeaverConfirmationRefusedAfterTheGrantChanged(t *testing.T) {
+	e := newLeaverEnv(t, "2026-03-20")
+	in := e.standardInput(e.eveStk.ID, q(100))
+	in.Schedule = Schedule{Kind: "tranches", Tranches: []Tranche{{Label: "time", BasisPoints: 5000, Date: "2027-01-01"}, {Label: "launch", BasisPoints: 5000, Milestone: true}},
+		Acceleration: []Acceleration{{Name: "coc", Type: "single", Triggers: []string{"change_of_control"}, PercentBP: 5000}}}
+	body, _ := json.Marshal(in)
+	id, _, err := e.s.CreateGrant(e.ctx, e.hr, e.plan.ID, in, "", body)
+	e.must(err)
+	m(e.s.SubmitGrant(e.ctx, e.hr, id))
+	m(e.s.ApproveGrant(e.ctx, e.board, id))
+	m(e.s.ActivateGrant(e.ctx, e.hr, id, ""))
+	e.advance("2027-02-20")
+	e.offboarded("2027-02-15")
+	rev := e.look("").Revision
+	var ex string
+	for i, change := range []func(){
+		func() { ex, _, err = e.s.RequestExercise(e.ctx, e.eve, id, q(10), "", nil); e.must(err) },
+		func() { m(e.s.ApproveExercise(e.ctx, e.fin, ex)) },
+		func() { e.must(e.s.RecordMilestone(e.ctx, e.hr2, id, 1, "2027-02-10")) },
+		func() { e.must(e.s.RecordAcceleration(e.ctx, e.hr2, id, "change_of_control", "2027-02-11")) },
+	} {
+		seen := e.rev(id)
+		change()
+		if _, err := e.s.ConfirmLeaverTermination(e.ctx, e.hr2, personEve, id, "2027-02-15", false, rev, seen); !errors.Is(err, ErrConflict) {
+			t.Fatalf("change %d: %v", i, err)
+		}
+	}
+	if m(e.s.loadGrant(e.ctx, e.s.db, id)).TerminationDate != "" {
+		t.Fatal("recorded")
+	}
+	m(e.s.ConfirmLeaverTermination(e.ctx, e.hr2, personEve, id, "2027-02-15", false, rev, e.rev(id)))
 }

@@ -213,10 +213,13 @@ vested, what would lapse, what termination for cause would forfeit and the propo
   any approver (inbox approvers and those they voted for included). The web UI also asks for a recent
   sign-in.
 - **Check the date.** The one you confirm is recorded, whatever the directory says. If the directory says
-  something new after you looked, the confirmation is refused.
+  something new after you looked, or an exercise, milestone or acceleration event of the grant was
+  recorded, the confirmation is refused.
 - **A recorded termination cannot be undone.** If it was wrong, or the person stayed, cancel the grant and
   draft a new one (it needs approval again). A forfeited or expired grant cannot be cancelled: only a new
   grant puts it right. Someone who stayed with a termination on record is listed with a warning.
+- A rehired person is a new record in the directory, so the old entry stays until it is dismissed or the
+  holder record is relinked.
 - **Dismiss** a person for whom nothing is to be recorded (rehired as a new directory person, keeps vesting
   as an advisor). It changes no grant and can be undone.
 - A grant that is approved but not active cannot be terminated, and cancelling it releases all of it, the

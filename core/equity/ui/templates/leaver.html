@@ -4,6 +4,7 @@
 <p><a href="/company/leavers">{{t "leaver.list_title"}}</a></p>
 <p>{{if $d.Holder}}{{$d.Holder}}{{else}}<code>{{$l.PartyID}}</code>{{end}} <span class="badge">{{label "lstate" $l.State}}</span>{{with $l.LeavingOn}} <span class="muted">{{t "leaver.on" (date .)}}</span>{{end}}</p>
 <p class="notice">{{label "lhelp" $l.State}}</p>
+<p class="hint">{{t "leaver.rehired_note"}}</p>
 {{if $l.Dismissed}}<p class="notice">{{t "leaver.is_dismissed"}}</p>{{end}}
 {{if ne $l.State "stayed"}}
 <form method="get" action="/company/leavers/{{$l.PartyID}}" class="card">
@@ -17,9 +18,12 @@
 <form method="post" action="/company/leavers/{{$l.PartyID}}/grants/{{.GrantID}}/terminate" class="card">
 {{template "csrf" $}}
 <input type="hidden" name="revision" value="{{$l.Revision}}">
-<input type="hidden" name="termination_date" value="{{.AsOf}}">
-<p>{{t "leaver.confirm_what" (date .AsOf)}} <code>{{.GrantID}}</code></p>
+<input type="hidden" name="grant_revision" value="{{.GrantRevision}}">
+<input type="hidden" name="termination_date" value="{{.TerminationDate}}">
+<p>{{t "leaver.confirm_what" (date .TerminationDate)}} {{t "mine.grant" .Type (qty .Quantity) (date .GrantDate)}} <code>{{.GrantID}}</code></p>
 <p>{{t "leaver.confirm_figures" (qty .Lapsing) (qty .VestedOpen) (qty .ForCauseForfeits)}}</p>
+{{with .ExerciseBy}}<p>{{t "leaver.exercise_by"}}: {{date .}}</p>{{end}}
+{{range .Warnings}}<p class="notice">{{label "lwarn" .}}</p>{{end}}
 <p><input id="for_cause" type="checkbox" name="for_cause" value="yes"> <label for="for_cause" class="check">{{t "leaver.for_cause"}}</label></p>
 {{template "stepup" $}}
 <p><button type="submit">{{t "leaver.confirm"}}</button></p>
@@ -32,6 +36,7 @@
 <p><span class="badge">{{label "gstatus" .Status}}</span> {{label "laction" .Action}}</p>
 {{if .AsOf}}
 <dl class="facts">
+<dt>{{t "leaver.termination_date"}}</dt><dd>{{date .TerminationDate}}</dd>
 <dt>{{t "vest.asof"}}</dt><dd>{{date .AsOf}}</dd>
 <dt>{{t "vest.vested"}}</dt><dd class="num">{{qty .Vested}}</dd>
 <dt>{{t "leaver.lapsing"}}</dt><dd class="num">{{qty .Lapsing}}</dd>
@@ -43,7 +48,7 @@
 {{end}}
 {{range .Warnings}}<p class="notice">{{label "lwarn" .}}</p>{{end}}
 {{if .OtherPersonNeeded}}<p class="notice">{{t "leaver.other_person"}}</p>
-{{else if and (eq .Action "terminate") (not $l.Dismissed)}}<p><a href="/company/leavers/{{$l.PartyID}}?on={{.AsOf}}&amp;grant={{.GrantID}}">{{t "leaver.review" (date .AsOf)}}</a></p>{{end}}
+{{else if and (eq .Action "terminate") (not $l.Dismissed)}}<p><a href="/company/leavers/{{$l.PartyID}}?on={{.TerminationDate}}&amp;grant={{.GrantID}}">{{t "leaver.review" (date .TerminationDate)}}</a></p>{{end}}
 </section>
 {{else}}<p class="muted">{{t "grant.none"}}</p>
 {{end}}

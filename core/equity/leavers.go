@@ -8,9 +8,12 @@ package equity
 
 import (
 	"context"
+	"crypto/sha256"
 	"database/sql"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"time"
 
 	"github.com/dodwmd/companyinacan/core/modclient"
@@ -71,8 +74,11 @@ type LeaverGrant struct {
 	Quantity      Qty    `json:"quantity"`
 	Exercised     Qty    `json:"exercised"`
 	Reserved      Qty    `json:"reserved"` // in open exercise requests
-	// AsOf is the date the figures are for: the proposed leaving date, or the recorded one. Empty
-	// (and no figures) without a date, and for a grant that was never approved.
+	// TerminationDate is the leaving date the figures assume: the proposed one, or the recorded one.
+	// AsOf is the day they are computed for: today, or that date when it is later. A recorded
+	// acceleration that applies after leaving therefore counts, as it will once the date is recorded.
+	// Both are empty (and there are no figures) without a date, and for a grant never approved.
+	TerminationDate  string   `json:"termination_date,omitempty"`
 	AsOf             string   `json:"as_of,omitempty"`
 	Vested           Qty      `json:"vested"`
 	Lapsing          Qty      `json:"lapsing"`               // unvested at the date
@@ -82,6 +88,9 @@ type LeaverGrant struct {
 	RecordedOn       string   `json:"recorded_termination_date,omitempty"`
 	ForCause         bool     `json:"recorded_for_cause"`
 	Warnings         []string `json:"warnings"`
+	// GrantRevision stands for everything recorded about the grant that the figures rest on:
+	// exercises, milestones and acceleration events. Confirming names it.
+	GrantRevision string `json:"grant_revision"`
 	// OtherPersonNeeded: the caller made, approved or holds this grant, so cannot terminate it.
 	OtherPersonNeeded bool `json:"other_person_needed"`
 }
@@ -353,6 +362,10 @@ func (s *Service) leaverGrant(ctx context.Context, g *grantRow, l Leaver, on str
 		GrantDate: g.GrantDate, VestStart: g.VestStart, Quantity: g.Quantity, Exercised: g.Exercised,
 		RecordedOn: g.TerminationDate, ForCause: g.ForCause, Warnings: []string{}}
 	var err error
+	// read before anything the figures rest on: a change in between refuses the confirmation
+	if v.GrantRevision, err = grantRevision(ctx, s.db, g); err != nil {
+		return v, err
+	}
 	if v.Reserved, err = s.pendingExerciseQty(ctx, s.db, g.ID); err != nil {
 		return v, err
 	}
@@ -384,7 +397,9 @@ func (s *Service) leaverGrant(ctx context.Context, g *grantRow, l Leaver, on str
 	if on == "" {
 		return v, nil
 	}
-	in, err := s.vestInputFor(ctx, s.db, &g.Grant, on)
+	// exactly what the vesting view answers once the date is recorded
+	v.TerminationDate, v.AsOf = on, max(on, today)
+	in, err := s.vestInputFor(ctx, s.db, &g.Grant, v.AsOf)
 	if err != nil {
 		return v, err
 	}
@@ -392,12 +407,11 @@ func (s *Service) leaverGrant(ctx context.Context, g *grantRow, l Leaver, on str
 	if v.Vested, err = Vested(in); err != nil {
 		return v, err
 	}
-	v.AsOf = on
+	if g.ForCause {
+		v.Vested = min(v.Vested, g.Exercised) // forfeited
+	}
 	v.Lapsing = g.Quantity - v.Vested
 	v.VestedOpen = max(v.Vested-g.Exercised, 0)
-	if g.ForCause {
-		v.VestedOpen = 0 // forfeited
-	}
 	if !recorded {
 		v.ForCauseForfeits = g.Quantity - g.Exercised
 		if on > today {
@@ -433,6 +447,33 @@ func (s *Service) leaverGrant(ctx context.Context, g *grantRow, l Leaver, on str
 	return v, nil
 }
 
+// grantRevision is a digest of what is recorded about a grant that changes what a termination would
+// mean. Terms are frozen once a grant leaves draft, so they are not in it.
+func grantRevision(ctx context.Context, q querier, g *grantRow) (string, error) {
+	h := sha256.New()
+	fmt.Fprintf(h, "%s|%s|%s|%d\n", g.ID, g.Status, g.TerminationDate, g.Exercised)
+	rows, err := q.QueryContext(ctx, `SELECT 'x', id, status, quantity FROM exercises WHERE grant_id = ?1
+		UNION ALL SELECT 'm', tranche_idx, achieved_on, 0 FROM grant_milestones WHERE grant_id = ?1
+		UNION ALL SELECT 'a', trigger, occurred_on, 0 FROM grant_accel_events WHERE grant_id = ?1
+		ORDER BY 1, 2`, g.ID)
+	if err != nil {
+		return "", err
+	}
+	for rows.Next() {
+		var kind, key, value string
+		var n int64
+		if err := rows.Scan(&kind, &key, &value, &n); err != nil {
+			_ = rows.Close()
+			return "", err
+		}
+		fmt.Fprintf(h, "%s|%s|%s|%d\n", kind, key, value, n)
+	}
+	if err := errors.Join(rows.Err(), rows.Close()); err != nil {
+		return "", err
+	}
+	return hex.EncodeToString(h.Sum(nil)[:16]), nil
+}
+
 // ---- what a person does ----------------------------------------------------------------------
 
 // leaverAt reads the record and checks that it is still what the caller looked at.
@@ -449,8 +490,9 @@ func leaverAt(ctx context.Context, q querier, party string, revision int64) (Lea
 
 // ConfirmLeaverTermination records the termination of one grant of a leaver, on the date the caller
 // gives, which need not be the directory's. It is TerminateGrant, with its authorisation and
-// separation of duties, and is refused if the leaver record changed since revision was read.
-func (s *Service) ConfirmLeaverTermination(ctx context.Context, a Actor, party, grantID, on string, forCause bool, revision int64) (*Grant, error) {
+// separation of duties, and is refused if the leaver record (revision) or the grant's exercises,
+// milestones or acceleration events (grantRev) changed since they were read.
+func (s *Service) ConfirmLeaverTermination(ctx context.Context, a Actor, party, grantID, on string, forCause bool, revision int64, grantRev string) (*Grant, error) {
 	return s.terminateGrant(ctx, a, grantID, on, forCause, func(ctx context.Context, tx *sqlTx, g *grantRow) error {
 		var n int
 		if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM stakeholders WHERE id = ? AND person_id = ?`, g.StakeholderID, party).Scan(&n); err != nil {
@@ -468,6 +510,13 @@ func (s *Service) ConfirmLeaverTermination(ctx context.Context, a Actor, party, 
 		}
 		if l.Dismissed {
 			return conflict("this leaver was dismissed: reopen it first")
+		}
+		now, err := grantRevision(ctx, tx, g)
+		if err != nil {
+			return err
+		}
+		if now != grantRev {
+			return conflict("something was recorded about this grant since you looked: look at the figures again")
 		}
 		return nil
 	})

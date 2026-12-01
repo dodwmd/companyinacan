@@ -47,14 +47,17 @@ work; a person records the termination.
   grant shown is audited before it is returned. Per grant, at the directory's date or one the caller gives:
   vested, lapsing, exercised, reserved by open exercise requests, vested and unexercised, what termination
   for cause would forfeit, and the proposed last day to exercise (leaving date plus the grant's window,
-  never after expiry). Figures use the vesting calculator, so they equal what recording that date gives.
+  never after expiry). Figures are computed as of today (or the leaving date when later) with vesting
+  terminated on the leaving date, so they equal what recording that date gives, recorded acceleration that
+  applies after leaving included; they stay so after recording.
 - **FR-006** The action shown follows what equity allows: terminate (active; date on or after vesting start
   and at most 90 days back); cancel and re-grant (further back); cancel (draft, pending, or leaving before
   vesting starts); activate or cancel (approved, not active); enter a date.
 - **FR-007** Confirming records one grant's termination through the same code as `terminate`, with its
   authorisation and separation of duties, on the date given, which may differ from the directory's. It is
-  refused (409) if the leaver record's revision moved, the person stayed or was dismissed, and (404) for a
-  grant of someone else.
+  refused (409) if the leaver record's revision moved, if an exercise, milestone or acceleration event of
+  the grant was recorded or changed since the caller read it (`grant_revision`), if the person stayed or was
+  dismissed, and (404) for a grant of someone else.
 - **FR-008** A termination recorded for someone who then stayed is listed with a warning until the grant is
   cancelled or the person is dismissed. A recorded date that differs from the directory's is shown.
 - **FR-009** Dismissing takes a person off the list and changes no grant; it can be undone; nobody dismisses

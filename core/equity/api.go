@@ -526,11 +526,12 @@ func (a *API) Handler() http.Handler {
 			On       string `json:"termination_date"`
 			ForCause bool   `json:"for_cause"`
 			Revision int64  `json:"revision"`
+			GrantRev string `json:"grant_revision"`
 		}
 		if _, err := decode(r, &in); err != nil {
 			return result{}, err
 		}
-		g, err := svc().ConfirmLeaverTermination(ctx, ac, r.PathValue("id"), r.PathValue("grant"), in.On, in.ForCause, in.Revision)
+		g, err := svc().ConfirmLeaverTermination(ctx, ac, r.PathValue("id"), r.PathValue("grant"), in.On, in.ForCause, in.Revision, in.GrantRev)
 		if err != nil {
 			return result{}, err
 		}

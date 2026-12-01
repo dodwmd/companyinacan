@@ -100,7 +100,7 @@ func (u *UI) leaverTerminate(c *uiCtx) error {
 		return err
 	}
 	party := c.id()
-	if _, err := u.Svc.ConfirmLeaverTermination(c.ctx(), a, party, c.r.PathValue("grant"), c.form("termination_date"), c.form("for_cause") == "yes", c.revision()); err != nil {
+	if _, err := u.Svc.ConfirmLeaverTermination(c.ctx(), a, party, c.r.PathValue("grant"), c.form("termination_date"), c.form("for_cause") == "yes", c.revision(), c.form("grant_revision")); err != nil {
 		return err
 	}
 	c.done("/company/leavers/"+url.PathEscape(party), "flash.leaver_terminated")

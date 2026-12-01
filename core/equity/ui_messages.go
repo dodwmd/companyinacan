@@ -384,6 +384,8 @@ var uiMessagesEN = map[string]string{
 	"leaver.for_cause":                 "Terminated for cause",
 	"leaver.confirm":                   "Record termination",
 	"leaver.dismiss_what":              "Dismiss this person if there is nothing to record, for example they were rehired or keep vesting. No grant changes. A newer change in the directory brings them back.",
+	"leaver.rehired_note":              "A rehired person appears in the directory as a new record: the old entry stays here until somebody dismisses it.",
+	"leaver.termination_date":          "Leaving date assumed",
 	"leaver.dismiss":                   "Dismiss",
 	"leaver.reopen":                    "Put back on the list",
 	"leaver.is_dismissed":              "Dismissed.",

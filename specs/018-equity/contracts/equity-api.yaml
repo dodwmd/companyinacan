@@ -3702,7 +3702,7 @@
     "post":
       "operationId": "confirm_leaver_termination"
       "summary": "hr or admin"
-      "description": "hr or admin. terminate_grant, refused when the leaver record changed since revision was read. Requires permission equity.write (coarse); the policy layer decides per caller, record and field."
+      "description": "hr or admin. terminate_grant, refused when the leaver record (revision) or the grant's exercises, milestones or acceleration events (grant_revision) changed since they were read. Requires permission equity.write (coarse); the policy layer decides per caller, record and field."
       "tags":
         - "leavers"
       "parameters":
@@ -3918,6 +3918,8 @@
           "type": "string"
         "reserved":
           "type": "string"
+        "termination_date":
+          "type": "string"
         "as_of":
           "type": "string"
         "vested":
@@ -3938,6 +3940,8 @@
           "type": "array"
           "items":
             "type": "string"
+        "grant_revision":
+          "type": "string"
         "other_person_needed":
           "type": "boolean"
     "Leaver":
@@ -3975,6 +3979,7 @@
       "required":
         - "termination_date"
         - "revision"
+        - "grant_revision"
       "additionalProperties": false
       "properties":
         "termination_date":
@@ -3983,6 +3988,8 @@
           "type": "boolean"
         "revision":
           "type": "integer"
+        "grant_revision":
+          "type": "string"
     "LeaverRevision":
       "type": "object"
       "required":
