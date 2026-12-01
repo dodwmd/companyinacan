@@ -39,6 +39,7 @@ On an installation with can-core (`CAN_API_URL`); standalone modules behave as b
   any approver, or anyone a delegate approved for (`on_behalf_of` in the event), owns, created, edited
   or submitted the record (it records a rejection), and one that names no approver. Those accounts are
   also sent as `exclude` with the request, so the inbox neither asks them nor offers them the decision. A module token's subject is sent as `party:<subject>`, which no account matches.
+  Invoices, requisitions and provisioning's privileged steps apply their rules to `on_behalf_of` too.
 - **Fail closed.** Records wait in the module's `approval_queue`, written with the submission. While
   can-core is unreachable the submission is accepted, nothing can approve the record, and it is sent
   when can-core answers (every 15 s). A refusal (422: nobody but the requester could approve) is shown

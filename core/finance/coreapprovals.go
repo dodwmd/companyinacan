@@ -107,8 +107,8 @@ func (s *Store) RequestInvoiceApproval(ctx context.Context, a *Principal, id int
 
 // RecordCoreDecision stores the outcome of a can-core approval request. It ignores requests it does
 // not know and requests no longer pending (a redelivered event). approvers are the subjects can-core
-// says approved: if the requester is among them the outcome is recorded as rejected, whatever the
-// engine said (defence in depth for separation of duties).
+// says approved, and those a delegate approved for: if the requester is among them the outcome is
+// recorded as rejected, whatever the engine said (defence in depth for separation of duties).
 func (s *Store) RecordCoreDecision(ctx context.Context, approvalID, outcome string, approvers []string) error {
 	return s.inTx(ctx, func(tx *sql.Tx) error {
 		var by string
@@ -120,7 +120,7 @@ func (s *Store) RecordCoreDecision(ctx context.Context, approvalID, outcome stri
 			return err
 		}
 		status := "rejected" // rejected, cancelled and expired all send the requester back to ask again
-		if outcome == "approved" && !slices.Contains(approvers, by) {
+		if outcome == "approved" && !slices.ContainsFunc(approvers, func(x string) bool { return sameSubject(x, by) }) {
 			status = "approved"
 		}
 		if _, err := tx.ExecContext(ctx, `UPDATE core_approvals SET status = ?, decided_at = ? WHERE approval_id = ? AND status = 'pending'`, status, ts(s.now()), approvalID); err != nil {
@@ -160,15 +160,10 @@ func (s *Store) CanEventHandler() func(context.Context, modclient.Event) error {
 		if q, ok := modapproval.Decode(ev); ok && (q.Type == apTimesheet || q.Type == apExpense || q.Type == apPurchaseOrder) {
 			return s.applyDecision(ctx, q)
 		}
-		var d struct {
-			RequestID string   `json:"request_id"`
-			Type      string   `json:"type"`
-			Outcome   string   `json:"outcome"`
-			Approvers []string `json:"approvers"`
-		}
-		if err := json.Unmarshal(ev.Data, &d); err != nil || d.RequestID == "" || d.Type != "invoice" {
+		var d modapproval.Decision
+		if err := json.Unmarshal(ev.Data, &d); err != nil || d.ApprovalID == "" || d.Type != "invoice" {
 			return nil // malformed or not ours: nothing to retry
 		}
-		return s.RecordCoreDecision(ctx, d.RequestID, d.Outcome, d.Approvers)
+		return s.RecordCoreDecision(ctx, d.ApprovalID, d.Outcome, d.Everyone())
 	}
 }
