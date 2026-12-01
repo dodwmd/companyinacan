@@ -267,6 +267,15 @@ equity 0.5.0 (specs/080-equity-leavers). Say this in the release notes:
 - Nothing is terminated by itself. **Only changes after the approval are listed**: for people already
   offboarding or former, record the leaving date on their grants as before.
 
+## Upgrade note: paid exercises
+
+equity, migration `008_exercise_refund.sql` (specs/082-equity-paid-exercise). Say this in the release notes:
+
+- Termination for cause, grant cancellation and amendment approval are now refused while an exercise is paid and
+  not issued: issue the shares or record the refund first.
+- Grants whose window ended with a paid exercise stayed `active` and stopped the expiry sweep. After the upgrade
+  the sweep goes on; check Exercises with status *Payment recorded*.
+
 ## Upgrade note: finance 0.5.0, jobs 0.3.0, provisioning 0.2.0, files 0.2.0, forms 0.5.0
 
 These versions deliver source changes that were merged without a new module or image version. For a release:

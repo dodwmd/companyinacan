@@ -7,6 +7,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -189,71 +190,104 @@ func (s *Service) queryEvents(ctx context.Context, q string) ([]Event, error) {
 // ApplyDue is the periodic sweep: it expires active grants whose exercise window or expiry has
 // passed (releasing their unexercised options to the pool) and announces newly vested
 // instalments with equity.grant.vested.v1 (ids and the date vested through; no quantities).
+// A grant with a paid exercise is not expired until a person issues the shares or records the
+// refund. A grant that fails does not stop the others: their errors are returned together.
 // It returns the number of grants changed. Safe to run any time and as often as wanted.
 func (s *Service) ApplyDue(ctx context.Context) (int, error) {
-	today := s.today()
-	rows, err := s.db.QueryContext(ctx, `SELECT `+grantCols+` FROM grants g WHERE g.status = 'active' LIMIT 100000`)
+	rows, err := s.db.QueryContext(ctx, `SELECT id FROM grants WHERE status = 'active' LIMIT 100000`)
 	if err != nil {
 		return 0, err
 	}
-	var gs []*grantRow
+	var ids []string
 	for rows.Next() {
-		g, err := scanGrant(rows)
-		if err != nil {
+		var id string
+		if err := rows.Scan(&id); err != nil {
 			_ = rows.Close()
 			return 0, err
 		}
-		gs = append(gs, g)
+		ids = append(ids, id)
 	}
-	_ = rows.Close()
+	if err := errors.Join(rows.Err(), rows.Close()); err != nil {
+		return 0, err
+	}
+	today := s.today()
 	changed := 0
-	for _, g := range gs {
-		if end := windowEnd(&g.Grant); today > end {
+	var failed []error
+	for _, id := range ids {
+		if ctx.Err() != nil {
+			return changed, errors.Join(append(failed, ctx.Err())...)
+		}
+		did, err := s.applyDueGrant(ctx, id, today)
+		if err != nil {
+			failed = append(failed, fmt.Errorf("grant %s: %w", id, err))
+		} else if did {
+			changed++
+		}
+	}
+	return changed, errors.Join(append(failed, s.pruneIdempotency(ctx))...)
+}
+
+// applyDueGrant is the sweep of one grant. It reports whether anything changed.
+func (s *Service) applyDueGrant(ctx context.Context, id, today string) (bool, error) {
+	g, err := s.loadGrant(ctx, s.db, id)
+	if err != nil {
+		return false, err
+	}
+	if today > windowEnd(&g.Grant) {
+		changed := false
+		err := s.tx(ctx, func(ctx context.Context, tx *sqlTx) error {
+			g, err := s.loadGrant(ctx, tx, id)
+			if err != nil {
+				return err
+			}
+			end := windowEnd(&g.Grant)
+			if g.Status != GrantActive || today <= end {
+				return nil
+			}
+			n, err := s.cancelUnpaidExercises(ctx, tx, id)
+			if err != nil {
+				return err
+			}
+			changed = n > 0
+			if paid, err := paidQty(ctx, tx, id); err != nil || paid > 0 {
+				return err // held: the money has been received
+			}
 			terminal := end
 			if t, err := time.Parse(dateLayout, end); err == nil {
 				terminal = t.AddDate(0, 0, 1).Format(dateLayout)
 			}
-			err := s.tx(ctx, func(ctx context.Context, tx *sqlTx) error {
-				if err := s.cancelPendingExercises(ctx, tx, g.ID, "expired"); err != nil {
-					return err
-				}
-				_, err := tx.ExecContext(ctx, `UPDATE grants SET status = 'expired', terminal_on = ?, terminal_reason = 'exercise window ended', updated_at = ? WHERE id = ? AND status = 'active'`, terminal, s.now().Unix(), g.ID)
-				return err
-			})
-			if err != nil {
-				return changed, err
-			}
-			changed++
-			continue
-		}
-		in, err := s.vestInputFor(ctx, s.db, &g.Grant, today)
-		if err != nil {
-			return changed, err
-		}
-		v, err := Vested(in)
-		if err != nil {
-			return changed, err
-		}
-		var notified int64
-		if err := s.db.QueryRowContext(ctx, `SELECT vested_notified FROM grants WHERE id = ?`, g.ID).Scan(&notified); err != nil {
-			return changed, err
-		}
-		if int64(v) > notified {
-			err := s.tx(ctx, func(ctx context.Context, tx *sqlTx) error {
-				res, err := tx.ExecContext(ctx, `UPDATE grants SET vested_notified = ? WHERE id = ? AND vested_notified = ?`, int64(v), g.ID, notified)
-				if err != nil {
-					return err
-				}
-				if n, _ := res.RowsAffected(); n == 0 {
-					return nil // another sweep announced it
-				}
-				return s.enqueue(ctx, tx, EventGrantVested, map[string]any{"grant_id": g.ID, "stakeholder_id": g.StakeholderID, "entity_id": g.EntityID, "vested_through": today})
-			})
-			if err != nil {
-				return changed, err
-			}
-			changed++
-		}
+			changed = true
+			_, err = tx.ExecContext(ctx, `UPDATE grants SET status = 'expired', terminal_on = ?, terminal_reason = 'exercise window ended', updated_at = ? WHERE id = ?`, terminal, s.now().Unix(), id)
+			return err
+		})
+		return changed && err == nil, err
 	}
-	return changed, s.pruneIdempotency(ctx)
+	in, err := s.vestInputFor(ctx, s.db, &g.Grant, today)
+	if err != nil {
+		return false, err
+	}
+	v, err := Vested(in)
+	if err != nil {
+		return false, err
+	}
+	var notified int64
+	if err := s.db.QueryRowContext(ctx, `SELECT vested_notified FROM grants WHERE id = ?`, id).Scan(&notified); err != nil {
+		return false, err
+	}
+	if int64(v) <= notified {
+		return false, nil
+	}
+	announced := false
+	err = s.tx(ctx, func(ctx context.Context, tx *sqlTx) error {
+		res, err := tx.ExecContext(ctx, `UPDATE grants SET vested_notified = ? WHERE id = ? AND vested_notified = ?`, int64(v), id, notified)
+		if err != nil {
+			return err
+		}
+		if n, _ := res.RowsAffected(); n == 0 {
+			return nil // another sweep announced it
+		}
+		announced = true
+		return s.enqueue(ctx, tx, EventGrantVested, map[string]any{"grant_id": id, "stakeholder_id": g.StakeholderID, "entity_id": g.EntityID, "vested_through": today})
+	})
+	return announced && err == nil, err
 }

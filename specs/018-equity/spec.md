@@ -97,6 +97,8 @@ records the exact payment, a third person issues the shares into the ledger.
    pay or issue, and the payer cannot issue (also enforced by triggers).
 3. **Given** issuance, **Then** a ledger row is appended, the grant's exercised count rises, the pool
    shows the shares as exercised and `equity.exercise.recorded.v1` is queued, all in one transaction.
+4. **Given** a recorded payment, **Then** only issuing the shares or recording the refund ends the exercise
+   ([082](../082-equity-paid-exercise/spec.md)).
 
 ### User Story 5 - Finance reads the cap table as of any date and models a round (Priority: P2)
 
