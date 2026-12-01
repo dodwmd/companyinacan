@@ -113,27 +113,6 @@ func TestExerciseChainNeedsDifferentPeople(t *testing.T) {
 	}
 }
 
-func TestApprovalEngineDeciderIsBoundBySoDToo(t *testing.T) {
-	eng := &fakeEngine{outcome: "pending"}
-	e := newEnv(t, func(o *Options) { o.Approvals = eng }).base()
-	id := e.draft(e.hr, e.eveStk.ID, q(100))
-	m(e.s.SubmitGrant(e.ctx, e.hr, id))
-	if len(eng.reqs) != 1 || eng.reqs[0].Type != "grant" || eng.reqs[0].Ref != id {
-		t.Fatalf("engine requests = %+v", eng.reqs)
-	}
-	if _, err := e.s.ApproveGrant(e.ctx, e.board, id); !isErr(err, ErrConflict) {
-		t.Fatalf("approved while the engine says pending: %v", err)
-	}
-	eng.outcome, eng.decider = "approved", "HR-alice"
-	if _, err := e.s.ApproveGrant(e.ctx, e.board, id); !isErr(err, ErrSeparation) {
-		t.Fatalf("the engine's approver was the grantor: %v", err)
-	}
-	eng.decider = "board-bea"
-	if g, err := e.s.ApproveGrant(e.ctx, e.board, id); err != nil || g.Status != GrantApproved {
-		t.Fatalf("engine-approved: %v %+v", err, g)
-	}
-}
-
 // ---- immutability -----------------------------------------------------------------------------
 
 func TestTermsFrozenAfterSubmission(t *testing.T) {

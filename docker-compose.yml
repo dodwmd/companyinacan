@@ -258,6 +258,7 @@ services:
       CAN_API_URL: "http://core:8090"
       CAN_MODULE_ID: equity
       CAN_TOKEN_FILE: /tokens/token
+      CAN_WEBHOOK_SECRET: *webhook-secret
       CAN_RAM_DECLARED_MB: "16"
     volumes:
       - equity-data:/data

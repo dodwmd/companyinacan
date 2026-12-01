@@ -5,6 +5,8 @@ import (
 	"database/sql"
 	"errors"
 	"strconv"
+
+	"github.com/dodwmd/companyinacan/core/modapproval"
 )
 
 // Exercise statuses: requested -> approved -> payment_recorded -> issued, or rejected / cancelled.
@@ -80,6 +82,9 @@ func (s *Service) pendingExerciseQty(ctx context.Context, q querier, grantID str
 }
 
 func (s *Service) cancelPendingExercises(ctx context.Context, q querier, grantID, _ string) error {
+	if err := withdrawExercises(ctx, q, `grant_id = ?`, grantID); err != nil {
+		return err
+	}
 	_, err := q.ExecContext(ctx, `UPDATE exercises SET status = 'cancelled', updated_at = ? WHERE grant_id = ? AND status IN ('requested', 'approved', 'payment_recorded')`, s.now().Unix(), grantID)
 	return err
 }
@@ -145,25 +150,22 @@ func (s *Service) RequestExercise(ctx context.Context, a Actor, grantID string, 
 			if qty > v.Exercisable {
 				return conflict("only %s can be exercised now (vested, not yet exercised or requested, inside the exercise window ending %s)", v.Exercisable, v.WindowEnd)
 			}
-			ref := ""
-			if s.approvals != nil {
-				if ref, err = s.approvals.Request(ctx, ApprovalRequest{Type: "exercise", Ref: id, Requester: canonSubject(a.Subject)}); err != nil {
-					return err
-				}
-			}
 			due, err := exerciseCost(qty, g.StrikeMinor)
 			if err != nil {
 				return err
 			}
 			setIdem(ctx, id)
 			now := s.now().Unix()
-			_, err = tx.ExecContext(ctx, `INSERT INTO exercises (id, entity_id, grant_id, stakeholder_id, quantity, currency, due_minor, status, requested_by, approval_ref, created_at, updated_at)
-				VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`, id, g.EntityID, g.ID, g.StakeholderID, int64(qty), g.Currency, due, ExRequested, canonSubject(a.Subject), ref, now, now)
-			return err
+			if _, err := tx.ExecContext(ctx, `INSERT INTO exercises (id, entity_id, grant_id, stakeholder_id, quantity, currency, due_minor, status, requested_by, created_at, updated_at)
+				VALUES (?,?,?,?,?,?,?,?,?,?,?)`, id, g.EntityID, g.ID, g.StakeholderID, int64(qty), g.Currency, due, ExRequested, canonSubject(a.Subject), now, now); err != nil {
+				return err
+			}
+			return s.awaitDecision(ctx, tx, apExercise, id, 0, a.Subject)
 		})
 		if err != nil {
 			return "", err
 		}
+		s.pump.Kick()
 		return id, nil
 	})
 }
@@ -347,40 +349,37 @@ func (s *Service) exerciseStep(ctx context.Context, a Actor, id string, act Acti
 }
 
 // ApproveExercise approves a requested exercise: finance, board or admin, never the requester
-// (nor the holder), through the same sodOK as everything else. With an approval engine
-// configured, the engine must have approved.
+// (nor the holder), through the same sodOK as everything else. With can-core's approvals the
+// inbox's decision approves it (queued.go); this step then only applies an approval of the inbox
+// that could not be applied when it arrived.
 func (s *Service) ApproveExercise(ctx context.Context, a Actor, id string) (*Exercise, error) {
+	var vote engineVote
+	if s.pump != nil && Decide(a, ActExerciseApprove, Fact{}) { // exerciseStep refuses and audits the others
+		vote = s.inboxVote(ctx, apExercise, id, permApprove)
+	}
 	ex, err := s.exerciseStep(ctx, a, id, ActExerciseApprove, "exercise.approve", nil, func(ctx context.Context, tx *sqlTx, e *exerciseRow, _ *grantRow) error {
 		if e.Status != ExRequested {
 			return conflict("only a requested exercise can be approved (status is %s)", e.Status)
 		}
-		approver := canonSubject(a.Subject)
-		decider := Actor{Subject: approver}
-		if s.approvals != nil {
-			st, err := s.approvals.Status(ctx, e.ApprovalRef)
-			if err != nil {
+		deciders := []Actor{{Subject: canonSubject(a.Subject)}}
+		requester, approvalRef := "", e.ApprovalRef
+		if s.pump != nil {
+			if err := vote.stillHolds(ctx, tx, apExercise, id); err != nil {
 				return err
 			}
-			if st.Outcome != "approved" {
-				return conflict("the approval engine has not approved this exercise (outcome %q)", st.Outcome)
-			}
-			if decider, err = s.approver(ctx, st.DecidedBy); err != nil {
-				return err
-			}
-			approver = decider.Subject
+			deciders, requester, approvalRef = vote.actors, vote.row.Requester, vote.row.ApprovalID
 		}
 		var person string
 		if err := tx.QueryRowContext(ctx, `SELECT IFNULL(person_id, '') FROM stakeholders WHERE id = ?`, e.StakeholderID).Scan(&person); err != nil {
 			return err
 		}
-		if !sodOK(decider, e.requestedBy, person) || !sodOK(a, e.requestedBy, person) {
+		if !allSodOK(append([]Actor{a}, deciders...), e.requestedBy, requester, person) {
 			return ErrSeparation
 		}
 		if err := s.requireEstablished(ctx, tx, a, e.StakeholderID); err != nil {
 			return err
 		}
-		_, err := tx.ExecContext(ctx, `UPDATE exercises SET status=?, approved_by=?, updated_at=? WHERE id=?`, ExApproved, approver, s.now().Unix(), id)
-		return err
+		return s.markExerciseApproved(ctx, tx, id, deciders[0].Subject, approvalRef)
 	})
 	if err != nil {
 		return nil, err
@@ -394,8 +393,13 @@ func (s *Service) RejectExercise(ctx context.Context, a Actor, id string) (*Exer
 		if e.Status != ExRequested {
 			return conflict("only a requested exercise can be rejected (status is %s)", e.Status)
 		}
-		_, err := tx.ExecContext(ctx, `UPDATE exercises SET status=?, updated_at=? WHERE id=?`, ExRejected, s.now().Unix(), id)
-		return err
+		if err := s.mayDecline(ctx, tx, apExercise, id); err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, `UPDATE exercises SET status=?, updated_at=? WHERE id=?`, ExRejected, s.now().Unix(), id); err != nil {
+			return err
+		}
+		return modapproval.Withdraw(ctx, tx, apExercise, id)
 	})
 	if err != nil {
 		return nil, err
@@ -424,8 +428,10 @@ func (s *Service) CancelExercise(ctx context.Context, a Actor, id string) (*Exer
 		if e.Status != ExRequested && e.Status != ExApproved {
 			return conflict("an exercise can be cancelled before its payment is recorded (status is %s)", e.Status)
 		}
-		_, err = tx.ExecContext(ctx, `UPDATE exercises SET status=?, updated_at=? WHERE id=?`, ExCancelled, s.now().Unix(), id)
-		return err
+		if _, err := tx.ExecContext(ctx, `UPDATE exercises SET status=?, updated_at=? WHERE id=?`, ExCancelled, s.now().Unix(), id); err != nil {
+			return err
+		}
+		return modapproval.Withdraw(ctx, tx, apExercise, id)
 	})
 	if err != nil {
 		return nil, err

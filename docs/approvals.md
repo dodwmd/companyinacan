@@ -57,12 +57,15 @@ POST /v1/approvals            Idempotency-Key: <your key>
 | `purchase-order` | finance | `approver\|owner` | "request approval" on a draft | applied in finance |
 | `bill` | finance | `approver\|owner` | "request approval" on a draft supplier bill | applied in finance |
 | `timeoff` | people | `manager\|hr\|owner` | on submit | applied in people |
+| `grant` | equity (directory mode) | `board\|owner` | on submit | recorded; a board member then approves in equity |
+| `exercise` | equity (directory mode) | `finance\|owner` | on request | applied in equity |
 | `requisition` | jobs | `admin` | "request approval" | applied in jobs |
 
 A default chain entry `a|b|c` is a step for `a`; `b` and `c` are its fallback, used when nobody but the
 requester could act for `a`. `owner` names the built-in role. The provider of `directory` (and nobody
 else) may send `"manager": "user:<name>"` with a request; it stands for `manager_of_requester` there.
-`review-release`, equity's `grant` and `exercise` and board resolutions are declared but not wired.
+`review-release` and board resolutions are declared but not wired. Equity's rules for its voters, and why a
+grant keeps a step in equity, are in [specs/076-equity-approvals](../specs/076-equity-approvals/spec.md).
 
 A request whose payload has `module_path` (a path of the requesting module's web UI) shows an "Open"
 button to people who may sign in to that module.

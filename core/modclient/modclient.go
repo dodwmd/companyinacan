@@ -391,6 +391,22 @@ func (c *Client) CancelApproval(ctx context.Context, id, reason string) error {
 	return nil
 }
 
+// Check asks can-core whether subject (user:<name>) holds a permission this module declares (POST
+// /v1/check). Anything but a clear answer is an error: the caller must not read it as either answer.
+func (c *Client) Check(ctx context.Context, subject, permission string) (bool, error) {
+	status, b, err := c.do(ctx, http.MethodPost, "/v1/check", map[string]string{"subject": subject, "permission": permission}, nil)
+	if err != nil {
+		return false, err
+	}
+	var out struct {
+		Allowed *bool `json:"allowed"`
+	}
+	if status != http.StatusOK || json.Unmarshal(b, &out) != nil || out.Allowed == nil {
+		return false, fmt.Errorf("permission check answered HTTP %d without an answer", status)
+	}
+	return *out.Allowed, nil
+}
+
 // ErrRevokeRefused means can-core will not revoke this subject now: the person is not recorded as
 // offboarded yet, the subject is not their linked account, or this module may not ask.
 var ErrRevokeRefused = errors.New("can-core refused the revocation")
