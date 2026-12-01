@@ -191,7 +191,8 @@ func (s *Service) verify(ctx context.Context, password, hash string) (bool, erro
 		return false, err
 	}
 	defer release()
-	defer releaseHashMemory() // runs before release: the next hash starts with the memory given back
+	releaseHashMemory()       // argon2's memory must not come on top of what earlier work left behind
+	defer releaseHashMemory() // runs before release: it is given back while the slot is still held
 	return VerifyPassword(password, hash)
 }
 
@@ -201,6 +202,7 @@ func (s *Service) hash(ctx context.Context, password string) (string, error) {
 		return "", err
 	}
 	defer release()
+	releaseHashMemory()
 	defer releaseHashMemory()
 	return HashPassword(password)
 }

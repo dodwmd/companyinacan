@@ -100,9 +100,11 @@ func newInitCmd(_ *globalOpts) *cobra.Command {
 			}
 			gi := filepath.Join(dir, ".gitignore")
 			if _, err := os.Stat(gi); os.IsNotExist(err) {
-				if err := os.WriteFile(gi, []byte(".can/\n"), 0o600); err != nil {
+				if err := os.WriteFile(gi, []byte(".can/\n"+exportIgnore+"\n"), 0o600); err != nil {
 					return err
 				}
+			} else if err := ignoreExports(dir); err != nil {
+				fmt.Fprintln(cmd.ErrOrStderr(), "warning: .gitignore:", err)
 			}
 			fmt.Fprintf(cmd.OutOrStdout(), "wrote %s\n", target)
 			return nil
