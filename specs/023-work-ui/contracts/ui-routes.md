@@ -27,6 +27,8 @@ local `/ui/` path, otherwise to the default noted below, with `ok=<name>` for a 
 | `GET /ui/team/workload` | yes | work.read | Who is on what: unresolved work per person. Query `project` (`specs/065-work-manager`) |
 | `GET /ui/team/ageing` | yes | work.read | Unresolved P0 and P1 by time at that priority. Query `project` |
 | `GET /ui/team/stale` | yes | work.read | Issues in progress with no activity. Query `project`, `days` (1 to 365, default 7) |
+| `GET /ui/team/leavers` | yes | work.admin | Unresolved issues still assigned to people who left (`specs/079-hire-leave`) |
+| `POST /ui/team/leavers/dismiss` | yes | work.admin | Field `party_id`; stops listing that person (403 for a token limited to some projects) |
 | `GET /ui/filters` | yes | work.read | Your saved filters and the shared ones; a form for a new one when you have work.write |
 | `GET /ui/filters/{filter}` | yes | work.read | The issues a saved filter matches now, as you may see them. Query `page` |
 | `POST /ui/filters` | yes | work.write | Fields `name`, `project`, `query`, `sort`, `shared` (`1`); 303 to the filter |

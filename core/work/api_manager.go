@@ -51,6 +51,23 @@ func (a *api) staleWork(w http.ResponseWriter, r *http.Request, p *Principal) {
 	writeJSON(w, http.StatusOK, out)
 }
 
+func (a *api) leaversReport(w http.ResponseWriter, r *http.Request, p *Principal) {
+	out, err := a.store.Leavers(r.Context(), p)
+	if err != nil {
+		a.fail(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
+func (a *api) dismissLeaver(w http.ResponseWriter, r *http.Request, p *Principal) {
+	if err := a.store.DismissLeaver(r.Context(), p, r.PathValue("party_id")); err != nil {
+		a.fail(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
 func (a *api) listFilters(w http.ResponseWriter, r *http.Request, p *Principal) {
 	fs, err := a.store.ListFilters(r.Context(), p)
 	if err != nil {

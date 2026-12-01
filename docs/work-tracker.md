@@ -185,6 +185,21 @@ curl -sS -X POST $CAN_WORK_URL/v1/filters -H "Authorization: Bearer $TOKEN" \
 Membership (`work.admin`) is a roster and does not change access. What the reports count and how
 saved filters are shared: [specs/065-work-manager](../specs/065-work-manager/spec.md).
 
+## Open work of people who left
+
+With the `people` module, the tracker hears when somebody leaves and lists the unresolved issues still assigned
+to them (`work.admin`; page **Team > Left the company**). Nothing is changed by itself.
+
+```sh
+curl -sS $CAN_WORK_URL/v1/reports/leavers -H "Authorization: Bearer $ADMIN"
+# Stop listing one person (for example: the account is now somebody else's). Cannot be undone.
+curl -sS -X POST $CAN_WORK_URL/v1/reports/leavers/pers_0123456789abcdef01234567/dismiss -H "Authorization: Bearer $ADMIN"
+```
+
+An issue is listed only when its assignee is exactly the person's `sso_subject` in the directory (under can-core,
+`user:<name>`), so an empty list does not prove nothing is assigned. What is kept and the other limits:
+[specs/079-hire-leave](../specs/079-hire-leave/spec.md).
+
 ## Workflows and SLA hints
 
 ```sh
@@ -290,7 +305,8 @@ Stored: issue text, assignee and reporter identifiers (the `subject` of a token;
 their email or directory id), comments, activity, attachment metadata, hashed tokens, the audit
 log. The access log omits query strings, client addresses and bodies. Resolved issues (with
 their comments, links and activity) are deleted `retention_days` after resolution (default 5
-years; 0 keeps them), audit entries after `audit_retention_days` (default 7 years); open issues
+years; 0 keeps them), records of who left (a directory id, a hash of the account and a date) after the same
+period, audit entries after `audit_retention_days` (default 7 years); open issues
 are kept, and so is a resolved parent that still has a child to keep (no subtask is orphaned). A
 purge runs hourly. The manifest's `data_classes` mirror these defaults.
 

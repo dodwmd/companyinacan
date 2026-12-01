@@ -164,6 +164,8 @@ func (s *Store) replacePerson(ctx context.Context, tx *sql.Tx, identity, pseudo 
 		{"attachments", `UPDATE attachments SET added_by = ? WHERE added_by = ?`, []any{pseudo, identity}},
 		{"links", `UPDATE issue_links SET created_by = ? WHERE created_by = ?`, []any{pseudo, identity}},
 		{"tokens", `UPDATE api_tokens SET subject = ?, name = '', revoked_at = COALESCE(revoked_at, ?) WHERE subject = ?`, []any{pseudo, now, identity}},
+		// The record that this account's owner left (specs/079-hire-leave) names them by a hash.
+		{"leavers", `UPDATE leavers SET subject_ref = '', left_on = '' WHERE subject_ref = ?`, []any{subjectRef(identity)}},
 		{"tokens_created", `UPDATE api_tokens SET created_by = ? WHERE created_by = ?`, []any{pseudo, identity}},
 		{"project_members", `DELETE FROM project_members WHERE subject = ?`, []any{identity}},
 		{"project_members_added", `UPDATE project_members SET added_by = ? WHERE added_by = ?`, []any{pseudo, identity}},

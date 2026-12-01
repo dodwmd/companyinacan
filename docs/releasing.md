@@ -171,6 +171,15 @@ people 0.6.0 and work 0.4.0 (specs/072-oneonone-action-issues). Say this in the 
   policy, `people` cannot be connected.
 - The feature is off until `modules.work.settings.action_items_project` names a project.
 
+## Upgrade note: open work of people who left
+
+work 0.5.0 (specs/079-hire-leave). Say this in the release notes:
+
+- The `work` upgrade **waits for approval**: its manifest now receives `person.offboarded.v1` and
+  `person.erased.v1`. Until it is approved, nothing else of the new `work` version reaches the server.
+- Only people who leave after the approval are listed.
+- `people` now gives a leaver a default offboarding checklist where the company has no offboarding template.
+
 ## Cutting a release
 
 ```sh
