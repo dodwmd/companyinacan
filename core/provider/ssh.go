@@ -138,7 +138,10 @@ func (p *SSH) Create(ctx context.Context, spec Spec, st *Store, out io.Writer) e
 		log, err := r.Run(ctx, "bash "+bootstrapPath)
 		fmt.Fprint(out, indent(p.deps.Redactor.Redact(log)))
 		if err != nil {
-			return p.deps.Redactor.Err(fmt.Errorf("bootstrap failed: %w", err))
+			// Redacted before a line is picked and cut, so no part of a secret survives the cut,
+			// and again after cleaning, which can join a secret that control characters split.
+			red := p.deps.Redactor
+			return red.Err(bootstrapError(red.Redact(printable(red.Redact(log))), err))
 		}
 	}
 	return st.Mutate(func(s *State) error {

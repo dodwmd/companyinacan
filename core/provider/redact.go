@@ -23,6 +23,16 @@ var (
 	reBearer = regexp.MustCompile(`(?i)(bearer\s+)[A-Za-z0-9._~+/=-]{8,}`)
 	reAssign = regexp.MustCompile(`(?i)((?:token|secret|password|passwd|authorization)["']?\s*[:=]\s*["']?(?:bearer\s+)?)[^\s"',;]{4,}`)
 	reKey    = regexp.MustCompile(`(-----BEGIN [A-Z ]*PRIVATE KEY-----)[\s\S]*?(-----END [A-Z ]*PRIVATE KEY-----)`)
+	// A key cut off before its END line: the lines that look like a PEM body, so that what is
+	// printed after them survives. Line breaks may be real or escaped (JSON), and a closing quote
+	// ends the body too.
+	reOpenKey = regexp.MustCompile(`(-----BEGIN [A-Z ]*PRIVATE KEY-----)(?:[ \t]*(?:(?:Proc-Type|DEK-Info|Comment):[^\r\n\\]*|[A-Za-z0-9+/=]*)[ \t]*(?:\r?\n|(?:\\r)?\\n|\z|(["'])))+`)
+	// The userinfo of a URL: a password, or a token given as the user name.
+	reUserinfo = regexp.MustCompile(`([A-Za-z][A-Za-z0-9+.-]*://)[^/\s"'?#]+@`)
+	reAWSKey   = regexp.MustCompile(`(?i)(secret_?access_?key["']?\s*[:=]\s*["']?)[^\s"',;&]{4,}`)
+	reAmzSig   = regexp.MustCompile(`(?i)(x-amz-signature=)[^&\s"']+`)
+	// k3s join token: K10, the CA hash, then user and password.
+	reK3sToken = regexp.MustCompile(`K10[0-9a-fA-F]{32,}(?:::[^\s"',;]+)?`)
 )
 
 // NewRedactor returns an empty redactor.
@@ -56,6 +66,11 @@ func (r *Redactor) Redact(s string) string {
 		s = strings.ReplaceAll(s, k, Redacted)
 	}
 	s = reKey.ReplaceAllString(s, "${1} "+Redacted+" ${2}")
+	s = reOpenKey.ReplaceAllString(s, "${1} "+Redacted+"\n${2}")
+	s = reUserinfo.ReplaceAllString(s, "${1}"+Redacted+"@")
+	s = reAWSKey.ReplaceAllString(s, "${1}"+Redacted)
+	s = reAmzSig.ReplaceAllString(s, "${1}"+Redacted)
+	s = reK3sToken.ReplaceAllString(s, Redacted)
 	s = reBearer.ReplaceAllString(s, "${1}"+Redacted)
 	s = reAssign.ReplaceAllString(s, "${1}"+Redacted)
 	return s
