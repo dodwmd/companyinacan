@@ -15,11 +15,16 @@ const (
 		AND NOT EXISTS (SELECT 1 FROM invoices c WHERE c.original_id = invoices.id)`
 )
 
+// billKeptFrom is the date a closed bill's retention period starts: the latest of the bill date, the day
+// it was approved and the day it was paid.
+const billKeptFrom = `MAX(bill_date, COALESCE(date(approved_at, 'unixepoch'), bill_date), COALESCE(paid_on, bill_date))`
+
 // purgeableParties are the erased parties that no record refers to any more.
 const purgeableParties = `erased_at IS NOT NULL
 	AND NOT EXISTS (SELECT 1 FROM invoices i WHERE i.party_id = parties.id)
 	AND NOT EXISTS (SELECT 1 FROM contracts c WHERE c.party_id = parties.id)
 	AND NOT EXISTS (SELECT 1 FROM purchase_orders p WHERE p.vendor_id = parties.id)
+	AND NOT EXISTS (SELECT 1 FROM bills b WHERE b.vendor_id = parties.id)
 	AND NOT EXISTS (SELECT 1 FROM recurring r WHERE r.party_id = parties.id)`
 
 // PurgeReport counts what a purge removed.
@@ -29,6 +34,7 @@ type PurgeReport struct {
 	Timesheets     int64 `json:"timesheets"`
 	Contracts      int64 `json:"contracts"`
 	PurchaseOrders int64 `json:"purchase_orders"`
+	Bills          int64 `json:"bills"`
 	ErasedParties  int64 `json:"erased_parties"`
 	// BankTransactions counts decided bank transactions past retention (E15c).
 	BankTransactions int64 `json:"bank_transactions"`
@@ -124,7 +130,12 @@ func (s *Store) Purge(ctx context.Context, retentionYears, auditDays int) (Purge
 			if err := exec(&rep.Contracts, `DELETE FROM contracts WHERE status IN ('expired', 'terminated') AND COALESCE(end_date, date(terminated_at, 'unixepoch'), date(updated_at, 'unixepoch')) < ?`, cutoff); err != nil {
 				return err
 			}
-			if err := exec(&rep.PurchaseOrders, `DELETE FROM purchase_orders WHERE status IN ('received', 'cancelled') AND date(created_at, 'unixepoch') < ?`, cutoff); err != nil {
+			// Bills first (they point at purchase orders). Paid and cancelled ones only: an unpaid bill is open work.
+			if err := exec(&rep.Bills, `DELETE FROM bills WHERE status IN ('paid', 'cancelled') AND `+billKeptFrom+` < ?`, cutoff); err != nil {
+				return err
+			}
+			if err := exec(&rep.PurchaseOrders, `DELETE FROM purchase_orders WHERE status IN ('received', 'cancelled') AND date(created_at, 'unixepoch') < ?
+				AND NOT EXISTS (SELECT 1 FROM bills b WHERE b.po_id = purchase_orders.id)`, cutoff); err != nil {
 				return err
 			}
 			// Records of mailed statements (those of invoices go with their invoice).
@@ -158,7 +169,7 @@ func (s *Store) Purge(ctx context.Context, retentionYears, auditDays int) (Purge
 		_, err := tx.ExecContext(ctx, `UPDATE retention_gate SET open = 0, audit_before = 0`)
 		return err
 	})
-	if err == nil && (rep.Invoices+rep.Expenses+rep.Timesheets+rep.Contracts+rep.PurchaseOrders+rep.ErasedParties+rep.AuditEntries+rep.BankTransactions) > 0 {
+	if err == nil && (rep.Invoices+rep.Expenses+rep.Timesheets+rep.Contracts+rep.PurchaseOrders+rep.Bills+rep.ErasedParties+rep.AuditEntries+rep.BankTransactions) > 0 {
 		err = s.Scrub(ctx)
 	}
 	return rep, err

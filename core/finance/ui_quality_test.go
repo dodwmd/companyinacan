@@ -191,6 +191,10 @@ func renderAllPages(t *testing.T) []shot {
 	loc(emp, "/expenses/"+exID+"/submit", nil, "/expenses/")
 	poID := loc(maker, "/purchase-orders", url.Values{"vendor_id": {vendor}, "currency": {"USD"}, "idem": {"po-golden-0001"}, "desc": {"Widgets"}, "qty": {"10"}, "price": {"2.50"}, "disc": {""}, "tax": {""}, "sku": {""}}, "/purchase-orders/")
 
+	billID := loc(maker, "/bills", url.Values{"vendor_id": {vendor}, "supplier_number": {"PL-77"}, "currency": {"USD"}, "bill_date": {"2026-11-01"}, "due_date": {"2026-11-15"},
+		"idem": {"bill-golden-0001"}, "desc": {"Widgets"}, "qty": {"10"}, "price": {"2.50"}, "disc": {""}, "tax": {""}, "sku": {""},
+		"attachment_filename": {"pl-77.pdf"}, "attachment_type": {"application/pdf"}, "attachment_size": {"2048"}, "attachment_sha256": {strings.Repeat("cd", 32)}}, "/bills/")
+
 	var out []shot
 	anon := u.client(t)
 	out = append(out, shot{"login", anon.get("/login").Body.String()}, shot{"not-found-anon", anon.get("/nope").Body.String()})
@@ -242,6 +246,12 @@ func renderAllPages(t *testing.T) []shot {
 	add("pos", ro, "/purchase-orders")
 	add("po-new", maker, "/purchase-orders/new")
 	add("po-draft-approver", boss, "/purchase-orders/"+poID)
+	add("bills", ro, "/bills")
+	add("bills-due", ro, "/bills/due")
+	add("bill-new", maker, "/bills/new")
+	add("bill-edit", maker, "/bills/"+billID+"/edit")
+	add("bill-draft-maker", maker, "/bills/"+billID)
+	add("bill-draft-approver", boss, "/bills/"+billID)
 	add("aging", ro, "/reports/aging?as_of=2027-01-31")
 	add("statement", ro, "/reports/statement?party="+cust)
 	add("settings", ro, "/settings")

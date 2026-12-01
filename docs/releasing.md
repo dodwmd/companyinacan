@@ -151,6 +151,16 @@ Say this in the release notes of the first release that has it (specs/070-approv
   decide. A manager disabled later keeps the request: withdraw it in the inbox (it returns to draft) and
   submit again.
 
+## Upgrade note: supplier bills
+
+finance 0.4.0 (specs/074-supplier-bills). Say this in the release notes of the first release that has it:
+
+- finance records supplier bills. **They are not posted to the journal**, neither on approval nor on payment:
+  with the ledger on, enter them as manual journals ([accounting.md](accounting.md#supplier-bills-are-not-posted)).
+- Bill approval is the approval type `bill`, default `finance:approver`, else the owners.
+- Whoever recorded or edited a bill can neither approve it nor mark it paid. Marking paid needs
+  `finance.write`, so give a second person that permission (for example the `finance` role beside `approver`).
+
 ## Upgrade note: 1:1 action items as work issues
 
 people 0.6.0 and work 0.4.0 (specs/072-oneonone-action-issues). Say this in the release notes:

@@ -37,3 +37,4 @@
 </form>
 {{if .More}}<p class="notice">{{t "picker.more"}}</p>{{end}}
 {{end}}
+{{define "billstatus"}}{{if eq . "draft"}}{{t "bill.st_draft"}}{{else if eq . "approved"}}{{t "bill.st_approved"}}{{else if eq . "paid"}}{{t "bill.st_paid"}}{{else}}{{t "bill.st_cancelled"}}{{end}}{{end}}

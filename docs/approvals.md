@@ -55,6 +55,7 @@ POST /v1/approvals            Idempotency-Key: <your key>
 | `invoice` | finance | `finance` | "request approval" on a draft | then approved in finance |
 | `timesheet`, `expense` | finance | `approver\|owner` | on submit | applied in finance |
 | `purchase-order` | finance | `approver\|owner` | "request approval" on a draft | applied in finance |
+| `bill` | finance | `approver\|owner` | "request approval" on a draft supplier bill | applied in finance |
 | `timeoff` | people | `manager\|hr\|owner` | on submit | applied in people |
 | `requisition` | jobs | `admin` | "request approval" | applied in jobs |
 

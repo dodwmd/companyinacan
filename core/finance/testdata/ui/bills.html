@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#1f4e79">
+<title>Bills - Company in a Can: Finance</title>
+<link rel="stylesheet" href="/static/finance.css">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" href="/static/icon.svg" type="image/svg+xml">
+</head>
+<body>
+<a class="skip" href="#main">Skip to main content</a>
+<header class="top">
+<p class="brand">Company in a Can: Finance</p>
+
+<nav aria-label="Main">
+<ul>
+<li><a href="/">Home</a></li>
+<li><a href="/parties">Customers and vendors</a></li>
+<li><a href="/invoices">Invoices</a></li>
+<li><a href="/recurring">Recurring</a></li>
+<li><a href="/contracts">Contracts</a></li>
+<li><a href="/purchase-orders">Purchase orders</a></li>
+<li><a href="/bills" aria-current="page">Bills</a></li>
+<li><a href="/timesheets">Timesheets</a></li>
+<li><a href="/expenses">Expenses</a></li>
+<li><a href="/reports/aging">Reports</a></li>
+<li><a href="/settings">Settings</a></li>
+
+<li><a href="http://admin.localhost/notifications">Notifications</a></li>
+</ul>
+</nav>
+<form method="post" action="/logout" class="logout">
+<input type="hidden" name="csrf" value="CSRF">
+<button type="submit">Log out</button>
+</form>
+
+</header>
+<main id="main">
+
+
+<h1>Bills</h1>
+<p class="actions"><a href="/bills/due">Due and overdue</a></p>
+<form method="get" action="/bills" class="card filter">
+<p><label for="f-status">Status</label>
+<select id="f-status" name="status"><option value="">All</option><option value="draft">Awaiting approval</option><option value="approved">Approved, to pay</option><option value="paid">Paid</option><option value="cancelled">Cancelled</option></select></p>
+<p><label for="f-overdue">Overdue</label>
+<select id="f-overdue" name="overdue"><option value="">All</option><option value="1">Overdue</option></select></p>
+<p><button type="submit">Filter</button></p>
+</form>
+
+<div class="scroll">
+<table>
+<caption>Supplier bills</caption>
+<thead><tr><th scope="col">Supplier&#39;s invoice number</th><th scope="col">Vendor</th><th scope="col">Status</th><th scope="col">Bill date</th><th scope="col">Due date</th><th scope="col">Total</th></tr></thead>
+<tbody>
+
+<tr><th scope="row"><a href="/bills/1">PL-77</a></th><td>Parts Ltd</td><td>Awaiting approval</td><td>2026-11-01</td><td>2026-11-15</td><td class="num">25.00 USD</td></tr>
+
+</tbody>
+</table>
+</div>
+
+
+
+</main>
+<footer>
+<p>Company in a Can finance. Apache-2.0. A tool, not accounting, tax or legal advice.</p>
+</footer>
+</body>
+</html>

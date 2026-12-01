@@ -157,7 +157,7 @@ func (s *Store) CanEventHandler() func(context.Context, modclient.Event) error {
 		if ev.Type != "approval.decided.v1" || ev.Source != "can-core" {
 			return nil
 		}
-		if q, ok := modapproval.Decode(ev); ok && (q.Type == apTimesheet || q.Type == apExpense || q.Type == apPurchaseOrder) {
+		if q, ok := modapproval.Decode(ev); ok && (q.Type == apTimesheet || q.Type == apExpense || q.Type == apPurchaseOrder || q.Type == apBill) {
 			return s.applyDecision(ctx, q)
 		}
 		var d modapproval.Decision
