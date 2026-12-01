@@ -13,6 +13,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/dodwmd/companyinacan/core/modapproval"
 	"github.com/dodwmd/companyinacan/core/uikit/session"
 )
 
@@ -105,6 +106,7 @@ func TestUIMessageCatalogueComplete(t *testing.T) {
 		"reason": {"cliff", "instalment", "tranche", "milestone", "acceleration"}, "interval": {"monthly", "quarterly"},
 		"rounding": {"floor", "nearest", "fractional"}, "review": {ReviewUnconfirmedLink, ReviewUnattested, ReviewErasedHolder},
 		"gtype": {"ISO", "NSO", "RSU", "SAR"},
+		"inbox": {modapproval.Queued, modapproval.Pending, modapproval.Refused, modapproval.Approved, modapproval.Rejected},
 	}
 	for fam, vals := range families {
 		for _, v := range vals {

@@ -7,6 +7,8 @@ import (
 	"errors"
 	"slices"
 	"time"
+
+	"github.com/dodwmd/companyinacan/core/modapproval"
 )
 
 // Grant statuses. draft -> pending_approval -> approved -> active -> cancelled | forfeited |
@@ -82,24 +84,24 @@ type GrantPatch struct {
 type grantRow struct {
 	Grant
 	createdBy, submittedBy, approvedBy string
-	editedBy                           []string
+	editedBy, inboxApprovers           []string
 	sealedNotes                        sql.NullString
 	seq                                int64
 }
 
 const grantCols = `g.id, g.entity_id, g.plan_id, g.stakeholder_id, g.type, g.status, g.version, g.supersedes_id, g.quantity, g.currency, g.strike_minor,
 	g.grant_date, g.vest_start, g.schedule, g.expiry_date, g.ptep_days, g.approved_on, g.activated_on, g.termination_date, g.for_cause, g.terminal_on,
-	g.terminal_reason, g.exercised, g.approval_ref, g.created_by, g.edited_by, g.submitted_by, g.approved_by, g.sens_notes, g.rowid`
+	g.terminal_reason, g.exercised, g.approval_ref, g.created_by, g.edited_by, g.submitted_by, g.approved_by, g.inbox_approvers, g.sens_notes, g.rowid`
 
 func scanGrant(sc interface{ Scan(...any) error }) (*grantRow, error) {
 	var g grantRow
 	var sup, appr, act, term, tOn, sub, apprBy sql.NullString
-	var sched, edited string
+	var sched, edited, inbox string
 	var qty, exer int64
 	var cause int
 	err := sc.Scan(&g.ID, &g.EntityID, &g.PlanID, &g.StakeholderID, &g.Type, &g.Status, &g.Version, &sup, &qty, &g.Currency, &g.StrikeMinor,
 		&g.GrantDate, &g.VestStart, &sched, &g.ExpiryDate, &g.PTEPDays, &appr, &act, &term, &cause, &tOn,
-		&g.TerminalReason, &exer, &g.ApprovalRef, &g.createdBy, &edited, &sub, &apprBy, &g.sealedNotes, &g.seq)
+		&g.TerminalReason, &exer, &g.ApprovalRef, &g.createdBy, &edited, &sub, &apprBy, &inbox, &g.sealedNotes, &g.seq)
 	if err != nil {
 		return nil, err
 	}
@@ -107,6 +109,9 @@ func scanGrant(sc interface{ Scan(...any) error }) (*grantRow, error) {
 		return nil, err
 	}
 	_ = json.Unmarshal([]byte(edited), &g.editedBy)
+	if err := json.Unmarshal([]byte(inbox), &g.inboxApprovers); err != nil {
+		return nil, err // fail closed: without them separation of duties cannot be checked
+	}
 	g.Quantity, g.Exercised = Qty(qty), Qty(exer)
 	g.SupersedesID, g.ApprovedOn, g.ActivatedOn, g.TerminationDate, g.TerminalOn = sup.String, appr.String, act.String, term.String, tOn.String
 	g.ForCause = cause == 1
@@ -500,29 +505,6 @@ func (s *Service) MyGrants(ctx context.Context, a Actor, f GrantFilter) (*GrantP
 
 // ---- lifecycle -------------------------------------------------------------------------------
 
-// ApprovalRequest is what the approval engine is asked to decide. It carries identifiers and
-// machine values only (spec 015: no titles, names or amounts).
-type ApprovalRequest struct {
-	Type      string // grant | exercise (declared in module.yaml)
-	Ref       string // grant or exercise id
-	Requester string // the subject who submitted it
-}
-
-// ApprovalStatus is the engine's answer.
-type ApprovalStatus struct {
-	Outcome   string // pending | approved | rejected | cancelled | expired
-	DecidedBy string // subject of the final approver
-}
-
-// ApprovalEngine is the seam to can-core's approval engine (specs/015-approvals-notifications):
-// the board step runs there when it is configured. The engine's own separation of duties
-// applies in addition to the module's. Without an engine, the board role approves directly in
-// this service.
-type ApprovalEngine interface {
-	Request(ctx context.Context, req ApprovalRequest) (ref string, err error)
-	Status(ctx context.Context, ref string) (ApprovalStatus, error)
-}
-
 func (s *Service) poolAvailable(ctx context.Context, q querier, planID, asof, excludeGrant string) (avail Qty, err error) {
 	ps, err := s.poolStatus(ctx, q, planID, asof, excludeGrant)
 	if err != nil {
@@ -536,7 +518,6 @@ func (s *Service) SubmitGrant(ctx context.Context, a Actor, id string) (*Grant, 
 	if err := s.authorize(ctx, a, ActGrantDraft, Fact{}, "grant:"+id); err != nil {
 		return nil, err
 	}
-	var ref string
 	err := s.txAudit(ctx, a, "grant.submit", "grant:"+id, nil, func(ctx context.Context, tx *sqlTx) error {
 		g, err := s.loadGrant(ctx, tx, id)
 		if err != nil {
@@ -570,17 +551,15 @@ func (s *Service) SubmitGrant(ctx context.Context, a Actor, id string) (*Grant, 
 		if avail < g.Quantity {
 			return conflict("the plan has %s shares available, the grant needs %s", avail, g.Quantity)
 		}
-		if s.approvals != nil {
-			if ref, err = s.approvals.Request(ctx, ApprovalRequest{Type: "grant", Ref: id, Requester: canonSubject(a.Subject)}); err != nil {
-				return err
-			}
+		if _, err := tx.ExecContext(ctx, `UPDATE grants SET status=?, submitted_by=?, approval_ref='', terminal_reason='', edited_by=?, updated_at=? WHERE id=?`, GrantPending, canonSubject(a.Subject), string(hb), s.now().Unix(), id); err != nil {
+			return err
 		}
-		_, err = tx.ExecContext(ctx, `UPDATE grants SET status=?, submitted_by=?, approval_ref=?, terminal_reason='', edited_by=?, updated_at=? WHERE id=?`, GrantPending, canonSubject(a.Subject), ref, string(hb), s.now().Unix(), id)
-		return err
+		return s.awaitDecision(ctx, tx, apGrant, id, int64(g.Version), a.Subject)
 	})
 	if err != nil {
 		return nil, err
 	}
+	s.pump.Kick()
 	return s.GetGrant(ctx, a, id)
 }
 
@@ -603,8 +582,10 @@ func (s *Service) RejectGrant(ctx context.Context, a Actor, id, reason string) (
 		if g.Status != GrantPending {
 			return conflict("only a pending grant can be rejected (status is %s)", g.Status)
 		}
-		_, err = tx.ExecContext(ctx, `UPDATE grants SET status=?, submitted_by=NULL, approval_ref='', terminal_reason=?, updated_at=? WHERE id=?`, GrantDraft, truncate(reason, 500), s.now().Unix(), id)
-		return err
+		if _, err := tx.ExecContext(ctx, `UPDATE grants SET status=?, submitted_by=NULL, approval_ref='', terminal_reason=?, updated_at=? WHERE id=?`, GrantDraft, truncate(reason, 500), s.now().Unix(), id); err != nil {
+			return err
+		}
+		return modapproval.Withdraw(ctx, tx, apGrant, id)
 	})
 	if err != nil {
 		return nil, err
@@ -613,13 +594,19 @@ func (s *Service) RejectGrant(ctx context.Context, a Actor, id, reason string) (
 }
 
 // ApproveGrant is the board approval step. The approver must hold the board role, and must not
-// have created, edited or submitted the grant, nor be the grantee (one function: sodOK). With an
-// approval engine configured, the engine must have approved and its decider is the approver of
-// record. The pool is re-checked in the same transaction, so two pending grants can never
+// have created, edited or submitted the grant, nor be the grantee (one function: sodOK). With
+// can-core's approvals (UseCore, specs/076-equity-approvals) the inbox must have approved first:
+// whoever voted there, and whoever a delegate voted for, is bound by the same rules and is kept with
+// the grant. This step stays the one that approves, so that the board's rules the inbox does not know
+// (a recent sign-in in the web UI) still hold, and whoever takes it is the approver of record. The pool is re-checked in the same transaction, so two pending grants can never
 // together exceed it.
 func (s *Service) ApproveGrant(ctx context.Context, a Actor, id string) (*Grant, error) {
 	if err := s.authorize(ctx, a, ActGrantApprove, Fact{}, "grant:"+id); err != nil {
 		return nil, err
+	}
+	var vote engineVote
+	if s.pump != nil {
+		vote = s.inboxVote(ctx, apGrant, id, permBoard)
 	}
 	err := s.txAudit(ctx, a, "grant.approve", "grant:"+id, nil, func(ctx context.Context, tx *sqlTx) error {
 		g, err := s.loadGrant(ctx, tx, id)
@@ -632,20 +619,26 @@ func (s *Service) ApproveGrant(ctx context.Context, a Actor, id string) (*Grant,
 		if g.Status != GrantPending {
 			return conflict("only a pending grant can be approved (status is %s)", g.Status)
 		}
+		deciders := []Actor{{Subject: canonSubject(a.Subject)}}
+		requester, approvalRef := "", g.ApprovalRef
+		if s.pump != nil {
+			if err := vote.stillHolds(ctx, tx, apGrant, id); err != nil {
+				return err
+			}
+			deciders, requester, approvalRef = vote.actors, vote.row.Requester, vote.row.ApprovalID
+		}
 		approver := canonSubject(a.Subject)
-		decider := Actor{Subject: approver}
-		if s.approvals != nil {
-			st, err := s.approvals.Status(ctx, g.ApprovalRef)
-			if err != nil {
-				return err
+		voted := []string{} // who approved in the inbox, and for whom
+		if s.pump != nil {
+			for _, d := range deciders {
+				if !slices.Contains(voted, d.Subject) {
+					voted = append(voted, d.Subject)
+				}
 			}
-			if st.Outcome != "approved" {
-				return conflict("the approval engine has not approved this grant (outcome %q)", st.Outcome)
-			}
-			if decider, err = s.approver(ctx, st.DecidedBy); err != nil {
-				return err
-			}
-			approver = decider.Subject
+		}
+		inbox, err := json.Marshal(voted)
+		if err != nil {
+			return err
 		}
 		link, err := s.holderLink(ctx, tx, a, g.StakeholderID)
 		if err != nil {
@@ -654,12 +647,13 @@ func (s *Service) ApproveGrant(ctx context.Context, a Actor, id string) (*Grant,
 		// The holder and whoever wrote the grant cannot approve it. Who stands behind the holder
 		// record is not excluded: establishing it already took two actors, and excluding them
 		// as well left a company of two with nobody able to approve. It is audited instead.
-		chain := append([]string{g.createdBy, g.submittedBy, link.person}, g.editedBy...)
-		if !sodOK(decider, chain...) || !sodOK(a, chain...) {
+		chain := append([]string{g.createdBy, g.submittedBy, requester, link.person}, g.editedBy...)
+		all := append([]Actor{a}, deciders...)
+		if !allSodOK(all, chain...) {
 			return ErrSeparation
 		}
 		behind := []string{link.createdBy, link.linker, link.attester, link.verifier}
-		if !sodOK(decider, behind...) || !sodOK(a, behind...) {
+		if !allSodOK(all, behind...) {
 			if err := s.auditIn(ctx, tx, a, "grant.approve.by_record_establisher", "grant:"+id, nil); err != nil {
 				return err
 			}
@@ -676,7 +670,10 @@ func (s *Service) ApproveGrant(ctx context.Context, a Actor, id string) (*Grant,
 		if avail < g.Quantity {
 			return conflict("the plan has %s shares available, the grant needs %s", avail, g.Quantity)
 		}
-		if _, err := tx.ExecContext(ctx, `UPDATE grants SET status=?, approved_by=?, approved_on=?, terminal_reason='', updated_at=? WHERE id=?`, GrantApproved, approver, s.today(), s.now().Unix(), id); err != nil {
+		if _, err := tx.ExecContext(ctx, `UPDATE grants SET status=?, approved_by=?, inbox_approvers=?, approved_on=?, approval_ref=?, terminal_reason='', updated_at=? WHERE id=?`, GrantApproved, approver, string(inbox), s.today(), approvalRef, s.now().Unix(), id); err != nil {
+			return err
+		}
+		if err := modapproval.Withdraw(ctx, tx, apGrant, id); err != nil {
 			return err
 		}
 		return s.enqueue(ctx, tx, EventGrantApproved, map[string]any{
@@ -808,6 +805,9 @@ func (s *Service) CancelGrant(ctx context.Context, a Actor, id, reason string) (
 			return conflict("the grant is already %s", g.Status)
 		}
 		if err := s.cancelPendingExercises(ctx, tx, id, "grant cancelled"); err != nil {
+			return err
+		}
+		if err := modapproval.Withdraw(ctx, tx, apGrant, id); err != nil {
 			return err
 		}
 		_, err = tx.ExecContext(ctx, `UPDATE grants SET status=?, terminal_on=?, terminal_reason=?, updated_at=? WHERE id=?`, GrantCancelled, s.today(), truncate(reason, 500), s.now().Unix(), id)
@@ -1150,9 +1150,11 @@ func (s *Service) guardGrantee(ctx context.Context, q querier, a Actor, g *grant
 }
 
 // secondActor requires someone other than the grantor chain (creator, editors, submitter,
-// approver) to record a fact that changes what has vested.
+// approver, and everyone who approved it in the inbox or had a delegate do so) to record a fact that
+// changes what has vested.
 func (s *Service) secondActor(a Actor, g *grantRow) error {
-	if !sodOK(a, append([]string{g.createdBy, g.submittedBy, g.approvedBy}, g.editedBy...)...) {
+	chain := append([]string{g.createdBy, g.submittedBy, g.approvedBy}, g.editedBy...)
+	if !sodOK(a, append(chain, g.inboxApprovers...)...) {
 		return ErrSeparation
 	}
 	return nil

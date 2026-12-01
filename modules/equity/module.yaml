@@ -10,14 +10,17 @@ id: equity
 name: Equity and cap table
 description: Cap table and employee stock options. Entities, share classes, plans and pools, stakeholders, option grants with a vesting calculator, board approval with separation of duties, exercises, an append-only share ledger, cap-table views as of any date (basic and fully diluted), valuation records and illustrative round modelling. Per-field access, audited reads, sealed sensitive fields, retention, legal hold and erasure. Record-keeping and reporting only.
 category: finance
+# 0.4.0: grants and exercises wait in can-core's approvals inbox in directory identity mode
+# (specs/076-equity-approvals); the upgrade is held for the operator's approval (new event received,
+# default chains need different people).
 # 0.3.0: the equity.board permission (specs/068-equity-board-role); the upgrade is held for the operator's
 # approval because the board role gains it. 0.2.0: the web UI (specs/066-equity-ui).
-version: 0.3.0
+version: 0.4.0
 # experimental: unit-, contract- and race-tested offline. The chart installs through can-core, which
 # generates the keyring and tokens (CI only waits for Ready on k3d). A server-rendered web UI (E17g,
 # specs/066-equity-ui) ships in the same binary, off by default (ui.enabled), routed only with expose.ui, checked
 # against the Compose stack and not on a cluster. can-core's tokens and Apps sign-ins carry the board role to holders
-# of equity:board (directory identity mode only). The approval engine and events are not wired. See
+# of equity:board (directory identity mode only). Its own events are not wired. See
 # modules/equity/README.md.
 status: experimental
 provider:
@@ -71,8 +74,11 @@ roles:
   board: [equity.read, equity.approve, equity.sensitive-read, equity.admin, equity.board]
   admin: [equity.read, equity.write, equity.approve, equity.sensitive-read, equity.admin]
 approvals:
-  - { type: grant, default_chain: [board] }
-  - { type: exercise, default_chain: [finance] }
+  - { type: grant, default_chain: ["board|owner"] }
+  - { type: exercise, default_chain: ["finance|owner"] }
+# approval.decided.v1 brings back the inbox's decision (signed). It is acted on only in directory mode.
+subscribes:
+  - { event: approval.decided.v1, service: equity-api, port: 8081, webhook: /v1/can/events }
 data_classes:
   # Issued shares, transfers, exercises, grant terms and convertibles: the legal record. Legal retention overrides
   # erasure; rows refer to stakeholders by opaque id only.

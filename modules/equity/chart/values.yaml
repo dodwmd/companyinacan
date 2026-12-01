@@ -5,7 +5,7 @@
 # company.yaml modules.equity.expose.ui.
 image:
   repository: ghcr.io/dodwmd/can-equity
-  tag: 0.3.0
+  tag: 0.4.0
   # Set to a sha256 digest at release time; empty = the tag.
   digest: ""
   pullPolicy: IfNotPresent
@@ -29,7 +29,7 @@ persistence:
   mountPath: /data
 configMountPath: /etc/can-equity-config
 # Written verbatim to equity.yaml; only keys the can-equity config accepts. webhook.url stays unset: this
-# service has no can-core client yet, so its events stay in its outbox.
+# service does not publish through can-core yet, so its events stay in its outbox.
 config:
   keyring_file: /etc/can-equity/keys/keyring
   # The web UI (specs/066-equity-ui) is off; can-core switches it on (ui.enabled) while it is routed.

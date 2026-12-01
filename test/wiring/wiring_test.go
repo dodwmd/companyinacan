@@ -157,7 +157,7 @@ func (w *world) token(user, module string, perms ...string) string {
 			w.t.Fatal(err)
 		}
 	}
-	iss, err := w.pats.Issue(w.ctx, "user:"+user, pat.IssueRequest{Name: user + " in tests", Module: module, Permissions: perms, TTL: time.Hour})
+	iss, err := w.pats.Issue(w.ctx, "user:"+user, pat.IssueRequest{Name: user + " in tests", Module: module, Permissions: perms, TTL: time.Hour, RecentAuth: true})
 	if err != nil {
 		w.t.Fatal(err)
 	}

@@ -240,7 +240,7 @@ var exportTables = map[string][]table{
 			Sealed:  sealed{"sens_name": idAAD("t.id", "name"), "sens_email": idAAD("t.id", "email"), "sens_tax_id": idAAD("t.id", "tax_id")}},
 		plain("plans", "Equity plans", "id entity_id class_id name authorised adopted_on status created_at"),
 		table{Name: "grants", Description: "Grants (quantities are 1/10000 of a share)",
-			Columns: "id entity_id plan_id stakeholder_id type status version supersedes_id quantity currency strike_minor grant_date vest_start schedule expiry_date ptep_days created_by edited_by submitted_by approved_by approved_on approval_ref activated_on termination_date for_cause terminal_on terminal_reason exercised vested_notified created_at updated_at",
+			Columns: "id entity_id plan_id stakeholder_id type status version supersedes_id quantity currency strike_minor grant_date vest_start schedule expiry_date ptep_days created_by edited_by submitted_by approved_by inbox_approvers approved_on approval_ref activated_on termination_date for_cause terminal_on terminal_reason exercised vested_notified created_at updated_at",
 			Sealed:  sealed{"sens_notes": idAAD("t.id", "notes")}},
 		plain("grant_milestones", "Vesting milestones reached", "id grant_id tranche_idx achieved_on recorded_by created_at"),
 		plain("grant_accel_events", "Acceleration events", "id grant_id trigger occurred_on recorded_by created_at"),
@@ -253,7 +253,7 @@ var exportTables = map[string][]table{
 		table{Name: "valuations", Description: "Valuations", Columns: "id entity_id class_id kind effective_date expires_on created_by created_at",
 			Sealed: sealed{"sens_fmv": idAAD("t.id", "fmv"), "sens_notes": idAAD("t.id", "notes")}},
 		plain("audit_log", "Hash-chained audit log", "seq at actor action resource fields outcome prev hash"),
-		skip("idempotency", whyReplay), skip("outbox", whyPlumbing), skip("erasures", whyErasure),
+		skip("idempotency", whyReplay), skip("outbox", whyPlumbing), skip("erasures", whyErasure), skip("approval_queue", whyPlumbing),
 	),
 	"can-board": common(
 		plain("bodies", "Boards and committees", "id name kind parent_id entity_ref quorum_num quorum_den quorum_min quorum_excludes_recused pass_num pass_den pass_inclusive notice_days notice_basis created_by created_at updated_at"),

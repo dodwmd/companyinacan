@@ -87,6 +87,9 @@ func (s *Service) purgeClass(ctx context.Context, q querier, id, class string) e
 				erased_at=COALESCE(erased_at, %d), updated_at=%d WHERE id=?`, now, now),
 		}
 	case ClassGrants:
+		if err := withdrawExercises(ctx, q, `stakeholder_id = ?`, id); err != nil {
+			return err
+		}
 		stmts = []string{
 			`UPDATE grants SET sens_notes=NULL WHERE stakeholder_id=?`,
 			`UPDATE exercises SET sens_payment_ref=NULL WHERE stakeholder_id=?`,

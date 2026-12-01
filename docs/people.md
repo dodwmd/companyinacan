@@ -421,7 +421,7 @@ one-directional. Everything below is read from the code, not run on a cluster.
   seam" below: the directory side exists, the identity mapping and multi-level chains do not.
 - No UI, no portal, no `identity.provision` consumer. (Action items can become `work` issues: see below.)
 - Reviews (E14b): the `review-release` approval type is declared but not wired to can-core (the
-  `ApprovalEngine` seam and a fake exist, as for equity), so the service decides it itself. Time off is wired
+  `ApprovalEngine` seam and a fake exist), so the service decides it itself. Time off is wired
   (above). Accruals do not prorate (use
   adjustments); `use` entries are dated at the request's start, not per day; an HR-scheduled status change on a
   person with approved long leave can be dropped as stale; leave-status changes depend on the hourly and

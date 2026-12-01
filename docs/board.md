@@ -149,7 +149,9 @@ anything else).
 ### The equity approval seam
 
 Equity declares that `grant` approvals need the board. This module is the consumer side of that seam; equity
-itself is not modified here. The `resolutions` capability (`schemas/capabilities/resolutions.v1.json`) lets
+itself is not modified here. Since [specs/076-equity-approvals](../specs/076-equity-approvals/spec.md) equity
+asks can-core's approvals inbox, not this module, and the `ApprovalEngine` interface below no longer exists:
+an adapter would answer the inbox or replace it. The `resolutions` capability (`schemas/capabilities/resolutions.v1.json`) lets
 can-core's approval adapter for equity map the engine's calls onto resolutions:
 
 | Equity `ApprovalEngine` | `resolutions` capability |

@@ -34,6 +34,9 @@ var canRoles = []struct {
 // permBoard is the permission that makes a can-core credential the board's.
 const permBoard = "equity.board"
 
+// permApprove is declared by the roles that may approve an exercise (finance, board, admin).
+const permApprove = "equity.approve"
+
 // rolesFromPermissions maps the permissions of a personal access token to this module's roles.
 func rolesFromPermissions(perms []string) []string {
 	var roles []string

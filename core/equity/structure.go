@@ -518,6 +518,9 @@ func (s *Service) SetIdentity(ctx context.Context, a Actor, id string, in Identi
 			person_verified_on = NULL, external_attested_by = NULL, external_attested_on = NULL, updated_at = ? WHERE id = ?`, n, e, t, canonSubject(a.Subject), s.now().Unix(), id); err != nil {
 			return err
 		}
+		if err := s.askAgain(ctx, tx, id); err != nil {
+			return err
+		}
 		if confirmed {
 			return s.auditIn(ctx, tx, a, "stakeholder.confirmation.cleared", "stakeholder:"+id, nil)
 		}
