@@ -54,6 +54,9 @@ services:
     command: ["serve", "-config", "/etc/can-equity/equity.core.yaml"]
     env_file: [dev/compose/secrets/equity.env]
     environment:
+      # No CAN_WEBHOOK_SECRET: can-core delivers equity's events to `equity`, so this one could never hear an
+      # approval decision and keeps its approvals to itself (specs/076-equity-approvals; the inbox path is
+      # covered by test/wiring).
       CAN_API_URL: "http://core:8090"
       CAN_MODULE_ID: equity # the same module identity as `equity`, so can-core answers it alike
       CAN_TOKEN_FILE: /tokens/token
