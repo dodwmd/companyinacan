@@ -702,10 +702,12 @@ func (e *Engine) execute(ctx context.Context, run Run, st *stepRow) (bool, error
 			if err := e.Store.enqueue(ctx, tx, "provision.failed.v1", failedEvent(run, st, reason, now)); err != nil {
 				return err
 			}
-			if run.Kind == KindLeaver || st.Arg == argUnlinked || code == codeEnableManually || code == codeOffboarding {
+			if run.Kind == KindLeaver || st.Arg == argUnlinked || code == codeEnableManually || code == codeOffboarding ||
+				run.Kind == KindMover && code == codeNotEmployed {
 				// One dead step must not keep the other accounts enabled, and an account a person has to
 				// link or enable is no reason to undo the other changes. Nor is a person who started
-				// offboarding: the leaver decides when their access ends. finish marks the run failed.
+				// offboarding: the leaver decides when their access ends. A mover for somebody gone goes
+				// on to remove its groups. finish marks the run failed.
 				return nil
 			}
 			return e.failRun(ctx, tx, run)
@@ -773,7 +775,7 @@ func (e *Engine) call(ctx context.Context, run Run, st *stepRow, key string, com
 			return "", "", err // fail closed: no directory, no grant
 		}
 		if !p.Employed() {
-			return "", "", permanent("not_employed")
+			return "", "", permanent(codeNotEmployed)
 		}
 		if p.Status == "offboarding" {
 			return "", "", permanent(codeOffboarding)
@@ -802,8 +804,8 @@ func (e *Engine) call(ctx context.Context, run Run, st *stepRow, key string, com
 }
 
 // mayDelete checks, when a leaver's deletion falls due (possibly long after it was planned), that
-// the person has not stayed and that no other record holds the account (a returning employee). A
-// record the directory no longer has did not stay.
+// the person has not stayed and that no other record can still hold the account (a returning
+// employee). A record the directory no longer has did not stay.
 func (e *Engine) mayDelete(ctx context.Context, party, connector, ext string) (skip string, err error) {
 	p, err := e.Dir.Get(ctx, party)
 	switch {
@@ -813,8 +815,8 @@ func (e *Engine) mayDelete(ctx context.Context, party, connector, ext string) (s
 	case p.Status != "offboarding" && p.Status != "former":
 		return "not_leaving", nil
 	}
-	other, err := e.Store.accountOwnedByAnother(ctx, party, connector, ext)
-	if err == nil && other {
+	held, err := e.Store.accountStillHeld(ctx, party, connector, ext)
+	if err == nil && held {
 		err = permanent(codeMismatch)
 	}
 	return "", err
@@ -873,12 +875,12 @@ func (e *Engine) recordEffect(ctx context.Context, tx *sql.Tx, run Run, st *step
 	var err error
 	switch op {
 	case opCreateAccount:
-		_, err = tx.ExecContext(ctx, `INSERT INTO accounts(party_id,connector,external_id,state,updated_at) VALUES (?,?,?,'active',?)
-			ON CONFLICT(party_id,connector) DO UPDATE SET external_id=excluded.external_id, state='active', updated_at=excluded.updated_at`, run.PartyID, st.Connector, ext, now)
+		_, err = tx.ExecContext(ctx, `INSERT INTO accounts(party_id,connector,external_id,state,updated_at,held_since) VALUES (?,?,?,'active',?,?) `+upsertHeld,
+			run.PartyID, st.Connector, ext, now, now)
 	case opDisableAccount:
 		if ext != "" { // also records an account a leaver found by lookup
-			_, err = tx.ExecContext(ctx, `INSERT INTO accounts(party_id,connector,external_id,state,updated_at) VALUES (?,?,?,'disabled',?)
-				ON CONFLICT(party_id,connector) DO UPDATE SET state='disabled', updated_at=excluded.updated_at`, run.PartyID, st.Connector, ext, now)
+			_, err = tx.ExecContext(ctx, `INSERT INTO accounts(party_id,connector,external_id,state,updated_at,held_since) VALUES (?,?,?,'disabled',?,?)
+				ON CONFLICT(party_id,connector) DO UPDATE SET state='disabled', updated_at=excluded.updated_at`, run.PartyID, st.Connector, ext, now, now)
 		} else {
 			_, err = tx.ExecContext(ctx, `UPDATE accounts SET state='disabled', updated_at=? WHERE party_id=? AND connector=?`, now, run.PartyID, st.Connector)
 		}

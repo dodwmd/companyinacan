@@ -87,7 +87,11 @@ on record the run waits (state `scheduled`); with no end date it waits indefinit
   planned before it.
 * **A deletion is checked again when it falls due**: it is skipped (`not_leaving`) if the directory says
   the person is neither `offboarding` nor `former`, waits while the directory cannot answer, and is
-  dead-lettered (`identity_mismatch`) if another person's record holds the same downstream account.
+  dead-lettered (`identity_mismatch`) if another person's record can still be the holder of the same
+  downstream account: it is recorded `active` there, or came to hold it (created, adopted or linked)
+  later than this one. So after a rehire adopts an old account, the old record never deletes it and the
+  new record's own deletion runs. Accounts recorded before this was tracked are dated by the step that
+  created them, else by their last change.
 * An account somebody enabled by hand and **did not link** is only noticed by a new
   `person.status_changed.v1` to `offboarding`, or by an old run that has not disabled it yet. Link it.
 * Accounts left disabled by a called-off leaver are disabled again by the next one but, being recorded
@@ -99,7 +103,8 @@ on record the run waits (state `scheduled`); with no end date it waits indefinit
 Every `create_account`, `update_account` and `add_group` call, including one made to compensate a failed
 mover, reads the person's status when it runs, whenever it was planned. For someone `offboarding` it
 is dead-lettered (`person_offboarding`) without compensating the run (the leaver decides when access
-ends); for someone no longer employed, `not_employed`. A compensation refused this way is `comp_failed`.
+ends); for someone no longer employed, `not_employed` (a joiner is then compensated; a mover is not,
+and goes on to remove the groups it was to remove). A compensation refused this way is `comp_failed`.
 `update_account` never sends `active`, to either connector type: a webhook receiver must leave the
 account's enabled state alone on update.
 

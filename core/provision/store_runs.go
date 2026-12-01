@@ -284,6 +284,23 @@ func (s *Store) accountOwnedByAnother(ctx context.Context, party, connector, ext
 	return n > 0, err
 }
 
+// accountStillHeld reports whether another record can still be the holder of the account a person
+// has on record: it is active there, or came to hold it later (a returning employee). An older
+// record that no longer uses it does not count, so the newest holder can delete it.
+func (s *Store) accountStillHeld(ctx context.Context, party, connector, ext string) (bool, error) {
+	ctx, cancel := s.read(ctx)
+	defer cancel()
+	var n int
+	err := s.db.QueryRowContext(ctx, `SELECT count(*) FROM accounts o JOIN accounts mine ON mine.party_id=? AND mine.connector=o.connector
+		WHERE o.connector=? AND o.external_id=? AND o.party_id<>mine.party_id AND (o.state='active' OR o.held_since>mine.held_since)`, party, connector, ext).Scan(&n)
+	return n > 0, err
+}
+
+// upsertHeld is the conflict clause of an account write: held_since moves only when the record
+// comes to hold an account it did not (another one, or one made again after deletion).
+const upsertHeld = `ON CONFLICT(party_id,connector) DO UPDATE SET external_id=excluded.external_id, state='active', updated_at=excluded.updated_at,
+	held_since=CASE WHEN accounts.external_id<>excluded.external_id OR accounts.state='deleted' THEN excluded.held_since ELSE accounts.held_since END`
+
 // accountFor returns the recorded account (any state) of a person at a connector.
 func (s *Store) accountFor(ctx context.Context, party, connector string) (ext, state string, err error) {
 	ctx, cancel := s.read(ctx)
@@ -298,8 +315,9 @@ func (s *Store) accountFor(ctx context.Context, party, connector string) (ext, s
 // LinkAccount records an existing downstream account for a person (administrator action).
 func (s *Store) LinkAccount(ctx context.Context, actor, party, connector, ext string) error {
 	return s.tx(ctx, func(ctx context.Context, tx *sql.Tx) error {
-		if _, err := tx.ExecContext(ctx, `INSERT INTO accounts(party_id,connector,external_id,state,updated_at) VALUES (?,?,?,'active',?)
-			ON CONFLICT(party_id,connector) DO UPDATE SET external_id=excluded.external_id, state='active', updated_at=excluded.updated_at`, party, connector, ext, s.now().Unix()); err != nil {
+		now := s.now().Unix()
+		if _, err := tx.ExecContext(ctx, `INSERT INTO accounts(party_id,connector,external_id,state,updated_at,held_since) VALUES (?,?,?,'active',?,?) `+upsertHeld,
+			party, connector, ext, now, now); err != nil {
 			return err
 		}
 		return s.audit(ctx, tx, actor, "account.link", party, map[string]any{"connector": connector})

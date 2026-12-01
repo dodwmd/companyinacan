@@ -302,7 +302,7 @@ var exportTables = map[string][]table{
 	"can-provision": common(
 		plain("runs", "Provisioning runs", "id kind party_id state trigger idem_key urgent dry_run privileged effective_date initiator created_at updated_at wake_at examined_at"),
 		plain("steps", "Steps of runs", "run_id ord op connector arg state sensitive optional comp_op attempts not_before next_at approval_id approved external_id error_code completed_at waits gen"),
-		plain("accounts", "Downstream accounts", "party_id connector external_id state updated_at"),
+		plain("accounts", "Downstream accounts", "party_id connector external_id state updated_at held_since"),
 		plain("applied_groups", "Groups applied downstream", "party_id connector grp"),
 		plain("urgent", "Urgent terminations", "party_id flagged_by flagged_at"),
 		plain("groups", "Groups", "id display_name version created_at updated_at"),

@@ -24,6 +24,7 @@ const (
 	codeSharedLogin    = "shared_login"            // another current person has the same work email
 	codeNoCore         = "no_core_account"         // the directory links no can-core account to revoke
 	codeOffboarding    = "person_offboarding"      // nothing is granted to a person who is leaving
+	codeNotEmployed    = "not_employed"            // nor to one who has left
 	codeNotFound       = "no_account_found"        // looked up and not there (the step is skipped)
 )
 
