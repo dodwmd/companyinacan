@@ -129,12 +129,11 @@ func ReadLive(ctx context.Context, k Kube) (Live, error) {
 		return l, fmt.Errorf("the Traefik settings are not readable: %w", err)
 	}
 	l.ACMEEmail = v.Resolvers["letsencrypt"].ACME.Email
+	// `can restore` removes the setting when it is done; a running can-core is asked too.
+	l.Restoring = restoreEnv
 	if l.CoreAvailable {
 		s, err := get("-n", SystemNS, "exec", "deploy/can-core", "--", "/can-core", "restore", "status")
-		l.Restoring = err == nil && strings.HasPrefix(s, "restoring ")
-	} else {
-		// It cannot be asked; `can restore` removes the setting when it is done.
-		l.Restoring = restoreEnv
+		l.Restoring = restoreEnv || (err == nil && strings.HasPrefix(s, "restoring "))
 	}
 	return l, nil
 }

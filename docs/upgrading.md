@@ -83,8 +83,16 @@ attempt already replaced can-core, snapshots taken after it, a later run's backu
 may hold data the old version cannot read: use the one from before the first attempt. `can upgrade` prints the
 snapshot of each unfinished run with its start time.
 
-**If it failed before the `can-core` step** (base, images, routing), the databases were not touched. `can up` with
-the previous `can`, the previous images and your usual flags puts the previous platform back.
+**If it failed before the `can-core` step** (base, images, routing), the upgrade itself did not touch the databases.
+`can up` with the previous `can`, the previous images and your usual flags puts the previous platform back.
+
+**But after a failed `images` step, a restart before that recovery can start the new images.** Tarballs from
+`make images` reuse names and tags (`can-core:dev`; module images when their version did not change), so the ones
+already shipped have replaced the old ones on the server. A pod that is restarted for any reason, a reboot included,
+may then run the new code and migrate its database, although the upgrade never reached that step. Recover at once,
+and do not restart anything first. `can up` after such a failure loads all of its images again, but a pod already
+running a new image under an unchanged tag is not necessarily restarted by it. If anything restarted since the
+failure, treat it as the next case.
 
 **If can-core has started, assume its database and the modules' databases have migrated.** Do not deploy the older
 version over them. Either fix forward (a newer `can`, then `can upgrade` again), or restore onto **another** server

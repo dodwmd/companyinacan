@@ -2,6 +2,8 @@ package launch
 
 import (
 	"context"
+	"errors"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -174,5 +176,64 @@ func TestReadLiveKnowsARestoreOfADownCanCore(t *testing.T) {
 	l, err := ReadLive(context.Background(), k)
 	if err != nil || !l.Restoring || l.CoreAvailable || l.CoreImage != "can-core:dev" {
 		t.Fatalf("%+v %v", l, err)
+	}
+	// running, and not answering that it is restoring: the setting still counts
+	k.rules[0].out = strings.Replace(restoring, `"status":{}`, `"status":{"availableReplicas":1}`, 1)
+	if l, err = ReadLive(context.Background(), k); err != nil || !l.CoreAvailable || !l.Restoring {
+		t.Fatalf("%+v %v", l, err)
+	}
+}
+
+// importFails is a server whose k3s refuses the import after the first ok ones.
+type importFails struct {
+	*hostFake
+	ok, imports int
+}
+
+func (h *importFails) Run(_ context.Context, script string) (string, error) {
+	if !strings.Contains(script, "images import") {
+		return "", nil
+	}
+	if h.imports++; h.imports > h.ok {
+		return "no space left on device", errors.New("exit 1")
+	}
+	return "CAN_IMAGE_OK\n", nil
+}
+
+// A load that stops half way leaves new images under the old names: going back must load the old
+// ones again, although the set is the one recorded before.
+func TestAPartialImageLoadForgetsWhatTheServerHeld(t *testing.T) {
+	k := &fakeKube{rules: []kubeRule{{contains: "admin bootstrap", out: bootstrapOut}}}
+	l := &fakeLoader{}
+	o, d, _ := newStack(t, k, l)
+	if _, err := Run(context.Background(), o, d); err != nil {
+		t.Fatal(err)
+	}
+	old := o.Images
+
+	next := o
+	next.Images = ImageSet{Source: SourceDir, Images: map[string]Image{}}
+	dir := t.TempDir()
+	for n, i := range old.Images {
+		body := "newer " + n
+		writeFile(t, dir, i.File, body)
+		i.SHA256, i.path = sum(body), filepath.Join(dir, i.File)
+		next.Images.Images[n] = i
+	}
+	host := &importFails{hostFake: &hostFake{}, ok: 1}
+	broken := d
+	broken.Loader = SSHImageLoader{Host: host}
+	if _, err := RunUpgrade(context.Background(), next, broken, Live{Installed: true}); err == nil || !strings.Contains(err.Error(), "no space left") || host.imports != 2 {
+		t.Fatalf("%v (%d imports)", err, host.imports)
+	}
+	if st, _ := d.Store.Load(); st.Launch.ImagesFingerprint != "" {
+		t.Fatalf("the server is still recorded to hold %s", st.Launch.ImagesFingerprint)
+	}
+
+	if _, err := Run(context.Background(), o, d); err != nil {
+		t.Fatal(err)
+	}
+	if len(l.sets) != 2 || l.sets[1].Fingerprint() != old.Fingerprint() {
+		t.Fatalf("the old images were not loaded again: %d loads", len(l.sets))
 	}
 }

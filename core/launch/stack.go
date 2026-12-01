@@ -432,6 +432,11 @@ func (r *runner) images(ctx context.Context) (bool, string, error) {
 	if r.d.Loader == nil {
 		return false, "", errors.New("no way to reach the server to upload images")
 	}
+	// A load that stops half way has already replaced some tarballs and tags on the server: forget
+	// what it held first, so that whatever is deployed next loads all of its images again.
+	if err := r.d.Store.Mutate(func(s *provider.State) error { launchOf(s).ImagesFingerprint = ""; return nil }); err != nil {
+		return false, "", err
+	}
 	if err := r.d.Loader.Load(ctx, r.o.Images, func(s string) { r.say("      %s", s) }); err != nil {
 		return false, "", err
 	}

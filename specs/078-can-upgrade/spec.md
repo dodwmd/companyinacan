@@ -33,6 +33,8 @@ refusal of an older version, and it also pushes the local `company.yaml` and rep
   never lowered). `can up` warns when it is older than the mark. `can restore` records nothing.
 - `core/launch.RunUpgrade`: base, images, routing facts (re-rendered from the cluster's), can-core, CLI, site
   image, ready. Company name, domain, cookie security, ACME address and site digest come from the cluster.
+- The record of which image set the server holds is cleared before a load starts, for `can up` too: a partial
+  load replaces some tarballs and tags, so the next run loads everything.
 - Backup: `can-core dump-request --wait`, `systemctl start can-backup.service`, `can backup verify` on the server,
   then the verified snapshot must carry the dump run's `run-<id>` tag (one retry, for a backup already running).
   A dump run is used only if its id says it started after the server's clock at the request.
@@ -47,6 +49,9 @@ refusal of an older version, and it also pushes the local `company.yaml` and rep
 - The version record is the deploying tool's word, not a reading of the database. `make images` tarballs carry no
   version.
 - Module database migrations are not compared; an older release is refused by version only.
+- After a failed image load, a pod restarted before recovery can start the new images under the old tags.
+- The schema mark is written when can-core is applied, whether or not it then starts: a pod that migrates and fails
+  readiness must still count.
 - `can up --provision-only` adopts an existing server of the configured name or host, so recovery depends on the
   operator changing it first (docs/upgrading.md). Nothing in the code prevents the mistake.
 - `--accept-backup-warnings` does not override `can backup verify`.
