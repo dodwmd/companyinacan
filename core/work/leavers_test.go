@@ -273,6 +273,46 @@ func TestLeaverRecordsRespectErasureAndRetention(t *testing.T) {
 	}
 }
 
+// A restored database may hold a leaver's record and the identifier nowhere else: the replay of
+// the erasure still finds it.
+func TestReplayedErasureFindsALeaverRecordOnItsOwn(t *testing.T) {
+	h := leaverHarness(t)
+	h.seedLeaver()
+	h.leave("evt_1", partyAlice, "user:alice")
+	st := h.app.Store()
+	for _, q := range []string{`DELETE FROM issues`, `DELETE FROM outbox`, `DELETE FROM idempotency`} {
+		if _, err := st.db.ExecContext(context.Background(), q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if id, err := st.identityOf(context.Background(), erasureSubject("user:alice")); err != nil || id != "" {
+		t.Fatalf("the identifier is still somewhere else: %q %v", id, err)
+	}
+	for i := 0; i < 2; i++ { // replaying again changes nothing more
+		res, err := st.PurgeSubject(context.Background(), erasureSubject("user:alice"), ClassPerson, h.clk.Now())
+		if err != nil || (i == 0) != (res != nil) {
+			t.Fatalf("replay %d: %+v %v", i, res, err)
+		}
+		if rows := h.leaverRows(); rows != partyAlice+"||" {
+			t.Fatalf("replay %d: %q", i, rows)
+		}
+	}
+	var hashes int
+	if err := st.db.QueryRowContext(context.Background(), `SELECT COUNT(*) FROM leavers WHERE subject_ref <> '' OR erase_ref <> ''`).Scan(&hashes); err != nil || hashes != 0 {
+		t.Fatalf("%d records still hold a hash: %v", hashes, err)
+	}
+}
+
+// An account the tracker holds nothing of is not recorded at all.
+func TestAnAccountUnknownToTheTrackerIsNotRecorded(t *testing.T) {
+	h := leaverHarness(t)
+	h.seedLeaver()
+	h.leave("evt_1", partyAlice, "user:never-here")
+	if rows := h.leaverRows(); rows != "" {
+		t.Fatalf("%q", rows)
+	}
+}
+
 // Without can-core or its secret there is no way to hear who left: no endpoint, no tab, an empty list.
 func TestLeaversDegradeWithoutThePeopleConnection(t *testing.T) {
 	standalone := newHarness(t, nil)

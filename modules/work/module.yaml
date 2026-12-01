@@ -83,7 +83,7 @@ data_classes:
   # identifier with a pseudonym (POST /v1/people/erase), writes a tombstone of this class
   # (GET /v1/erasures) and is replayed by a restore with `can-work purge`.
   # Also in this class: for people the people module reports as left (specs/079-hire-leave), the
-  # directory's opaque id, a hash of the account and the date. Emptied when the person is erased there
+  # directory's opaque id, hashes of the account and the date. Emptied when the person is erased there
   # or here, and gone after the same period.
   - { class: work-issue, retention: 5y, sensitivity: standard }
   # Admin actions (token and project changes). Never holds secrets.

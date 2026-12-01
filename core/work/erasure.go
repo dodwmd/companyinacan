@@ -165,7 +165,7 @@ func (s *Store) replacePerson(ctx context.Context, tx *sql.Tx, identity, pseudo 
 		{"links", `UPDATE issue_links SET created_by = ? WHERE created_by = ?`, []any{pseudo, identity}},
 		{"tokens", `UPDATE api_tokens SET subject = ?, name = '', revoked_at = COALESCE(revoked_at, ?) WHERE subject = ?`, []any{pseudo, now, identity}},
 		// The record that this account's owner left (specs/079-hire-leave) names them by a hash.
-		{"leavers", `UPDATE leavers SET subject_ref = '', left_on = '' WHERE subject_ref = ?`, []any{subjectRef(identity)}},
+		{"leavers", `UPDATE leavers SET subject_ref = '', left_on = '', erase_ref = '' WHERE subject_ref = ?`, []any{subjectRef(identity)}},
 		{"tokens_created", `UPDATE api_tokens SET created_by = ? WHERE created_by = ?`, []any{pseudo, identity}},
 		{"project_members", `DELETE FROM project_members WHERE subject = ?`, []any{identity}},
 		{"project_members_added", `UPDATE project_members SET added_by = ? WHERE added_by = ?`, []any{pseudo, identity}},
@@ -314,14 +314,19 @@ func replaceInJSON(doc, identity, pseudo string) (string, bool, error) {
 
 // identityOf finds the identifier in this database that a tombstone's subject names, or "".
 func (s *Store) identityOf(ctx context.Context, subject string) (string, error) {
+	return findIdentity(ctx, s.db, func(v string) bool { return erasureSubject(v) == subject })
+}
+
+// findIdentity returns an identifier held anywhere in the database that is accepts, or "".
+func findIdentity(ctx context.Context, q dbq, is func(string) bool) (string, error) {
 	found := ""
 	match := func(v string) string {
-		if v != "" && erasureSubject(v) == subject {
+		if v != "" && is(v) {
 			found = v
 		}
 		return v
 	}
-	rs, err := s.db.QueryContext(ctx, `SELECT reporter FROM issues UNION SELECT assignee FROM issues WHERE assignee IS NOT NULL
+	rs, err := q.QueryContext(ctx, `SELECT reporter FROM issues UNION SELECT assignee FROM issues WHERE assignee IS NOT NULL
 		UNION SELECT author FROM comments UNION SELECT actor FROM activity UNION SELECT subject FROM watchers
 		UNION SELECT added_by FROM attachments UNION SELECT created_by FROM issue_links
 		UNION SELECT subject FROM api_tokens UNION SELECT created_by FROM api_tokens UNION SELECT subject FROM idempotency
@@ -341,11 +346,11 @@ func (s *Store) identityOf(ctx context.Context, subject string) (string, error) 
 		return found, err
 	}
 	// An identifier may be left only in a saved filter that searches for it.
-	if _, err := filtersNaming(ctx, s.db, func(v string) bool { match(v); return false }); err != nil || found != "" {
+	if _, err := filtersNaming(ctx, q, func(v string) bool { match(v); return false }); err != nil || found != "" {
 		return found, err
 	}
 	// An identifier may be left only in the history: a former assignee.
-	docs, err := jsonRows(ctx, s.db, `SELECT id, data FROM activity UNION ALL SELECT id, payload FROM outbox UNION ALL SELECT rowid, response FROM idempotency`)
+	docs, err := jsonRows(ctx, q, `SELECT id, data FROM activity UNION ALL SELECT id, payload FROM outbox UNION ALL SELECT rowid, response FROM idempotency`)
 	if err != nil {
 		return "", err
 	}
@@ -377,6 +382,11 @@ func (s *Store) PurgeSubject(ctx context.Context, subject, class string, erasedA
 		return nil, err
 	}
 	if identity == "" {
+		// It may still be named by a record that its owner left (leavers.go), which holds hashes only.
+		res, err := s.purgeLeaver(ctx, subject, erasedAt)
+		if err != nil || res != nil {
+			return res, err
+		}
 		return nil, s.ResumeScrub(ctx)
 	}
 	return s.erasePerson(ctx, &Principal{Subject: replayActor, Permissions: []string{PermAdmin}}, identity, erasedAt)

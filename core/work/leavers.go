@@ -73,18 +73,61 @@ func (s *Store) CanEventHandler() func(context.Context, modclient.Event) error {
 			// Kept as an empty row even for a person not seen before: an offboarding delivered
 			// after the erasure must not record them.
 			_, err := s.db.ExecContext(ctx, `INSERT INTO leavers (party_id, received_at) VALUES (?, ?)
-				ON CONFLICT (party_id) DO UPDATE SET subject_ref = '', left_on = ''`, d.PartyID, ts(s.now()))
+				ON CONFLICT (party_id) DO UPDATE SET subject_ref = '', left_on = '', erase_ref = ''`, d.PartyID, ts(s.now()))
 			return err
 		}
 		// Without a linked account nothing here can be matched to the person: nothing is kept.
 		if _, err := time.Parse(time.DateOnly, d.EffectiveDate); err != nil || !subjectRefRe.MatchString(d.SubjectRef) {
 			return nil
 		}
-		// The first event wins, so a redelivery neither repeats nor undoes a dismissal.
-		_, err := s.db.ExecContext(ctx, `INSERT INTO leavers (party_id, subject_ref, left_on, received_at) VALUES (?, ?, ?, ?)
-			ON CONFLICT (party_id) DO NOTHING`, d.PartyID, d.SubjectRef, d.EffectiveDate, ts(s.now()))
-		return err
+		return s.recordLeaver(ctx, d.PartyID, d.SubjectRef, d.EffectiveDate)
 	}
+}
+
+// recordLeaver keeps a leaver whose account the tracker knows, under any of the places it holds an
+// identifier. For an account it holds nothing of, nothing is kept: there is no work to list, and an
+// erasure could not be replayed on the record.
+func (s *Store) recordLeaver(ctx context.Context, partyID, ref, leftOn string) error {
+	// One transaction, so that an erasure cannot fall between the search and the insert.
+	return s.inTx(ctx, func(tx *sql.Tx) error {
+		identity, err := findIdentity(ctx, tx, func(v string) bool { return subjectRef(v) == ref })
+		if err != nil || identity == "" {
+			return err
+		}
+		// The first event wins, so a redelivery neither repeats nor undoes a dismissal.
+		_, err = tx.ExecContext(ctx, `INSERT INTO leavers (party_id, subject_ref, left_on, erase_ref, received_at) VALUES (?, ?, ?, ?, ?)
+			ON CONFLICT (party_id) DO NOTHING`, partyID, ref, leftOn, erasureSubject(identity), ts(s.now()))
+		return err
+	})
+}
+
+// purgeLeaver replays an erasure on a restored database in which the identifier is left only as
+// leaver records. The result is nil when there are none.
+func (s *Store) purgeLeaver(ctx context.Context, subject string, erasedAt time.Time) (*ErasureResult, error) {
+	var out *ErasureResult
+	err := s.inTx(ctx, func(tx *sql.Tx) error {
+		res, err := tx.ExecContext(ctx, `UPDATE leavers SET subject_ref = '', left_on = '', erase_ref = '' WHERE erase_ref = ?`, subject)
+		if err != nil {
+			return err
+		}
+		n, err := res.RowsAffected()
+		if err != nil || n == 0 {
+			return err
+		}
+		if erasedAt.IsZero() {
+			erasedAt = s.now()
+		}
+		if _, err := tx.ExecContext(ctx, `INSERT INTO erasures (subject, class, created_at) VALUES (?, ?, ?)
+			ON CONFLICT (subject, class) DO UPDATE SET created_at = MAX(created_at, excluded.created_at), scrubbed = 0`, subject, ClassPerson, ts(erasedAt)); err != nil {
+			return err
+		}
+		out = &ErasureResult{Subject: subject, Changed: map[string]int{"leavers": int(n)}}
+		return s.audit(ctx, tx, replayActor, "person.erase", subject, out.Changed)
+	})
+	if err != nil {
+		return nil, err
+	}
+	return out, s.ResumeScrub(ctx)
 }
 
 // leaverRefs maps the account references on record to their newest row.
@@ -172,7 +215,7 @@ func (s *Store) DismissLeaver(ctx context.Context, a *Principal, partyID string)
 			return err
 		}
 		// Every record of the account, or an older one would put it back on the report.
-		if _, err := tx.ExecContext(ctx, `UPDATE leavers SET subject_ref = '', left_on = '' WHERE subject_ref = ?`, ref); err != nil {
+		if _, err := tx.ExecContext(ctx, `UPDATE leavers SET subject_ref = '', left_on = '', erase_ref = '' WHERE subject_ref = ?`, ref); err != nil {
 			return err
 		}
 		return s.audit(ctx, tx, a.Subject, "leaver.dismiss", partyID, nil)

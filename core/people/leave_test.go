@@ -77,6 +77,55 @@ func TestACompanyWithItsOwnOffboardingTemplateGetsNoDefault(t *testing.T) {
 	}
 }
 
+// Templates cannot be removed, so the defaults give way to a company's own made afterwards.
+func TestOwnOffboardingTemplateCreatedAfterTheDefaultReplacesIt(t *testing.T) {
+	for _, auto := range []string{"", string(StOffboarding)} {
+		e := newEnv(t)
+		leave := func(name string) (string, []Checklist) {
+			p, _ := e.person(name, "")
+			_, err := e.s.ChangeStatus(e.ctx, e.hr, p.ID, StOffboarding, "", "")
+			e.must(err)
+			cls, err := e.s.ListChecklists(e.ctx, e.hr, p.ID)
+			e.must(err)
+			return p.ID, cls
+		}
+		_, first := leave("Ada")
+		if len(first) != 1 || first[0].TemplateID != defaultOffboardingID {
+			t.Fatalf("auto %q: %+v", auto, first)
+		}
+		own, err := e.s.CreateTemplate(e.ctx, e.hr, TemplateInput{Name: "Ours", Kind: "offboarding", AutoStatus: auto,
+			Items: []TemplateItem{{Title: "Say goodbye", AssigneeRole: "hr"}}})
+		e.must(err)
+		_, later := leave("Grace")
+		switch {
+		case auto == "" && len(later) != 0:
+			t.Fatalf("a manual template of the company's: %+v", later)
+		case auto != "" && (len(later) != 1 || later[0].TemplateID != own.ID):
+			t.Fatalf("auto %q: %+v", auto, later)
+		}
+	}
+}
+
+func TestOwnOnboardingTemplateCreatedAfterTheDefaultReplacesIt(t *testing.T) {
+	e := newEnv(t)
+	h := e.s.CanEventHandler()
+	e.must(h(e.ctx, hiredEvent("evt_a", "cand_aaaaaaaaaaaa")))
+	own, err := e.s.CreateTemplate(e.ctx, e.hr, TemplateInput{Name: "Ours", Kind: "onboarding", AutoStatus: string(StOnboarding),
+		Items: []TemplateItem{{Title: "Say hello", AssigneeRole: "hr"}}})
+	e.must(err)
+	e.must(h(e.ctx, hiredEvent("evt_b", "cand_bbbbbbbbbbbb")))
+	people, _, err := e.s.ListPeople(e.ctx, e.hr, PersonFilter{})
+	e.must(err)
+	if len(people) != 2 {
+		t.Fatalf("%d people", len(people))
+	}
+	cls, err := e.s.ListChecklists(e.ctx, e.hr, people[1].ID)
+	e.must(err)
+	if len(cls) != 1 || cls[0].TemplateID != own.ID {
+		t.Fatalf("%+v", cls)
+	}
+}
+
 func TestAPendingOffboardingChecksNothingOutUntilItsDate(t *testing.T) {
 	e := newEnv(t)
 	p, _ := e.person("Ada", "")
