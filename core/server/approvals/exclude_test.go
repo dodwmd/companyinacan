@@ -3,7 +3,6 @@ package approvals
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"testing"
 	"time"
@@ -11,38 +10,6 @@ import (
 	"github.com/dodwmd/companyinacan/core/config"
 	"github.com/dodwmd/companyinacan/core/server/rbac"
 )
-
-// A module may know an account in another case (a directory's sso_subject): the exclusion holds all
-// the same when the request is staffed, offered, notified and voted on, directly or by delegation.
-func TestExclusionIgnoresCase(t *testing.T) {
-	x := newEnv(t)
-	ctx := context.Background()
-	open := func(key string, exclude ...string) (Request, error) {
-		r, _, err := x.e.Create(ctx, CreateRequest{ModuleID: exp, Type: "expense", Requester: "user:emp", IdempotencyKey: key, DefaultChain: []string{"finance"}, Exclude: exclude})
-		return r, err
-	}
-	if _, err := open("c0", "user:FIN1", "user:Fin2", "user:fin3"); !errors.Is(err, ErrNoApprover) {
-		t.Fatalf("staffed by excluded people: %v", err)
-	}
-	r, err := open("c1", "user:FIN1")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := x.e.Delegate(ctx, "user:fin1", "user:helper", x.now, x.now.Add(time.Hour)); err != nil {
-		t.Fatal(err)
-	}
-	for _, who := range []string{"user:fin1", "user:helper"} {
-		if l, err := x.e.Waiting(ctx, who, 50); err != nil || len(l) != 0 {
-			t.Errorf("offered to %s: %v %v", who, l, err)
-		}
-		if err := x.decide(r.ID, who, "approve"); !errors.Is(err, ErrSelfApproval) {
-			t.Errorf("%s decided: %v", who, err)
-		}
-	}
-	if x.notes.to("user:fin1", "approval.requested") != 0 {
-		t.Error("the excluded account was asked")
-	}
-}
 
 // The decided event names everyone who approved, however many the policy needs.
 func TestTheDecidedEventNamesEveryApprover(t *testing.T) {

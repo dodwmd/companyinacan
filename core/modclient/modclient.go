@@ -309,10 +309,6 @@ type Approval struct {
 // ErrApprovalRefused is a permanent refusal (no policy, no approver, invalid input).
 var ErrApprovalRefused = errors.New("can-core refused the approval request")
 
-// ErrNoApprover marks the refusal (HTTP 422) that the company can mend: no policy, or nobody who
-// could decide. It comes wrapped together with ErrApprovalRefused.
-var ErrNoApprover = errors.New("nobody can decide this approval request")
-
 // Approvals is the can-core approvals engine as modules use it; tests substitute a fake.
 type Approvals interface {
 	CreateApproval(ctx context.Context, in ApprovalInput) (Approval, error)
@@ -340,11 +336,7 @@ func (c *Client) CreateApproval(ctx context.Context, in ApprovalInput) (Approval
 		return Approval{}, err
 	}
 	if status != http.StatusCreated && status != http.StatusOK {
-		refused := ErrApprovalRefused
-		if status == http.StatusUnprocessableEntity {
-			refused = fmt.Errorf("%w: %w", ErrApprovalRefused, ErrNoApprover)
-		}
-		return Approval{}, fmt.Errorf("%w: HTTP %d %s", refused, status, problemDetail(b))
+		return Approval{}, fmt.Errorf("%w: HTTP %d %s", ErrApprovalRefused, status, problemDetail(b))
 	}
 	var a Approval
 	if err := json.Unmarshal(b, &a); err != nil || a.ID == "" {

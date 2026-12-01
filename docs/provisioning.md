@@ -104,47 +104,22 @@ releases the run at once (removal was never gated; deletion still is). The flag 
 A step is **sensitive** when it grants a privileged group (`workflows.privileged_groups`), creates an
 account on a `privileged: true` connector, or **deletes** the account of a leaver who is privileged (or
 whose connector is). A sensitive step opens a can-core approval (`privileged-access`, or
-`privileged-leaver` for a deletion) whose requester is the person the run is about (`party:<id>`). The
-module also sends as `exclude` the person's linked account (`sso_subject`), the account of whoever
-started the run and the accounts of whoever retried it, so can-core refuses them at decision time
-(whatever the case of the name), directly and through a delegation in either direction. The module
-checks again on the signed `approval.decided.v1`: it rejects the decision if any approver, **or anyone
-a delegate approved for** (`on_behalf_of`), is one of them. Without an approvals engine a sensitive step
-is rejected (fail closed).
+`privileged-leaver` for a deletion) whose requester is the person the run is about, so can-core's
+separation of duties keeps them from approving their own access or removal. The module checks again on
+the signed `approval.decided.v1`: it rejects the decision if any approver, **or anyone a delegate
+approved for** (`on_behalf_of`), is the person, their linked account, or whoever started the run
+(compared without regard to case). Without an approvals engine a sensitive step is rejected (fail
+closed).
 
-**A step that cannot be asked about waits.** It stays `pending` with an `error_code`, is tried again with
-backoff (`base_delay` doubling up to `max_delay`) for as long as it takes, also across restarts, and
-nothing is failed or undone. `GET /v1/provision/runs/{id}` shows the code; the run is not in the
-dead letters. `POST .../cancel` ends the run (completed steps stay).
-
-| `error_code` | Meaning, and what to do |
-|---|---|
-| `no_approver` | can-core finds fewer possible approvers than a step's quorum, or no policy. Give someone the role, or add a `fallback` to the policy; the request is then opened by itself |
-| `dependency_unavailable` | the directory cannot be reached |
-| `core_unavailable` | can-core cannot be asked |
-| `not_employed` | the person of a joiner or mover is now leaving or gone: nothing is granted. Cancel the run |
-
-* `no_approver` is what a company with one administrator sees when that administrator starts or retries
-  the run, or is the person: give a second person the `admin` role (an owner can, or `can-core admin
-  roles grant` inside the pod). Retrying excludes the retrier too, so after a rejection somebody other
-  than the initiator and the retriers must be able to approve.
-* **`escalate_to` does not make a request possible.** can-core staffs a step from `approvers` and
-  `fallback` only and never counted `escalate_to` targets; before, such a request was opened only because
-  the excluded person counted as a possible approver. Put whoever should step in under `fallback`: the
-  waiting step picks up the new policy, since no request exists yet.
-* A later stage of a policy that nobody can staff ends the request with reason `no_approver`; the step
-  waits in the same way and then opens a new request, so earlier stages are asked again.
-* A waiting mover holds its later steps, removals included, and while it is live a further group change
-  starts no second mover. Cancel it and start a new run if the removals cannot wait.
-* The exclusions are part of the request's idempotency key, so a retry after an account link changed
-  opens a new request. If can-core had accepted an earlier request that the module never recorded (a
-  crash), that one stays in the inbox; deciding it changes nothing.
-* Requests opened by an earlier version carry no `exclude`; the check on the decision covers them.
-
-**What the exclusions cannot see.** A person whose directory record links no account, or who has a
-second account that is not linked, is not recognised through it. A run started or retried with the
-module's static API token (`svc:api-token`) names no account, so whoever holds the token can also
-approve with their own account. Link every administrator's account, and use personal access tokens.
+**Limitation: the refused vote still ends the request.** can-core does not know which accounts belong to
+the person or the initiator, so their own `user:` account, or a delegate of it, can be offered the
+request and cast the vote. The module then refuses the decision: the step is `rejected`
+(`separation_of_duties`), the privileged action is not run, and the run fails as for any rejected
+approval. Nobody else can vote on that request any more. For a leaver's deletion, `POST .../retry`
+opens a new request. A joiner or mover has been compensated by then, and retry redoes only `dead` and
+`rejected` steps, not compensated ones: check the accounts afterwards. A person with no linked account,
+or with a second account that is not linked, is not recognised, and a run started with the module's
+static API token names no initiator account.
 
 **Access removal is never gated.** A leaver's group removals, account disables and the can-core kill
 switch run on the last day whatever the state of any approval: a pending, refused or expired approval can

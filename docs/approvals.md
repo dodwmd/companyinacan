@@ -37,11 +37,10 @@ POST /v1/approvals            Idempotency-Key: <your key>
   declare them are rejected), but receivers should still not act on an event whose source is not
   can-core, and should match `request_id` to a request they created.
 - **Check `on_behalf_of` too.** `approvers` names who voted, `on_behalf_of` whom a delegate voted for.
-  A rule about who may approve applies to both (`modapproval.Decision.Everyone()`). Better still, name
-  who made or owns the record in `exclude` when creating the request: the engine then refuses them,
-  and their delegates, at decision time. The `exclude` list is part of the body an `Idempotency-Key`
-  stands for. A request never ends with an incomplete list: if the engine cannot read who voted, the
-  vote, cancellation or expiry fails and can be repeated.
+  A rule about who may approve applies to both (`modapproval.Decision.Everyone()`). The engine only
+  knows the `requester` and the `exclude` list: a rule it does not know is applied by the module after
+  the vote, which has then already ended the request. A request never ends with an incomplete list: if
+  the engine cannot read who voted, the vote, cancellation or expiry fails and can be repeated.
 - Events carry identifiers only. Titles and payloads stay in can-core and are shown to approvers.
 - Permission checks: `POST /v1/check {"subject":"user:bob","permission":"expenses.approve","resource":""}`
   answers `{"allowed":true|false}`. You may ask about permissions your manifest declares. Errors answer
@@ -117,10 +116,7 @@ approvals:
 `can apply` validates and stores the policies. Requests already in flight keep the policy they started
 under. Rules that cannot be configured away:
 
-1. A requester can never approve or reject their own request, nor through a delegation. The same holds
-   for the subjects a module names in `exclude`, matched without regard to case. Only a step's
-   `approvers` and `fallback` count when deciding whether it can be staffed: `escalate_to` adds people
-   to an open step later and never makes a request possible.
+1. A requester can never approve or reject their own request, nor through a delegation.
 2. A person counts once per request: the same person cannot approve two steps or twice in a quorum.
 3. If a step has fewer than `quorum` possible approvers other than the requester (and no usable
    fallback), the request is refused at creation; if a later step cannot be staffed, the request is

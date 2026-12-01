@@ -205,8 +205,8 @@ func (e *Engine) Waiting(ctx context.Context, actor string, limit int) ([]Reques
 		return nil, err
 	}
 	subjects := append([]string{actor}, delegators...)
-	// notExcluded takes the subject as its argument; case does not matter (see containsFold).
-	const notExcluded = `NOT EXISTS (SELECT 1 FROM json_each(r.policy_json,'$.excluded') x WHERE lower(x.value)=lower(?))`
+	// notExcluded takes the subject as its argument.
+	const notExcluded = `NOT EXISTS (SELECT 1 FROM json_each(r.policy_json,'$.excluded') x WHERE x.value=?)`
 	// One alternative per subject: an open step names them and they themselves may decide. So a
 	// delegator who is the requester or excluded offers nothing, however many requests they match.
 	var may []string

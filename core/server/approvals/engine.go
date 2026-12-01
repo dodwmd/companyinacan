@@ -10,9 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"maps"
 	"regexp"
-	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -170,18 +168,10 @@ func (e *Engine) resolve(ctx context.Context, module string, specs []config.Appr
 		}
 	}
 	delete(people, requester)
-	deleteFold(people, excluded)
+	for _, x := range excluded {
+		delete(people, x)
+	}
 	return set, big || len(people) >= quorum, nil
-}
-
-// containsFold and deleteFold match excluded subjects whatever their case: account names are unique
-// without regard to case, and a module may know them in another one (a directory's sso_subject).
-func containsFold(l []string, s string) bool {
-	return slices.ContainsFunc(l, func(x string) bool { return strings.EqualFold(x, s) })
-}
-
-func deleteFold(set map[string]bool, names []string) {
-	maps.DeleteFunc(set, func(s string, _ bool) bool { return containsFold(names, s) })
 }
 
 func (e *Engine) resolveStep(ctx context.Context, module string, s config.ApprovalStep, requester string, excluded []string) (approverSet, error) {
@@ -469,7 +459,9 @@ func (e *Engine) notifyApprovers(ctx context.Context, r Request, step int, set a
 		e.d.Log.Error("reading who may not decide failed", "request", r.ID, "error", err)
 		return
 	}
-	deleteFold(subjects, excluded)
+	for _, x := range excluded {
+		delete(subjects, x)
+	}
 	for s := range subjects {
 		_, _, err := e.d.Notifier.Notify(ctx, notify.Notice{Subject: s, Type: typ, DedupeKey: fmt.Sprintf("%s:%s:%d", r.ID, typ, step),
 			Data: map[string]string{"request_id": r.ID, "approval_type": r.Type}, Link: "/approvals/" + r.ID, Module: r.ModuleID, Platform: true})
@@ -550,7 +542,7 @@ func (e *Engine) route(ctx context.Context, req Request, steps []Step, actor str
 	if err != nil {
 		return Step{}, "", err
 	}
-	if containsFold(excluded, actor) {
+	if contains(excluded, actor) {
 		return Step{}, "", ErrExcluded
 	}
 	selfBlocked := false
@@ -571,7 +563,7 @@ func (e *Engine) route(ctx context.Context, req Request, steps []Step, actor str
 			if err != nil {
 				return Step{}, "", err
 			}
-			if ok && (d == req.Requester || containsFold(excluded, d)) {
+			if ok && (d == req.Requester || contains(excluded, d)) {
 				selfBlocked = true
 			} else if ok {
 				return s, d, nil

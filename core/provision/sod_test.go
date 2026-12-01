@@ -9,7 +9,6 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
-	"reflect"
 	"testing"
 	"time"
 
@@ -28,17 +27,14 @@ import (
 
 const aliceAccount = "user:sso-aaaa" // what person(alice, ...) links
 
-// leaverDeletion sets up a privileged leaver whose deletion is due, started by initiator ("" = by
-// the offboarding event).
+// leaverDeletion sets up a privileged leaver started by initiator whose deletion is due.
 func leaverDeletion(t *testing.T, h *harness, initiator string) {
 	t.Helper()
 	h.dir.put(person(alice, "former", "alice@example.com"))
 	h.linkAccounts(alice, "app-a")
 	h.accountGone(alice, "app-b")
 	h.addGroup("admins", alice)
-	if initiator == "" {
-		h.mustEvent(EventPersonOffboarded, map[string]any{"party_id": alice, "kind": "employee", "effective_date": "2026-06-10"})
-	} else if _, _, err := h.eng.Start(context.Background(), StartRequest{Kind: KindLeaver, PartyID: alice, Trigger: "api", Key: "k1", Initiator: initiator, EffectiveDate: "2026-06-10"}); err != nil {
+	if _, _, err := h.eng.Start(context.Background(), StartRequest{Kind: KindLeaver, PartyID: alice, Trigger: "api", Key: "k1", Initiator: initiator, EffectiveDate: "2026-06-10"}); err != nil {
 		t.Fatal(err)
 	}
 	h.settle()
@@ -46,89 +42,40 @@ func leaverDeletion(t *testing.T, h *harness, initiator string) {
 	h.settle()
 }
 
-func deletionStep(t *testing.T, h *harness) Step {
+func stepOf(t *testing.T, h *harness, op, arg string) Step {
 	t.Helper()
 	for _, s := range h.onlyRun().Steps {
-		if s.Op == opDeleteAccount && s.Connector == "app-a" {
+		if s.Op == op && s.Arg == arg && s.Connector == "app-a" {
 			return s
 		}
 	}
-	t.Fatal("no deletion step")
+	t.Fatalf("no %s step", op)
 	return Step{}
 }
 
 // The decision is refused when a delegate approved for the subject or the initiator.
 func TestADelegatedApprovalForAnInvolvedPersonIsRejected(t *testing.T) {
-	for name, forWhom := range map[string]string{"subject": aliceAccount, "subject, other case": "user:SSO-AAAA", "person id": "party:" + alice, "initiator": "user:ops"} {
+	for name, forWhom := range map[string]string{"subject": aliceAccount, "subject, other case": "user:SSO-AAAA", "person id": "party:" + alice, "initiator": "user:ops", "initiator, other case": "user:OPS"} {
 		t.Run(name, func(t *testing.T) {
 			h := newHarness(t, func(p *Policy) { p.DeleteAfterDays = 1 })
 			leaverDeletion(t, h, "user:ops")
-			h.mustEvent(EventApprovalDecided, map[string]any{"request_id": deletionStep(t, h).ApprovalID, "type": "privileged-leaver", "outcome": "approved",
+			h.mustEvent(EventApprovalDecided, map[string]any{"request_id": stepOf(t, h, opDeleteAccount, "").ApprovalID, "type": "privileged-leaver", "outcome": "approved",
 				"approvers": []string{"user:friend"}, "on_behalf_of": []string{forWhom}})
 			h.settle()
-			if st := deletionStep(t, h); h.a.count("delete_account") != 0 || st.State != StepRejected || st.ErrorCode != "separation_of_duties" {
+			if st := stepOf(t, h, opDeleteAccount, ""); h.a.count("delete_account") != 0 || st.State != StepRejected || st.ErrorCode != "separation_of_duties" {
 				t.Fatalf("deletes %d, step %+v", h.a.count("delete_account"), st)
 			}
 		})
 	}
 }
 
-func TestApprovalRequestExcludesTheSubjectAndTheInitiator(t *testing.T) {
-	for initiator, want := range map[string][]string{
-		"user:ops":      {aliceAccount, "user:ops"},
-		"":              {aliceAccount},
-		"svc:api-token": {aliceAccount}, // not an account: can-core would refuse the request
-		aliceAccount:    {aliceAccount},
-	} {
-		h := newHarness(t, func(p *Policy) { p.DeleteAfterDays = 1 })
-		leaverDeletion(t, h, initiator)
-		if len(h.appr.created) != 1 || !reflect.DeepEqual(h.appr.created[0].Exclude, want) {
-			t.Fatalf("initiator %q: %+v, want %v", initiator, h.appr.created, want)
-		}
-	}
-}
-
-// While the directory cannot say who the person is, nobody is asked: the request would lack the
-// exclusion.
-func TestNoApprovalIsAskedWhileTheDirectoryIsDown(t *testing.T) {
-	h := newHarness(t, func(p *Policy) { p.DeleteAfterDays = 1 })
-	h.dir.put(person(alice, "former", "alice@example.com"))
-	h.linkAccounts(alice, "app-a")
-	h.accountGone(alice, "app-b")
-	h.addGroup("admins", alice)
-	h.mustEvent(EventPersonOffboarded, map[string]any{"party_id": alice, "kind": "employee", "effective_date": "2026-06-10"})
-	h.settle()
-	h.dir.down = true
-	h.clk.add(48 * time.Hour)
-	h.settle()
-	st := deletionStep(t, h)
-	if len(h.appr.created) != 0 || st.State != StepPending || st.ErrorCode != "dependency_unavailable" || st.NextAt == "" {
-		t.Fatalf("approvals %+v, step %+v", h.appr.created, st)
-	}
-	// can-core being down is said too, and the wait grows
-	h.dir.down, h.appr.down = false, true
-	h.clk.add(time.Minute)
-	h.settle()
-	if got := deletionStep(t, h); got.State != StepPending || got.ErrorCode != "core_unavailable" || got.NextAt <= st.NextAt {
-		t.Fatalf("step %+v", got)
-	}
-	h.appr.down = false
-	h.clk.add(time.Minute)
-	h.settle()
-	if got := deletionStep(t, h); len(h.appr.created) != 1 || len(h.appr.created[0].Exclude) != 1 || got.ErrorCode != "" || got.NextAt != "" {
-		t.Fatalf("approvals %+v, step %+v", h.appr.created, got)
-	}
-}
-
 // core is can-core's approvals engine behind its module API, wired to the provisioning engine the
 // way a deployment is: modclient in, approval.decided.v1 out.
 type core struct {
-	t    *testing.T
-	h    *harness
-	db   *store.DB
-	rb   *rbac.Service
-	eng  *approvals.Engine
-	seen map[string]bool
+	t   *testing.T
+	h   *harness
+	db  *store.DB
+	eng *approvals.Engine
 }
 
 func newCore(t *testing.T, h *harness, admins ...string) *core {
@@ -142,8 +89,7 @@ func newCore(t *testing.T, h *harness, admins ...string) *core {
 	al := audit.New(db)
 	rb := rbac.New(db, al, rbac.Options{BreakGlass: true})
 	bus := events.NewBus(db)
-	c := &core{t: t, h: h, db: db, rb: rb, seen: map[string]bool{},
-		eng: approvals.New(db, al, approvals.Deps{Roles: rb, Perms: rb, Bus: bus, Now: h.clk.now})}
+	c := &core{t: t, h: h, db: db, eng: approvals.New(db, al, approvals.Deps{Roles: rb, Perms: rb, Bus: bus, Now: h.clk.now})}
 	reg := registry.New(db, "http://can-core")
 	m := config.Module{ID: "provisioning", Name: "provisioning", Version: "1", Permissions: []string{"provision.admin"},
 		Roles: map[string][]string{"admin": {"provision.admin"}},
@@ -153,7 +99,9 @@ func newCore(t *testing.T, h *harness, admins ...string) *core {
 		t.Fatal(err)
 	}
 	for _, a := range admins {
-		c.grant(a)
+		if err := rb.Grant(ctx, rbac.CLIActor, a, "provisioning:admin", ""); err != nil {
+			t.Fatal(err)
+		}
 	}
 	tr := tokenreview.NewFake()
 	tr.Add("tok", "mod-provisioning", "provisioning")
@@ -168,13 +116,6 @@ func newCore(t *testing.T, h *harness, admins ...string) *core {
 	return c
 }
 
-func (c *core) grant(subject string) {
-	c.t.Helper()
-	if err := c.rb.Grant(context.Background(), rbac.CLIActor, subject, "provisioning:admin", ""); err != nil {
-		c.t.Fatal(err)
-	}
-}
-
 func (c *core) delegate(from, to string) {
 	c.t.Helper()
 	if _, err := c.eng.Delegate(context.Background(), from, to, c.h.clk.now(), c.h.clk.now().Add(time.Hour)); err != nil {
@@ -182,89 +123,54 @@ func (c *core) delegate(from, to string) {
 	}
 }
 
-// deliver hands every new approval.decided.v1 event to the provisioning engine.
+// deliver hands the one approval.decided.v1 event to the provisioning engine.
 func (c *core) deliver() {
 	c.t.Helper()
-	rows, err := c.db.QueryContext(context.Background(), `SELECT id, data_json FROM events WHERE type=?`, EventApprovalDecided)
-	if err != nil {
+	var id, data string
+	if err := c.db.QueryRowContext(context.Background(), `SELECT id, data_json FROM events WHERE type=?`, EventApprovalDecided).Scan(&id, &data); err != nil {
 		c.t.Fatal(err)
 	}
-	var evs []modclient.Event
-	for rows.Next() {
-		var id, data string
-		if err := rows.Scan(&id, &data); err != nil {
-			c.t.Fatal(err)
-		}
-		if !c.seen[id] {
-			c.seen[id] = true
-			evs = append(evs, modclient.Event{ID: id, Type: EventApprovalDecided, Source: "can-core", Data: json.RawMessage(data)})
-		}
-	}
-	if err := errors.Join(rows.Err(), rows.Close()); err != nil {
+	if err := c.h.eng.HandleEvent(context.Background(), modclient.Event{ID: id, Type: EventApprovalDecided, Source: "can-core", Data: json.RawMessage(data)}); err != nil {
 		c.t.Fatal(err)
 	}
-	for _, ev := range evs {
-		if err := c.h.eng.HandleEvent(context.Background(), ev); err != nil {
-			c.t.Fatal(err)
-		}
-	}
+	c.h.settle()
 }
 
-// End to end: neither the subject nor the initiator gets their own step approved through a
-// delegation (the engine refuses at decision time), and a second person still can.
-func TestEngineRefusesDelegatesOfTheSubjectAndTheInitiator(t *testing.T) {
+// End to end, for the deletion of a leaver and for a privileged grant: the subject or the initiator
+// delegates to someone with no role, can-core takes the delegate's vote, and the module refuses it, so
+// the privileged step never runs. The vote has ended the request.
+func TestDelegatedSelfApprovalNeverRunsAPrivilegedStep(t *testing.T) {
 	ctx := context.Background()
-	h := newHarness(t, func(p *Policy) { p.DeleteAfterDays = 1 })
-	c := newCore(t, h, aliceAccount, "user:ops", "user:boss")
-	leaverDeletion(t, h, "user:ops")
-	c.delegate(aliceAccount, "user:friend")
-	c.delegate("user:ops", "user:mate")
-	id := deletionStep(t, h).ApprovalID
-	if id == "" {
-		t.Fatalf("no approval: %+v", deletionStep(t, h))
-	}
-	for _, who := range []string{aliceAccount, "user:ops", "user:friend", "user:mate"} {
-		if _, err := c.eng.Decide(ctx, id, who, "approve", ""); !errors.Is(err, approvals.ErrSelfApproval) {
-			t.Errorf("%s decided: %v", who, err)
+	for _, delegator := range []string{aliceAccount, "user:ops"} {
+		for _, kind := range []Kind{KindLeaver, KindJoiner} {
+			t.Run(delegator+" "+string(kind), func(t *testing.T) {
+				h := newHarness(t, func(p *Policy) { p.DeleteAfterDays = 1 })
+				c := newCore(t, h, delegator, "user:boss")
+				op, arg, ran := opDeleteAccount, "", "delete_account"
+				if kind == KindLeaver {
+					leaverDeletion(t, h, "user:ops")
+				} else {
+					op, arg, ran = opAddGroup, "admins", "add_group:admins"
+					h.dir.put(person(alice, "onboarding", "alice@example.com"))
+					h.addGroup("admins", alice)
+					if _, _, err := h.eng.Start(ctx, StartRequest{Kind: kind, PartyID: alice, Trigger: "api", Key: "j1", Initiator: "user:ops"}); err != nil {
+						t.Fatal(err)
+					}
+					h.settle()
+				}
+				c.delegate(delegator, "user:friend")
+				id := stepOf(t, h, op, arg).ApprovalID
+				if _, err := c.eng.Decide(ctx, id, "user:friend", "approve", ""); err != nil {
+					t.Fatal(err)
+				}
+				c.deliver()
+				if st := stepOf(t, h, op, arg); h.a.count(ran) != 0 || st.State != StepRejected || st.ErrorCode != "separation_of_duties" {
+					t.Fatalf("%s ran %d times, step %+v", ran, h.a.count(ran), st)
+				}
+				if _, err := c.eng.Decide(ctx, id, "user:boss", "approve", ""); !errors.Is(err, approvals.ErrNotPending) {
+					t.Fatalf("the request is still open: %v", err)
+				}
+			})
 		}
-		c.deliver()
-		h.settle()
-	}
-	if h.a.count("delete_account") != 0 {
-		t.Fatal("deleted with the subject's or the initiator's approval")
-	}
-	if _, err := c.eng.Decide(ctx, id, "user:boss", "approve", ""); err != nil {
-		t.Fatal(err)
-	}
-	c.deliver()
-	h.settle()
-	if h.a.count("delete_account") != 1 || h.onlyRun().State != RunSucceeded {
-		t.Fatalf("deletes %d, state %s", h.a.count("delete_account"), h.onlyRun().State)
-	}
-}
-
-// can-core took the request but the module never recorded it, and the account link changed before
-// the retry: the retry opens a new request (the same key with another body would be refused).
-func TestRetryAfterAnAccountLinkChangeIsNotRefused(t *testing.T) {
-	h := newHarness(t, func(p *Policy) { p.DeleteAfterDays = 1 })
-	newCore(t, h, "user:boss")
-	leaverDeletion(t, h, "")
-	first := deletionStep(t, h)
-	lose := func() {
-		h.exec(`UPDATE steps SET state='pending', approval_id='' WHERE approval_id<>''`)
-		h.exec(`UPDATE runs SET state='pending'`)
-		h.clk.add(time.Minute)
-		h.settle()
-	}
-	lose()
-	if st := deletionStep(t, h); st.ApprovalID != first.ApprovalID {
-		t.Fatalf("an unchanged retry opened another request: %+v, first %s", st, first.ApprovalID)
-	}
-	p := person(alice, "former", "alice@example.com")
-	p.SSOSubject = "user:alice.new"
-	h.dir.put(p)
-	lose()
-	if st := deletionStep(t, h); st.State != StepAwaiting || st.ApprovalID == "" || st.ApprovalID == first.ApprovalID {
-		t.Fatalf("step after the link changed: %+v", st)
 	}
 }

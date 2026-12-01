@@ -2,7 +2,6 @@ package provision
 
 import (
 	"context"
-	"crypto/sha256"
 	"database/sql"
 	"encoding/hex"
 	"errors"
@@ -12,7 +11,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/dodwmd/companyinacan/core/modapproval"
 	"github.com/dodwmd/companyinacan/core/modclient"
 )
 
@@ -458,124 +456,29 @@ func (e *Engine) finish(ctx context.Context, run Run, steps []stepRow) error {
 	})
 }
 
-// maxExclude is the most subjects can-core accepts in `exclude`.
-const maxExclude = 20
-
-// exclusions lists the can-core accounts that may not decide a run's approval, directly or through a
-// delegation: the one linked to the person (sso), the initiator's and those of whoever retried the
-// run. The requester sent to can-core is party:<id>, from which it can tell none of them. Past
-// can-core's limit the later retriers are left out; the check on the decision still covers them.
-func (e *Engine) exclusions(ctx context.Context, run Run, sso string) ([]string, error) {
-	retriers, err := e.Store.retriers(ctx, run.ID)
-	if err != nil {
-		return nil, err
-	}
-	var subjects []string
-	for _, s := range append([]string{sso, run.Initiator}, retriers...) {
-		subjects = append(subjects, "user:"+strings.TrimPrefix(strings.TrimSpace(s), "user:"))
-	}
-	// Accounts drops what is not an account name: no link, no initiator, a service token.
-	out := modapproval.Accounts(subjects...)
-	return out[:min(len(out), maxExclude)], nil
-}
-
-// approvalKey is the idempotency key of a step's request. can-core refuses a key repeated with
-// another body, and the exclusions are part of the body, so they are part of the key too: a retry
-// after an account link changed opens a new request instead of being refused.
-func approvalKey(run Run, st *stepRow, exclude []string) string {
-	key := fmt.Sprintf("prov:%s:%d:%d", run.ID, st.Ord, st.gen)
-	if len(exclude) > 0 {
-		sum := sha256.Sum256([]byte(strings.Join(exclude, "\n")))
-		key += ":" + hex.EncodeToString(sum[:8])
-	}
-	return key
-}
-
-// Why a sensitive step is held (the step's error_code while it stays pending).
-const (
-	holdNoApprover  = "no_approver"            // can-core finds nobody who could decide, or no policy
-	holdDirectory   = "dependency_unavailable" // the directory cannot say who the person is
-	holdCore        = "core_unavailable"       // can-core cannot be asked
-	holdNotEmployed = "not_employed"           // a joiner or mover for someone leaving or gone
-)
-
-// hold leaves a sensitive step pending because no approval can be asked for now: the code says why,
-// and it is tried again with backoff for as long as it takes. Nothing fails and nothing is undone;
-// an administrator can cancel the run. fresh: the earlier request is over, so the next one is new.
-func (e *Engine) hold(ctx context.Context, run Run, st *stepRow, code string, fresh bool) error {
-	if ctx.Err() != nil {
-		return ctx.Err()
-	}
-	now := e.now()
-	next := now.Add(e.Policy.backoff(st.waits + 1))
-	gen := 0
-	if fresh {
-		gen = 1
-	}
-	if code != st.ErrorCode {
-		e.log().Warn("provision: a step is waiting to ask for approval", "run_id", run.ID, "step", st.Ord, "code", code)
-	}
-	return e.Store.tx(ctx, func(ctx context.Context, tx *sql.Tx) error {
-		res, err := tx.ExecContext(ctx, `UPDATE runs SET state='running', updated_at=? WHERE id=? AND state NOT IN ('succeeded','failed','compensating','compensated','cancelled')`, now.Unix(), run.ID)
-		if err != nil {
-			return err
-		}
-		if n, _ := res.RowsAffected(); n == 0 {
-			return nil // cancelled meanwhile
-		}
-		if _, err := tx.ExecContext(ctx, `UPDATE steps SET state='pending', approval_id='', waits=waits+1, gen=gen+?, error_code=?, next_at=? WHERE run_id=? AND ord=? AND state IN ('pending','awaiting_approval')`,
-			gen, code, next.Unix(), run.ID, st.Ord); err != nil {
-			return err
-		}
-		if code == st.ErrorCode {
-			return nil // audited when it started
-		}
-		return e.Store.audit(ctx, tx, "engine", "approval.waiting", run.ID, map[string]any{"step": st.Ord, "op": st.Op, "connector": st.Connector, "code": code})
-	})
-}
-
 // gate opens (or checks) the approval of a sensitive step. The step proceeds only after a signed
-// approval.decided.v1 in which neither an approver nor anyone approved for is the person, whoever
-// started the run or whoever retried it.
+// approval.decided.v1 with approvers that are not the person and not whoever started the run.
 func (e *Engine) gate(ctx context.Context, run Run, st *stepRow) error {
 	if st.ApprovalID == "" {
 		if e.Approvals == nil {
 			// Fail closed: no approvals engine, no sensitive step.
 			return e.markStep(ctx, run, st, StepRejected, "no_approvals", "run.step.rejected", true)
 		}
-		// A person the directory does not know has no account to name; the check on the decision
-		// refuses such a run.
-		p, err := e.Dir.Get(ctx, run.PartyID)
-		if err != nil && !errors.Is(err, ErrNotFound) {
-			return e.hold(ctx, run, st, holdDirectory, false)
-		}
-		// A held step can wait long enough for the person to leave: nothing is then granted.
-		if err == nil && run.Kind != KindLeaver && (!p.Employed() || p.Status == "offboarding") {
-			return e.hold(ctx, run, st, holdNotEmployed, false)
-		}
-		exclude, err := e.exclusions(ctx, run, p.SSOSubject)
-		if err != nil {
-			return err
-		}
 		a, err := e.Approvals.CreateApproval(ctx, modclient.ApprovalInput{
 			Type: approvalType(run.Kind), Requester: "party:" + run.PartyID, Ref: fmt.Sprintf("%s#%d", run.ID, st.Ord),
-			Title: fmt.Sprintf("%s %s for %s", st.Op, st.Connector, run.PartyID), Key: approvalKey(run, st, exclude), Exclude: exclude,
+			Title: fmt.Sprintf("%s %s for %s", st.Op, st.Connector, run.PartyID), Key: fmt.Sprintf("prov:%s:%d:%d", run.ID, st.Ord, st.gen),
 		})
-		switch {
-		case errors.Is(err, modclient.ErrNoApprover):
-			// Failing here would compensate, and drop a mover's removals, over something an
-			// administrator mends by giving someone the role.
-			return e.hold(ctx, run, st, holdNoApprover, false)
-		case errors.Is(err, modclient.ErrApprovalRefused):
+		if errors.Is(err, modclient.ErrApprovalRefused) {
 			return e.markStep(ctx, run, st, StepRejected, "approval_refused", "run.step.rejected", true)
-		case err != nil:
-			return e.hold(ctx, run, st, holdCore, false)
+		}
+		if err != nil {
+			return err // unavailable: try again next pass
 		}
 		return e.Store.tx(ctx, func(ctx context.Context, tx *sql.Tx) error {
-			if _, err := tx.ExecContext(ctx, `UPDATE steps SET state='awaiting_approval', approval_id=?, error_code='', next_at=0, waits=0 WHERE run_id=? AND ord=?`, a.ID, run.ID, st.Ord); err != nil {
+			if _, err := tx.ExecContext(ctx, `UPDATE steps SET state='awaiting_approval', approval_id=? WHERE run_id=? AND ord=?`, a.ID, run.ID, st.Ord); err != nil {
 				return err
 			}
-			if _, err := tx.ExecContext(ctx, `UPDATE runs SET state='awaiting_approval', updated_at=? WHERE id=? AND state NOT IN ('succeeded','failed','compensated','cancelled')`, e.now().Unix(), run.ID); err != nil {
+			if _, err := tx.ExecContext(ctx, `UPDATE runs SET state='awaiting_approval', updated_at=? WHERE id=?`, e.now().Unix(), run.ID); err != nil {
 				return err
 			}
 			return e.Store.audit(ctx, tx, "engine", "approval.requested", run.ID, map[string]any{"step": st.Ord, "approval_id": a.ID, "type": approvalType(run.Kind)})
@@ -584,11 +487,7 @@ func (e *Engine) gate(ctx context.Context, run Run, st *stepRow) error {
 	// Waiting: the decision arrives as a signed event; polling only catches a refusal that was
 	// never delivered. An approval is never taken as granted from a poll.
 	if e.Approvals != nil {
-		a, err := e.Approvals.GetApproval(ctx, st.ApprovalID)
-		if err == nil && a.Status == "rejected" && a.Reason == holdNoApprover {
-			return e.hold(ctx, run, st, holdNoApprover, true) // a later stage found nobody: ask again
-		}
-		if err == nil && (a.Status == "rejected" || a.Status == "cancelled" || a.Status == "expired") {
+		if a, err := e.Approvals.GetApproval(ctx, st.ApprovalID); err == nil && (a.Status == "rejected" || a.Status == "cancelled" || a.Status == "expired") {
 			return e.markStep(ctx, run, st, StepRejected, "approval_"+a.Status, "run.step.rejected", true)
 		}
 	}

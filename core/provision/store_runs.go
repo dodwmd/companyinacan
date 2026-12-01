@@ -334,27 +334,6 @@ func (s *Store) isUrgent(ctx context.Context, party string) (bool, error) {
 	return n > 0, err
 }
 
-// retriers lists who retried a run, in the order they first did, as the audit trail records it (the
-// entry commits with the retry).
-func (s *Store) retriers(ctx context.Context, runID string) ([]string, error) {
-	ctx, cancel := s.read(ctx)
-	defer cancel()
-	rows, err := s.db.QueryContext(ctx, `SELECT actor FROM audit WHERE action='run.retry' AND target=? GROUP BY actor ORDER BY min(seq)`, runID)
-	if err != nil {
-		return nil, err
-	}
-	defer func() { _ = rows.Close() }()
-	var out []string
-	for rows.Next() {
-		var a string
-		if err := rows.Scan(&a); err != nil {
-			return nil, err
-		}
-		out = append(out, a)
-	}
-	return out, rows.Err()
-}
-
 // touchRun records that a run was examined and when it is next worth examining.
 func (s *Store) touchRun(ctx context.Context, id string, wake int64) error {
 	ctx, cancel := s.read(ctx)
