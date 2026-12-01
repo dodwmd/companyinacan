@@ -66,7 +66,7 @@ func TestBootstrapErrorForgetsARetriedDownload(t *testing.T) {
 }
 
 func TestBootstrapErrorIsPrintableAndBounded(t *testing.T) {
-	got := bootstrapError(printable("CAN_STEP: k3s\x1b]0;x\a\n\x1b[31m[ERROR]\x1b[0m\tbad\x00 thing‮\r\n"+installerFailed+"\n"), errors.New("exit")).Error()
+	got := bootstrapError(printable("CAN_STEP: k3s\x1b]0;x\a\n\x1b[31m[ERROR]\x1b[0m\tbad\x00 thing\u202e\r\n"+installerFailed+"\n"), errors.New("exit")).Error()
 	if want := "bootstrap failed at step k3s (bash " + bootstrapPath + "): exit: [ERROR] bad thing"; got != want {
 		t.Errorf("got %q, want %q", got, want)
 	}
