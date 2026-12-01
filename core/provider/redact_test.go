@@ -47,12 +47,12 @@ func TestRedactURLsCloudKeysJoinTokensAndCutKeys(t *testing.T) {
 		`{"k":"` + begin + `\nMIIEpAIB\nsee below"}`:                              `{"k":"` + begin + " " + Redacted + `\nsee below"}`,
 		`{"k":"` + begin + `\r\nMIIEpAIB\r\n`:                                     `{"k":"` + begin + " " + Redacted + `\r\n`,
 		"no " + begin + " found here":                                             "no " + begin + " found here",
-		// A comma or an escaped line break ends a URL that had no userinfo.
-		"https://a.example.com,admin@example.com":    "https://a.example.com,admin@example.com",
-		"http://localhost:8080,admin@example.com":    "http://localhost:8080,admin@example.com",
-		`{"m":"see https://example.com\nbob@x.com"}`: `{"m":"see https://example.com\nbob@x.com"}`,
-		"https://bob:pa,ss@example.com/x":            "https://" + Redacted + "@example.com/x", // scan-secrets:allow fake credential
-		`https://CORP\nick:hunter22@example.com/x`:   "https://" + Redacted + "@example.com/x", // scan-secrets:allow fake credential
+		// A password may hold a comma or a backslash, also after what looks like a host: redacting
+		// too much is the safe side.
+		"https://john.doe:2024,Secret!@git.example.com/x": "https://" + Redacted + "@git.example.com/x", // scan-secrets:allow fake credential
+		"https://localhost:12,abcdef@git.example.com/x":   "https://" + Redacted + "@git.example.com/x", // scan-secrets:allow fake credential
+		"https://john.doe,hunter22@git.example.com/x":     "https://" + Redacted + "@git.example.com/x", // scan-secrets:allow fake credential
+		`https://john.doe\nick:hunter22@example.com/x`:    "https://" + Redacted + "@example.com/x",     // scan-secrets:allow fake credential
 	}
 	for in, want := range cases {
 		got := r.Redact(in)

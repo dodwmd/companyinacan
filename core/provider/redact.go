@@ -35,12 +35,6 @@ var (
 	// k3s join token: K10, the CA hash, then user and password.
 	reK3sToken = regexp.MustCompile(`K10[0-9a-fA-F]{32,}(?:::[^\s"',;]+)?`)
 
-	// What can separate two things that only look like one userinfo: a comma between list items,
-	// or an escaped line break. reHostLike is what stands before it when that was a whole URL
-	// authority.
-	reUserinfoBreak = regexp.MustCompile(`,|\\[rn]`)
-	reHostLike      = regexp.MustCompile(`^(?:(?:localhost|[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+)(?::[0-9]+)?|\[[0-9a-fA-F:.]+\](?::[0-9]+)?)$`)
-
 	// A private key as the line-buffered writer sees it: where it begins and ends, and a line of
 	// its body.
 	rePEMOpen = regexp.MustCompile(`-----BEGIN [A-Z ]*PRIVATE KEY-----`)
@@ -83,7 +77,7 @@ func (r *Redactor) Redact(s string) string {
 	}
 	s = reKey.ReplaceAllString(s, "${1} "+Redacted+" ${2}")
 	s = reOpenKey.ReplaceAllStringFunc(s, redactOpenKey)
-	s = reUserinfo.ReplaceAllStringFunc(s, redactUserinfo)
+	s = reUserinfo.ReplaceAllString(s, "${1}"+Redacted+"@")
 	s = reAWSKey.ReplaceAllString(s, "${1}"+Redacted)
 	s = reAmzSig.ReplaceAllString(s, "${1}"+Redacted)
 	s = reK3sToken.ReplaceAllString(s, Redacted)
@@ -108,16 +102,6 @@ func redactOpenKey(match string) string {
 		return begin + " " + Redacted + lineBreak
 	}
 	return begin + " " + Redacted + "\n"
-}
-
-// redactUserinfo replaces the userinfo of one match of reUserinfo.
-func redactUserinfo(match string) string {
-	scheme := reUserinfo.FindStringSubmatch(match)[1]
-	userinfo := match[len(scheme) : len(match)-1]
-	if at := reUserinfoBreak.FindStringIndex(userinfo); at != nil && reHostLike.MatchString(userinfo[:at[0]]) {
-		return match // a URL without userinfo, then something else with an @
-	}
-	return scheme + Redacted + "@"
 }
 
 // Err redacts an error message, keeping nil as nil and the chain unwrappable.

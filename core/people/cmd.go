@@ -106,10 +106,7 @@ func Main(args []string, getenv func(string) string, stdout, stderr io.Writer) i
 	st.Add(sec.APIToken, Principal{Subject: "svc-can-core", Roles: []string{RoleHR, RoleAdmin}})
 	addDirectoryToken(st, sec.DirectoryToken)
 	AddLookupToken(st, sec.LookupToken)
-	auth := MultiAuth{st}
-	if cfg.Introspect.URL != "" {
-		auth = append(auth, &IntrospectAuthenticator{URL: cfg.Introspect.URL, Token: sec.IntrospectToken})
-	}
+	auth := authChain(st, cfg.Introspect.URL, sec.IntrospectToken)
 	can, err := modclient.FromEnv(getenv)
 	if err != nil {
 		fmt.Fprintf(stderr, "can-core: %v\n", err)
@@ -187,6 +184,28 @@ func Main(args []string, getenv func(string) string, stdout, stderr io.Writer) i
 		return 1
 	}
 	return 0
+}
+
+// authChain is the static tokens and, when a URL is configured, the external introspection endpoint.
+// can-core's authentication is appended by the caller.
+func authChain(st *StaticTokens, url, token string) MultiAuth {
+	auth := MultiAuth{st}
+	if url != "" {
+		auth = append(auth, withoutCanTokens{&IntrospectAuthenticator{URL: url, Token: token}})
+	}
+	return auth
+}
+
+// withoutCanTokens keeps can-core's personal access tokens from an external introspection endpoint.
+// It goes by the prefix alone: a mistyped or cut token is still can-core's.
+type withoutCanTokens struct{ in *IntrospectAuthenticator }
+
+// Authenticate implements Authenticator.
+func (a withoutCanTokens) Authenticate(r *http.Request) (*Principal, error) {
+	if tok, ok := bearer(r); ok && strings.HasPrefix(tok, modclient.TokenPrefix) {
+		return nil, ErrUnauthenticated
+	}
+	return a.in.Authenticate(r)
 }
 
 // addDirectoryToken admits the provisioning module's credential: restricted to people.read and
