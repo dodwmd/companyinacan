@@ -47,7 +47,7 @@ func TestCanRolesNeverWiden(t *testing.T) {
 			"director": {"director"}, "secretary": {"secretary"},
 			"audit-viewer": nil, "officer": nil, "admin": nil, "observer": nil, "employee": nil, "integration": nil,
 		},
-		ModuleEntity: {"secretary": {"secretary"}, "admin": nil, "officer": nil, "director": nil, "audit-viewer": nil},
+		ModuleEntity: {"secretary": {"secretary"}, "officer": {"officer"}, "director": {"director"}, "admin": nil, "audit-viewer": nil},
 	} {
 		perms := manifestRoles(t, module)
 		if len(perms) != len(want) {
@@ -235,15 +235,9 @@ func TestUINarrowedAndRevokedDirectors(t *testing.T) {
 				t.Errorf("ticket: %d %s", w.Code, textOf(w.Body.String()))
 			}
 			nothing(b, "refused ticket")
-			// a signed-in director (board only: an entity director is refused outright) whose role then loses permissions
+			// a signed-in director whose role then loses permissions
 			b = &client{t: t, h: h, cookies: map[string]string{}}
 			w := land(b, director)
-			if module == ModuleEntity {
-				if w.Code != http.StatusUnauthorized {
-					t.Errorf("an entity director signed in: %d", w.Code)
-				}
-				return
-			}
 			if w.Code != http.StatusSeeOther {
 				t.Fatalf("director: %d %s", w.Code, textOf(w.Body.String()))
 			}
@@ -265,11 +259,11 @@ func TestUIStockInstallationNotices(t *testing.T) {
 	sec := e.login(Actor{Subject: "user:sam", Roles: []string{RoleSecretary}})
 	mt := e.meeting(pD1, pD2, pD3)
 	res := e.proposed(mt, e.sec)
-	if p := sec.get("/resolutions/"+res.ID, 200); !strings.Contains(p, "no director can vote or sign") {
+	if p := sec.get("/resolutions/"+res.ID, 200); !strings.Contains(p, "cannot vote or sign") {
 		t.Error("nothing said before opening the vote")
 	}
 	sec.send("/resolutions/"+res.ID, "/resolutions/"+res.ID+"/open-vote", nil)
-	if p := sec.get("/resolutions/"+res.ID, 200); !strings.Contains(p, "no director can vote or sign") {
+	if p := sec.get("/resolutions/"+res.ID, 200); !strings.Contains(p, "cannot vote or sign") {
 		t.Error("nothing said once voting is open")
 	}
 	e.must(func() error { _, err := e.s.SetMeetingStatus(e.ctx, e.sec, mt.ID, "held"); return err }())
@@ -381,7 +375,7 @@ func TestUISecurityConformanceEntity(t *testing.T) {
 	var ids [2]string
 	mod := conformanceModule(ModuleEntity, &ids)
 	roles := manifestRoles(t, ModuleEntity)
-	// the secretary is the only role can-core can give here
+	// a secretary narrowed to what Demoted holds is nobody here, so the demotion ends the session
 	mod.User, mod.Privileged = roles["secretary"], roles["secretary"]
 	mod.SoleRole, mod.Demoted = true, []string{"entity.read", "entity.sensitive-read"}
 	// every session of this module reads other people's records

@@ -25,6 +25,7 @@ var messagesEN = map[string]string{
 	"nav.workload":  "Workload",
 	"nav.ageing":    "P0 and P1 ageing",
 	"nav.stale":     "Stale work",
+	"nav.leavers":   "Left the company",
 	"nav.filters":   "Saved filters",
 	"nav.settings":  "Settings",
 	"nav.logout":    "Log out",
@@ -117,6 +118,15 @@ var messagesEN = map[string]string{
 	"ageing.open_for":      "Open for",
 	"ageing.past_mark":     "(past target)",
 	"ageing.empty":         "No unresolved P0 or P1 issues.",
+
+	"leavers.title":   "Open work of people who left",
+	"leavers.intro":   "Unresolved issues still assigned to an account whose owner the people directory records as having left. Nothing is changed by itself: open each issue and reassign it.",
+	"leavers.off":     "This tracker does not hear from a people directory, so nobody is listed here.",
+	"leavers.left":    "Left on %s. Unresolved issues: %d.",
+	"leavers.caption": "Issues assigned to %s",
+	"leavers.dismiss": "Stop listing this person",
+	"leavers.hint":    "Use this only when the account is now somebody else's, or the issues are to stay as they are. It cannot be undone.",
+	"leavers.empty":   "Nobody who left still has unresolved issues.",
 
 	"stale.title":     "Stale work",
 	"stale.intro":     "Issues in progress with no activity for %d days or more. Reordering a card is not activity.",
@@ -377,6 +387,7 @@ var messagesEN = map[string]string{
 	"err.internal":        "Something went wrong",
 	"err.internal_msg":    "The request failed and was logged. Request id: %s",
 
+	"flash.leaver_dismissed": "That person is no longer listed.",
 	"flash.created":          "Issue created.",
 	"flash.updated":          "Issue updated.",
 	"flash.moved":            "Issue moved.",

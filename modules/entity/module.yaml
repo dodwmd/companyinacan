@@ -11,11 +11,13 @@ description: Legal entities with sealed registration numbers, the registered age
 category: governance
 # 0.2.0: filing reminders reach can-core and notify (specs/060-reminders).
 # 0.3.0: the web UI (specs/075-board-entity-ui).
-version: 0.3.0
+# 0.4.0: the directory link (specs/077-board-directory-link); the upgrade is held for the operator's approval because the officer and
+# director roles each gain a permission.
+version: 0.4.0
 # experimental: see the `board` module (same binary). can-core installs `entity` as its own instance
 # with its own database, so rules that need board membership find nothing there. A server-rendered web UI
-# (specs/075-board-entity-ui), off by default, routed only with expose.ui, not run on a cluster. can-core
-# permissions cannot tell an officer, director or audit viewer apart safely, so only the secretary signs in that way.
+# (specs/075-board-entity-ui), off by default, routed only with expose.ui, not run on a cluster. Secretaries, officers
+# and directors sign in through can-core; attesting needs settings identity: directory (specs/077-board-directory-link).
 # See modules/entity/README.md.
 status: experimental
 provider:
@@ -46,17 +48,23 @@ resources:
 provides:
   - { capability: entity, schema: entity.v1, service: board-api, port: 8082 }
   - { capability: summary, schema: summary.v1, service: board-api, port: 8082 }   # aggregates for the business overview
+# Only with company.yaml modules.entity.settings.identity: directory (and the people module enabled) does
+# can-core connect entity to the directory, with the read-only identity lookup credential
+# (specs/077-board-directory-link).
+consumes: [directory]
 publishes:
   # ids and dates only
   - { event: entity.filing.due.v1, schema: ./events/entity.filing.due.v1.json }
 notifications:
   - { event: entity.filing.due.v1, recipients: ["role:secretary"] }
-permissions: [entity.read, entity.write, entity.attest, entity.sensitive-read, entity.admin]
+# entity.officer and entity.director say which of the two a can-core credential is (specs/077-board-directory-link): each is
+# declared by that role alone. entity.write with entity.read and entity.sensitive-read is the secretary, whoever is given it.
+permissions: [entity.read, entity.write, entity.attest, entity.sensitive-read, entity.admin, entity.officer, entity.director]
 roles:
   secretary: [entity.read, entity.write, entity.sensitive-read]
   admin: [entity.read, entity.admin]   # sees the structure, never identifiers or register detail
-  officer: [entity.read, entity.attest, entity.sensitive-read]
-  director: [entity.read, entity.attest, entity.sensitive-read]
+  officer: [entity.read, entity.attest, entity.sensitive-read, entity.officer]
+  director: [entity.read, entity.attest, entity.sensitive-read, entity.director]
   audit-viewer: [entity.read, entity.sensitive-read]
 data_classes:
   # Statutory registers: kept by law. Names stay on erasure; addresses and dates of birth are removed.

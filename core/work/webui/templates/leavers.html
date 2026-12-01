@@ -1,0 +1,30 @@
+{{define "content"}}<h1>{{t "leavers.title"}}</h1>
+<p>{{t "leavers.intro"}}</p>
+{{if not .D.Listening}}<p class="hint">{{t "leavers.off"}}</p>
+{{end}}{{range .D.L.Items}}<section>
+<h2>{{.Person}}</h2>
+<p>{{t "leavers.left" .LeftOn .Open}}</p>
+{{if .Issues}}<div class="scroll">
+<table class="issues">
+<caption>{{t "leavers.caption" .Person}}</caption>
+<thead><tr><th scope="col">{{t "col.key"}}</th><th scope="col">{{t "col.priority"}}</th><th scope="col">{{t "col.title"}}</th><th scope="col">{{t "col.status"}}</th></tr></thead>
+<tbody>
+{{range .Issues}}<tr>
+<td data-label="{{t "col.key"}}"><a href="/ui/issues/{{.Key}}">{{.Key}}</a></td>
+<td data-label="{{t "col.priority"}}">{{template "prio" .Priority}}</td>
+<td data-label="{{t "col.title"}}" class="title"><a href="/ui/issues/{{.Key}}">{{.Title}}</a></td>
+<td data-label="{{t "col.status"}}">{{template "reportstatus" .}}</td>
+</tr>
+{{end}}</tbody>
+</table>
+</div>
+{{end}}{{if $.D.CanDismiss}}<form method="post" action="/ui/team/leavers/dismiss">
+<input type="hidden" name="csrf" value="{{$.D.CSRF}}">
+<input type="hidden" name="party_id" value="{{.PartyID}}">
+<button type="submit">{{t "leavers.dismiss"}}</button>
+</form>
+<p class="hint">{{t "leavers.hint"}}</p>
+{{end}}</section>
+{{else}}<p class="empty">{{t "leavers.empty"}}</p>
+{{end}}{{if .D.L.Truncated}}<p class="hint">{{t "report.truncated"}}</p>
+{{end}}{{end}}

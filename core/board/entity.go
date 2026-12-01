@@ -449,16 +449,17 @@ type regRow struct {
 	seq      int64
 	recAt    int64
 	by       string
+	byPerson string // the recorder's person, when it was known
 	sealed   sql.NullString
 	attestBy string
 }
 
-const regCols = `seq, id, register, kind, party_ref, office, title, class_ref, quantity, effective_on, resolution_ref, IFNULL(corrects_id,''), recorded_by, recorded_at, attested_by, IFNULL(attested_on,''), sens_detail`
+const regCols = `seq, id, register, kind, party_ref, office, title, class_ref, quantity, effective_on, resolution_ref, IFNULL(corrects_id,''), recorded_by, recorded_at, attested_by, IFNULL(attested_on,''), sens_detail, recorded_person`
 
 func scanReg(r interface{ Scan(...any) error }) (*regRow, error) {
 	var x regRow
 	var attOn string
-	err := r.Scan(&x.seq, &x.ID, &x.Register, &x.Kind, &x.PartyRef, &x.Office, &x.Title, &x.ClassRef, &x.Quantity, &x.EffectiveOn, &x.ResolutionRef, &x.CorrectsID, &x.by, &x.recAt, &x.attestBy, &attOn, &x.sealed)
+	err := r.Scan(&x.seq, &x.ID, &x.Register, &x.Kind, &x.PartyRef, &x.Office, &x.Title, &x.ClassRef, &x.Quantity, &x.EffectiveOn, &x.ResolutionRef, &x.CorrectsID, &x.by, &x.recAt, &x.attestBy, &attOn, &x.sealed, &x.byPerson)
 	x.AttestedOn, x.Attested = attOn, attOn != ""
 	x.RecordedOn = time.Unix(x.recAt, 0).UTC().Format(dateLayout)
 	return &x, err
@@ -683,8 +684,8 @@ func (s *Service) RecordEntry(ctx context.Context, a Actor, entityID, register s
 		if err := validateRegister(register, append(existing, cand)); err != nil {
 			return err
 		}
-		_, err = tx.ExecContext(ctx, `INSERT INTO register_entries (id, entity_id, register, kind, party_ref, office, title, class_ref, quantity, effective_on, sens_detail, resolution_ref, corrects_id, recorded_by, recorded_at)
-			VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, id, entityID, register, in.Kind, in.PartyRef, in.Office, in.Title, in.ClassRef, in.Quantity, in.EffectiveOn, sealed, in.ResolutionRef, nullStr(in.CorrectsID), canonSubject(a.Subject), s.now().Unix())
+		_, err = tx.ExecContext(ctx, `INSERT INTO register_entries (id, entity_id, register, kind, party_ref, office, title, class_ref, quantity, effective_on, sens_detail, resolution_ref, corrects_id, recorded_by, recorded_at, recorded_person)
+			VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, id, entityID, register, in.Kind, in.PartyRef, in.Office, in.Title, in.ClassRef, in.Quantity, in.EffectiveOn, sealed, in.ResolutionRef, nullStr(in.CorrectsID), canonSubject(a.Subject), s.now().Unix(), a.PersonID)
 		out = &Entry{ID: id, Register: register, Kind: in.Kind, PartyRef: in.PartyRef, Office: in.Office, Title: in.Title, ClassRef: in.ClassRef, Quantity: in.Quantity, EffectiveOn: in.EffectiveOn,
 			ResolutionRef: in.ResolutionRef, CorrectsID: in.CorrectsID, RecordedOn: s.today(), Detail: in.Detail}
 		return err
@@ -729,6 +730,9 @@ func contains(l []string, v string) bool {
 // AttestEntry records that a second person has checked the entry. A director or officer; never the
 // person it names, never the person who recorded it (one separation-of-duties function).
 func (s *Service) AttestEntry(ctx context.Context, a Actor, entryID string) (*Entry, error) {
+	if err := a.reachable(); err != nil {
+		return nil, err
+	}
 	if err := validID("reg", entryID); err != nil {
 		return nil, err
 	}
@@ -751,7 +755,7 @@ func (s *Service) AttestEntry(ctx context.Context, a Actor, entryID string) (*En
 		return nil, err
 	}
 	f.Subject = a.PersonID != "" && row.PartyRef == a.PersonID
-	f.Drafter = !sodOK(a, row.by)
+	f.Drafter = !sodOK(a, row.by, row.byPerson)
 	if f.Subject || f.Drafter {
 		if Decide(a, ActRegisterAttest, Fact{Member: f.Member}) { // would be allowed but for the relationship
 			s.auditDeny(ctx, a, "register.attest", "register-entry:"+entryID, nil)

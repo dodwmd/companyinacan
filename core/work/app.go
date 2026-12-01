@@ -22,11 +22,12 @@ type Secrets struct {
 	AdminToken    string // bootstrap token with every scope (CAN_WORK_ADMIN_TOKEN, >= 32 characters)
 	WebhookSecret string // HMAC secret for webhook signatures (CAN_WORK_WEBHOOK_SECRET)
 	PeopleToken   string // the people module's credential for 1:1 action items (CAN_WORK_PEOPLE_TOKEN); optional
+	CanSecret     string // can-core's signing secret for the events it delivers (CAN_WEBHOOK_SECRET); optional
 }
 
 // SecretsFromEnv loads and sanity-checks the secrets.
 func SecretsFromEnv(getenv func(string) string) (Secrets, error) {
-	s := Secrets{AdminToken: getenv("CAN_WORK_ADMIN_TOKEN"), WebhookSecret: getenv("CAN_WORK_WEBHOOK_SECRET"), PeopleToken: getenv("CAN_WORK_PEOPLE_TOKEN")}
+	s := Secrets{AdminToken: getenv("CAN_WORK_ADMIN_TOKEN"), WebhookSecret: getenv("CAN_WORK_WEBHOOK_SECRET"), PeopleToken: getenv("CAN_WORK_PEOPLE_TOKEN"), CanSecret: getenv("CAN_WEBHOOK_SECRET")}
 	var errs []error
 	if len(s.AdminToken) < 32 || distinctBytes(s.AdminToken) < 10 {
 		errs = append(errs, errors.New("CAN_WORK_ADMIN_TOKEN is required, at least 32 characters with at least 10 different ones (for example `openssl rand -base64 32`)"))
@@ -121,6 +122,13 @@ func NewApp(cfg *Config, sec Secrets, opt Options) (*App, error) {
 	a.tokenLogin = cfg.tokenLogin()
 	if opt.Can != nil {
 		a.sso = opt.Can
+		// Events from the people module (specs/079-hire-leave). Without the secret they could not
+		// be verified, so the report of leavers' open work is then not offered.
+		if len(sec.CanSecret) >= 16 {
+			a.canEvents = &modclient.Receiver{Secret: sec.CanSecret, Handle: store.CanEventHandler(), Now: now}
+		} else {
+			log.Warn("CAN_WEBHOOK_SECRET is missing or short: events about people who left cannot be received")
+		}
 	}
 	if a.ui, err = newWebUI(a, now); err != nil {
 		_ = store.Close()

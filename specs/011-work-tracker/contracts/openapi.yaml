@@ -250,6 +250,27 @@ paths:
       responses:
         "200": { description: Ageing, content: { application/json: { schema: { $ref: "#/components/schemas/Ageing" } } } }
         "404": { $ref: "#/components/responses/Error" }
+  /v1/reports/leavers:
+    get:
+      tags: [reports]
+      operationId: leaversOpenWork
+      x-required-scope: work.admin
+      summary: Unresolved issues still assigned to people the directory records as having left (specs/079-hire-leave); empty without a people module
+      responses:
+        "200": { description: Leavers, content: { application/json: { schema: { $ref: "#/components/schemas/Leavers" } } } }
+        "403": { $ref: "#/components/responses/Error" }
+  /v1/reports/leavers/{party_id}/dismiss:
+    post:
+      tags: [reports]
+      operationId: dismissLeaver
+      x-required-scope: work.admin
+      summary: Stop listing a person who left, for good; needs a token that is not limited to projects. Repeating it is fine.
+      parameters:
+        - { name: party_id, in: path, required: true, schema: { type: string, pattern: "^pers_[0-9a-f]{24}$" } }
+      responses:
+        "204": { description: Dismissed }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
   /v1/reports/stale:
     get:
       tags: [reports]
@@ -929,6 +950,20 @@ components:
               - { $ref: "#/components/schemas/ReportIssue" }
               - type: object
                 properties: { last_activity: { type: string, format: date-time }, quiet_days: { type: integer } }
+    Leavers:
+      type: object
+      properties:
+        truncated: { type: boolean, description: Not every issue is named; the counts are complete }
+        items:
+          type: array
+          items:
+            type: object
+            properties:
+              party_id: { type: string }
+              person: { type: string, description: The identifier the issues are assigned to }
+              left_on: { type: string, format: date }
+              open: { type: integer }
+              issues: { type: array, items: { $ref: "#/components/schemas/ReportIssue" } }
     NewFilter:
       type: object
       additionalProperties: false

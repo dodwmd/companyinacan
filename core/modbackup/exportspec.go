@@ -44,6 +44,7 @@ const (
 	whyMigr     = "database schema version"
 	whyChain    = "would let the entries this export leaves out be rebuilt"
 	whyOracle   = "unkeyed hash of something not exported: it would confirm a guess of it"
+	whyLeavers  = "which accounts belong to people who left, by hash, derived from the people module's events; the directory's export holds the status history"
 	whyWorkRef  = "retry reference between a 1:1 action item and the issue made of it; action_items.work_issue_id names the issue"
 	whyFeedback = "peer and upward feedback: who was asked, who answered and what they wrote are not exported, so that no export can tie an answer to a person"
 )
@@ -97,7 +98,7 @@ var exportTables = map[string][]table{
 		table{Name: "audit_log", Description: "Audit log; an erasure does not name who was erased", Columns: "id actor action target detail at",
 			Rewrite: map[string]func(string) string{"target": hideErasureTarget}},
 		skip("api_tokens", whySecret), skip("idempotency", whyReplay), skip("outbox", whyPlumbing), skip("erasures", whyErasure),
-		skip("action_links", whyWorkRef),
+		skip("action_links", whyWorkRef), skip("leavers", whyLeavers),
 	),
 	"can-people": common(
 		plain("departments", "Departments", "id name created_at"),
@@ -289,7 +290,7 @@ var exportTables = map[string][]table{
 			Sealed: sealed{"sens_reg_number": idAAD("t.id", "reg_number"), "sens_tax_id": idAAD("t.id", "tax_id")}},
 		table{Name: "entity_contacts", Description: "Registered agents and addresses", Columns: "id entity_id kind person_ref effective_from effective_to created_by created_at",
 			Sealed: sealed{"sens_name": idAAD("t.id", "name"), "sens_address": idAAD("t.id", "address")}},
-		table{Name: "register_entries", Description: "Statutory registers", Columns: "seq id entity_id register kind party_ref office title class_ref quantity effective_on resolution_ref corrects_id recorded_by recorded_at attested_by attested_on",
+		table{Name: "register_entries", Description: "Statutory registers", Columns: "seq id entity_id register kind party_ref office title class_ref quantity effective_on resolution_ref corrects_id recorded_by recorded_at attested_by attested_on recorded_person",
 			Sealed: sealed{"sens_detail": idAAD("t.id", "detail")}},
 		plain("filing_obligations", "Filing obligations", "id entity_id name authority first_due_on recurrence lead_days active created_by created_at"),
 		plain("filings", "Filings", "id obligation_id entity_id due_on status filed_on filed_by doc_ref reminders_sent created_at"),
