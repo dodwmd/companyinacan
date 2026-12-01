@@ -49,7 +49,7 @@ CREATE INDEX bills_vendor ON bills (vendor_id);
 
 -- Defence in depth against approval bypass: the store enforces the same rules.
 CREATE TRIGGER bills_start_draft BEFORE INSERT ON bills
-    WHEN NEW.status <> 'draft' OR NEW.approved_by IS NOT NULL
+    WHEN NEW.status <> 'draft' OR NEW.approved_by IS NOT NULL OR NEW.paid_on IS NOT NULL OR NEW.paid_by IS NOT NULL
 BEGIN
     SELECT RAISE(ABORT, 'a bill starts as an unapproved draft');
 END;
@@ -67,6 +67,13 @@ CREATE TRIGGER bills_immutable BEFORE UPDATE OF vendor_id, supplier_number, numb
     WHEN OLD.status <> 'draft'
 BEGIN
     SELECT RAISE(ABORT, 'an approved bill is immutable');
+END;
+-- Payment fields are written by the move from approved to paid and never again.
+CREATE TRIGGER bills_payment BEFORE UPDATE OF paid_on, paid_method, paid_reference, paid_by ON bills
+    WHEN NOT (OLD.status = 'approved' AND NEW.status = 'paid') AND (NEW.paid_on IS NOT OLD.paid_on OR
+        NEW.paid_method IS NOT OLD.paid_method OR NEW.paid_reference IS NOT OLD.paid_reference OR NEW.paid_by IS NOT OLD.paid_by)
+BEGIN
+    SELECT RAISE(ABORT, 'a payment record is written once, when the bill is marked paid');
 END;
 CREATE TRIGGER bills_no_delete BEFORE DELETE ON bills
     WHEN OLD.approved_at IS NOT NULL AND (SELECT open FROM retention_gate) = 0

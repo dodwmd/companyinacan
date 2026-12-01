@@ -7,6 +7,7 @@ package finance
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"strconv"
 
@@ -31,10 +32,10 @@ func (s *Store) RequestBillApproval(ctx context.Context, a *Principal, id int64)
 		if b.Status != BillDraft {
 			return fmt.Errorf("%w: only a draft needs approval (the bill is %s)", ErrConflict, b.Status)
 		}
-		if b.POID != nil {
-			if _, err := s.matchPO(ctx, tx, &Principal{}, *b.POID, b.VendorID); err != nil {
-				return err
-			}
+		if ok, err := poStands(ctx, tx, b); err != nil {
+			return err
+		} else if !ok {
+			return errBillPOGone
 		}
 		row, found, err := modapproval.Get(ctx, tx, apBill, strconv.FormatInt(id, 10))
 		if err != nil {
@@ -61,6 +62,46 @@ func (s *Store) RequestBillApproval(ctx context.Context, a *Principal, id int64)
 		return nil, invalid("approval", "can-core refused the approval request: %s", row.Note)
 	}
 	return &CoreApproval{ApprovalID: row.ApprovalID, Status: row.Status}, nil
+}
+
+// reaskIfNowOver runs after a bill was recorded or changed. If that took its order over what was ordered,
+// the requests other bills of the order have open did not say so: they are withdrawn and asked again, so
+// that no approver decides on stale information. A decision on a withdrawn request is ignored.
+func (s *Store) reaskIfNowOver(ctx context.Context, tx *sql.Tx, poID *int64, wasOver bool, changed int64) error {
+	if s.pump == nil || poID == nil || wasOver {
+		return nil
+	}
+	over, err := orderOver(ctx, tx, poID)
+	if err != nil || !over {
+		return err
+	}
+	rows, err := tx.QueryContext(ctx, `SELECT q.item_id, q.version, q.requester FROM approval_queue q JOIN bills b ON q.item_id = CAST(b.id AS TEXT)
+		WHERE q.kind = ? AND q.status IN (?, ?, ?) AND b.po_id = ? AND b.status = 'draft' AND b.id <> ?`,
+		apBill, modapproval.Queued, modapproval.Pending, modapproval.Refused, *poID, changed)
+	if err != nil {
+		return err
+	}
+	var open []modapproval.Row
+	for rows.Next() {
+		var r modapproval.Row
+		if err := rows.Scan(&r.ItemID, &r.Version, &r.Requester); err != nil {
+			_ = rows.Close()
+			return err
+		}
+		open = append(open, r)
+	}
+	if err := errors.Join(rows.Err(), rows.Close()); err != nil {
+		return err
+	}
+	for _, r := range open {
+		if _, err := modapproval.Enqueue(ctx, tx, apBill, r.ItemID, r.Version, r.Requester, "", s.now()); err != nil {
+			return err
+		}
+		if err := s.audit(ctx, tx, "system", "bill.approval_reasked", r.ItemID, map[string]any{"reason": "over_purchase_order"}); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // involved lists everyone who created or edited the bill.

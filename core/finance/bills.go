@@ -117,13 +117,26 @@ type BillPayment struct {
 	Reference string `json:"reference"`
 }
 
+// dropIgnorable removes Unicode's default-ignorable code points: format characters, variation selectors
+// and the others that display as nothing (combining grapheme joiner, Hangul fillers).
+func dropIgnorable(r rune) rune {
+	if unicode.In(r, unicode.Cf, unicode.Variation_Selector, unicode.Other_Default_Ignorable_Code_Point) {
+		return -1
+	}
+	return r
+}
+
 // billNumberKey folds a supplier's invoice number so that "INV-001", "inv 001" and "Inv001" are one
 // number. A separator between two digits is kept as "-": "1-11" and "11-1" stay different.
 func billNumberKey(s string) string {
 	var b strings.Builder
 	sep := false
 	var last rune
-	for _, r := range canonSubject(s) { // NFKC, no invisible characters, case folded
+	// Stripped before folding (they block composition) and after (folding can produce one).
+	for _, r := range canonSubject(strings.Map(dropIgnorable, s)) { // NFKC, case folded
+		if dropIgnorable(r) < 0 {
+			continue
+		}
 		if !unicode.IsLetter(r) && !unicode.IsDigit(r) && !unicode.IsMark(r) {
 			sep = true
 			continue
@@ -236,19 +249,31 @@ func (s *Store) loadBill(ctx context.Context, q dbq, a *Principal, id int64) (*B
 	return b, err
 }
 
-// billDetail fills what a single bill shows beyond its own row.
+// billDetail fills what a single bill shows beyond its own row, within the caller's scope.
 func (s *Store) billDetail(ctx context.Context, q dbq, a *Principal, b *Bill) error {
 	if b.POID != nil {
-		m := POMatch{ID: *b.POID}
-		var num sql.NullString
-		if err := q.QueryRowContext(ctx, `SELECT number_text, status, currency, total_minor,
-			(SELECT COALESCE(SUM(total_minor), 0) FROM bills WHERE po_id = purchase_orders.id AND status <> 'cancelled')
-			FROM purchase_orders WHERE id = ?`, *b.POID).Scan(&num, &m.Status, &m.Currency, &m.TotalMinor, &m.BilledMinor); err != nil {
+		// A bill can be in scope while its order is not (a project's bill against an order without a
+		// project): then nothing about the order is shown.
+		po, err := s.loadPO(ctx, q, a, *b.POID)
+		switch {
+		case errors.Is(err, ErrNotFound):
+		case err != nil:
 			return err
+		default:
+			m := POMatch{ID: po.ID, Status: po.Status, Currency: po.Currency, TotalMinor: po.TotalMinor}
+			if po.Number != nil {
+				m.Number = *po.Number
+			}
+			var w where
+			w.and("(po_id = ? AND status <> 'cancelled')", po.ID)
+			billScope(a, &w)
+			if err := q.QueryRowContext(ctx, `SELECT COALESCE(SUM(total_minor), 0) FROM bills WHERE `+w.sql(), w.args...).Scan(&m.BilledMinor); err != nil {
+				return err
+			}
+			m.RemainingMinor = m.TotalMinor - m.BilledMinor
+			m.Over = m.RemainingMinor < 0
+			b.PurchaseOrder = &m
 		}
-		m.Number, m.RemainingMinor = num.String, m.TotalMinor-m.BilledMinor
-		m.Over = m.RemainingMinor < 0
-		b.PurchaseOrder = &m
 	}
 	if b.Status != BillCancelled {
 		var w where
@@ -433,6 +458,32 @@ func (s *Store) BillsDue(ctx context.Context, a *Principal, days int) (*Payables
 	return rep, rows.Err()
 }
 
+// poStands says whether the order a bill was matched to can still be billed. It tells nothing else about
+// the order: the caller may not be allowed to see it.
+func poStands(ctx context.Context, q dbq, b *Bill) (bool, error) {
+	if b.POID == nil {
+		return true, nil
+	}
+	var status string
+	if err := q.QueryRowContext(ctx, `SELECT status FROM purchase_orders WHERE id = ?`, *b.POID).Scan(&status); err != nil {
+		return false, err
+	}
+	return status == PoApproved || status == PoReceived, nil
+}
+
+var errBillPOGone = invalid("po_id", "the bill's purchase order is no longer approved or received")
+
+// orderOver says whether more is billed against an order than was ordered, over all bills.
+func orderOver(ctx context.Context, q dbq, poID *int64) (bool, error) {
+	if poID == nil {
+		return false, nil
+	}
+	var over bool
+	err := q.QueryRowContext(ctx, `SELECT (SELECT COALESCE(SUM(total_minor), 0) FROM bills WHERE po_id = p.id AND status <> 'cancelled') > p.total_minor
+		FROM purchase_orders p WHERE p.id = ?`, *poID).Scan(&over)
+	return over, err
+}
+
 // matchPO returns the order a bill may be matched to: in the caller's scope, of the same vendor,
 // approved or received.
 func (s *Store) matchPO(ctx context.Context, q dbq, a *Principal, id, vendorID int64) (*PurchaseOrder, error) {
@@ -512,7 +563,13 @@ func (s *Store) priceBill(ctx context.Context, tx dbq, a *Principal, in NewBill,
 			return out, invalid("total_minor", "must be greater than zero")
 		}
 		diff := *in.TotalMinor - t.total
-		if limit := int64(len(lines)); diff > limit || diff < -limit {
+		var limit int64
+		for _, l := range lines {
+			if l.TotalMinor != 0 {
+				limit++
+			}
+		}
+		if diff > limit || diff < -limit {
 			return out, invalid("total_minor", "the lines add up to %s %s, which is not the total given: correct the lines or the total",
 				FormatMinor(t.total, out.currency), out.currency)
 		}
@@ -560,6 +617,10 @@ func (s *Store) CreateBill(ctx context.Context, a *Principal, in NewBill, idemKe
 			if err != nil {
 				return nil, err
 			}
+			wasOver, err := orderOver(ctx, tx, in.POID)
+			if err != nil {
+				return nil, err
+			}
 			editors, _ := json.Marshal([]string{a.Subject})
 			name, typ, size, sha := attachmentCols(in.Attachment)
 			now := ts(s.now())
@@ -572,6 +633,9 @@ func (s *Store) CreateBill(ctx context.Context, a *Principal, in NewBill, idemKe
 				return nil, err
 			}
 			id, _ := res.LastInsertId()
+			if err := s.reaskIfNowOver(ctx, tx, in.POID, wasOver, id); err != nil {
+				return nil, err
+			}
 			if err := s.audit(ctx, tx, a.Subject, "bill.create", fmt.Sprint(id), map[string]any{"vendor_id": in.VendorID, "total_minor": p.total, "currency": p.currency}); err != nil {
 				return nil, err
 			}
@@ -581,6 +645,14 @@ func (s *Store) CreateBill(ctx context.Context, a *Principal, in NewBill, idemKe
 			}
 			return b, s.billDetail(ctx, tx, a, b)
 		})
+		// A replay returns what was stored, which may have been made for a wider token of the same subject.
+		if err == nil && replayed && out.POID != nil {
+			if _, perr := s.loadPO(ctx, tx, a, *out.POID); errors.Is(perr, ErrNotFound) {
+				out.PurchaseOrder = nil
+			} else if perr != nil {
+				return perr
+			}
+		}
 		return err
 	})
 	return out, replayed, err
@@ -611,6 +683,8 @@ func (s *Store) withBill(ctx context.Context, a *Principal, id int64, ifMatch *i
 	return out, nil
 }
 
+var errBillPOHidden = fmt.Errorf("%w: the bill is matched to a purchase order outside your access: someone who can see it must change the bill", ErrConflict)
+
 // UpdateBill replaces a draft bill's content. An approval asked for the old content no longer counts, and
 // the editor can no longer approve.
 func (s *Store) UpdateBill(ctx context.Context, a *Principal, id int64, ifMatch *int64, in NewBill) (*Bill, error) {
@@ -621,7 +695,18 @@ func (s *Store) UpdateBill(ctx context.Context, a *Principal, id int64, ifMatch 
 		if b.Status != BillDraft {
 			return fmt.Errorf("%w: only a draft bill can be edited (it is %s)", ErrConflict, b.Status)
 		}
+		if b.POID != nil {
+			if _, err := s.loadPO(ctx, tx, a, *b.POID); errors.Is(err, ErrNotFound) {
+				return errBillPOHidden
+			} else if err != nil {
+				return err
+			}
+		}
 		p, err := s.priceBill(ctx, tx, a, in, id)
+		if err != nil {
+			return err
+		}
+		wasOver, err := orderOver(ctx, tx, in.POID)
 		if err != nil {
 			return err
 		}
@@ -641,6 +726,9 @@ func (s *Store) UpdateBill(ctx context.Context, a *Principal, id int64, ifMatch 
 			p.lines, p.subtotal, p.tax, p.rounding, p.total, in.Notes, name, typ, size, sha, string(ej), ts(s.now()), id); err != nil {
 			return err
 		}
+		if err := s.reaskIfNowOver(ctx, tx, in.POID, wasOver, id); err != nil {
+			return err
+		}
 		return s.audit(ctx, tx, a.Subject, "bill.update", fmt.Sprint(id), map[string]any{"total_minor": p.total, "currency": p.currency})
 	})
 }
@@ -655,10 +743,10 @@ func (s *Store) applyBillApproval(ctx context.Context, tx dbq, b *Bill, by strin
 		return fmt.Errorf("%w: the vendor has been erased", ErrConflict)
 	}
 	// The order may have been cancelled since the bill was recorded.
-	if b.POID != nil {
-		if _, err := s.matchPO(ctx, tx, &Principal{}, *b.POID, b.VendorID); err != nil {
-			return err
-		}
+	if ok, err := poStands(ctx, tx, b); err != nil {
+		return err
+	} else if !ok {
+		return errBillPOGone
 	}
 	snap, err := json.Marshal(PartySnapshot{Name: v.Name, Address: v.Address, TaxID: v.TaxID})
 	if err != nil {
@@ -692,7 +780,8 @@ func (s *Store) ApproveBill(ctx context.Context, a *Principal, id int64, ifMatch
 	})
 }
 
-// PayBill records that an approved bill was paid in full. It calls no payment provider.
+// PayBill records that an approved bill was paid in full. It calls no payment provider. Nobody who created
+// or edited the bill records its payment (as a claimant cannot record their own reimbursement).
 func (s *Store) PayBill(ctx context.Context, a *Principal, id int64, ifMatch *int64, in BillPayment) (*Bill, error) {
 	if !a.Can(PermWrite) {
 		return nil, ErrForbidden
@@ -713,8 +802,16 @@ func (s *Store) PayBill(ctx context.Context, a *Principal, id int64, ifMatch *in
 		return nil, err
 	}
 	return s.withBill(ctx, a, id, ifMatch, func(tx *sql.Tx, b *Bill) error {
+		if slices.ContainsFunc(b.involved(), func(x string) bool { return sameSubject(x, a.Subject) }) {
+			return ErrSeparation
+		}
 		if b.Status != BillApproved {
 			return fmt.Errorf("%w: only an approved bill can be marked paid (it is %s)", ErrConflict, b.Status)
+		}
+		if ok, err := poStands(ctx, tx, b); err != nil {
+			return err
+		} else if !ok {
+			return fmt.Errorf("%w: the bill's purchase order is no longer approved or received: void the bill and record it again", ErrConflict)
 		}
 		if _, err := tx.ExecContext(ctx, `UPDATE bills SET status='paid', paid_on=?, paid_method=?, paid_reference=?, paid_by=?, version=version+1, updated_at=? WHERE id=?`,
 			in.PaidOn, in.Method, in.Reference, a.Subject, ts(s.now()), id); err != nil {

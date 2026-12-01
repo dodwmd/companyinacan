@@ -66,6 +66,8 @@
 </form>
 {{end}}
 {{end}}
+{{if .Data.POGone}}<p class="notice">{{t "bill.po_gone"}}</p>{{end}}
+{{if .Data.PayBlock}}<p class="hint">{{t "bill.pay_own"}}</p>{{end}}
 {{if .Data.CanPay}}
 <form method="post" action="/bills/{{.Data.B.ID}}/pay" class="card">
 {{template "csrf" .}}

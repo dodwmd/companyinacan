@@ -155,6 +155,9 @@ func (u *UI) billEdit(c *uiCtx) error {
 	if b.Status != BillDraft {
 		return ErrConflict
 	}
+	if b.POID != nil && b.PurchaseOrder == nil {
+		return errBillPOHidden
+	}
 	f := billForm{Edit: true, ID: b.ID, Version: b.Version, VendorID: b.VendorID, Number: b.SupplierNumber, Currency: b.Currency, Project: b.Project,
 		BillDate: b.BillDate, DueDate: b.DueDate, Notes: b.Notes, Rows: rowsFromLines(b.Lines, b.Currency)}
 	if b.POID != nil {
@@ -259,7 +262,8 @@ type billData struct {
 	CanEdit, CanRequest      bool
 	CanApprove, ApproveBlock bool
 	CanPay, CanCancel        bool
-	CanVoid                  bool
+	CanVoid, PayBlock        bool
+	POGone                   bool // the matched order can no longer be billed
 	Today                    string
 	Version                  int64
 }
@@ -283,12 +287,17 @@ func (u *UI) bill(c *uiCtx) error {
 		return err
 	}
 	draft := b.Status == BillDraft
-	d.CanEdit = cp.Write && draft
+	d.CanEdit = cp.Write && draft && (b.POID == nil || b.PurchaseOrder != nil)
 	d.CanCancel = cp.Write && draft
 	d.CanRequest = d.Engine.On && cp.Write && draft && (d.Engine.State == "" || d.Engine.State == modapproval.Rejected)
 	d.CanApprove = cp.Approve && draft && d.Engine.MayApprove()
 	d.ApproveBlock = d.CanApprove && c.selfMade(b.involved()...)
-	d.CanPay = cp.Write && b.Status == BillApproved
+	if m := b.PurchaseOrder; m != nil {
+		d.POGone = b.Status == BillApproved && m.Status != PoApproved && m.Status != PoReceived
+	}
+	d.CanPay = cp.Write && b.Status == BillApproved && !d.POGone
+	d.PayBlock = d.CanPay && c.selfMade(b.involved()...)
+	d.CanPay = d.CanPay && !d.PayBlock
 	d.CanVoid = cp.Approve && b.Status == BillApproved
 	u.render(c.w, c.r, c, http.StatusOK, "bill.html", "bill.title", d)
 	return nil

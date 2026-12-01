@@ -34,8 +34,8 @@ func (e *env) bill(tok string, vendor int64, number string, extra obj, lines ...
 func billPath(n int64, suffix string) string { return "/v1/bills/" + id(n) + suffix }
 
 type billTeam struct {
-	maker, other, approver, reader string
-	vendor                         int64
+	maker, other, approver, reader, payer string
+	vendor                                int64
 }
 
 func newBillTeam(e *env) billTeam {
@@ -44,6 +44,7 @@ func newBillTeam(e *env) billTeam {
 		other:    e.token("other", []string{"finance.write", "finance.approve"}, nil, nil, false),
 		approver: e.token("boss", []string{"finance.approve"}, nil, nil, false),
 		reader:   e.token("auditor", []string{"finance.read"}, nil, nil, false),
+		payer:    e.token("payer", []string{"finance.write"}, nil, nil, false),
 		vendor:   e.party(adminTok, "Parts Ltd", "vendor"),
 	}
 }
@@ -106,7 +107,7 @@ func TestDuplicateBillsAreRefused(t *testing.T) {
 	tm := newBillTeam(e)
 	first := e.bill(tm.maker, tm.vendor, "INV-001", nil)
 	// The same number however it is typed, whatever the amount or who types it.
-	for _, n := range []string{"INV-001", "inv 001", "Inv001", " inv/001", "ＩＮＶ-001", "INV\u200b-001"} {
+	for _, n := range []string{"INV-001", "inv 001", "Inv001", " inv/001", "ＩＮＶ-001", "INV\u200b-001", "INV\ufe0f-001", "IN\u034fV-001", "INV\u3164001", "INV-0\uffa001", "INV\U000e0100-001", "I\u115fNV-001", "INV\u180b-001", "INV\u17b4001"} {
 		if code := e.do(tm.other, "POST", "/v1/bills", billBody(tm.vendor, strings.TrimSpace(n), nil, line("z", 1000, 5)), nil); code != 409 {
 			t.Errorf("%q = %d, want 409", n, code)
 		}
@@ -131,7 +132,7 @@ func TestDuplicateBillsAreRefused(t *testing.T) {
 	e.must(200, tm.maker, "POST", billPath(first.ID, "/cancel"), obj{"reason": "entered twice"}, nil)
 	again := e.bill(tm.maker, tm.vendor, "INV-001", nil)
 	e.must(200, tm.approver, "POST", billPath(again.ID, "/approve"), nil, nil)
-	e.must(200, tm.maker, "POST", billPath(again.ID, "/pay"), obj{"paid_on": "2026-11-25"}, nil)
+	e.must(200, tm.payer, "POST", billPath(again.ID, "/pay"), obj{"paid_on": "2026-11-25"}, nil)
 	e.must(409, tm.maker, "POST", "/v1/bills", billBody(tm.vendor, "INV-001", nil), nil)
 	// An idempotent retry is one bill, not a duplicate.
 	var a, b Bill
@@ -189,7 +190,7 @@ func TestBillSeparationOfDutiesAndTransitions(t *testing.T) {
 	e.must(403, tm.maker, "POST", billPath(b.ID, "/approve"), nil, nil) // lacks finance.approve
 	e.must(403, makerAll, "POST", billPath(b.ID, "/approve"), nil, nil) // own, even with finance.admin
 	e.must(403, tm.reader, "POST", billPath(b.ID, "/approve"), nil, nil)
-	e.must(409, tm.maker, "POST", billPath(b.ID, "/pay"), obj{"paid_on": "2026-11-25"}, nil) // not approved
+	e.must(409, tm.payer, "POST", billPath(b.ID, "/pay"), obj{"paid_on": "2026-11-25"}, nil) // not approved
 	e.must(409, tm.maker, "POST", billPath(b.ID, "/request-approval"), nil, nil)             // no can-core here
 
 	// Anyone who edited cannot approve, even after someone else edits again.
@@ -207,20 +208,24 @@ func TestBillSeparationOfDutiesAndTransitions(t *testing.T) {
 	e.must(409, tm.maker, "PUT", billPath(b.ID, ""), billBody(tm.vendor, "S-1", nil, line("more", 1000, 999999)), nil)
 	e.must(409, tm.maker, "POST", billPath(b.ID, "/cancel"), obj{"reason": "x"}, nil) // approved: void, with finance.approve
 	e.must(403, tm.maker, "POST", billPath(b.ID, "/void"), obj{"reason": "x"}, nil)
-	e.must(422, tm.maker, "POST", billPath(b.ID, "/pay"), obj{"paid_on": "2027-01-01"}, nil)
-	e.must(422, tm.maker, "POST", billPath(b.ID, "/pay"), obj{"paid_on": "yesterday"}, nil)
-	e.must(200, tm.maker, "POST", billPath(b.ID, "/pay"), obj{"paid_on": "2026-11-24", "method": "bank", "reference": "TX-9"}, &got)
-	if got.Status != BillPaid || *got.PaidOn != "2026-11-24" || *got.PaidBy != "maker" {
+	e.must(422, tm.payer, "POST", billPath(b.ID, "/pay"), obj{"paid_on": "2027-01-01"}, nil)
+	e.must(422, tm.payer, "POST", billPath(b.ID, "/pay"), obj{"paid_on": "yesterday"}, nil)
+	// Neither the recorder nor an editor records the payment, whatever else they hold.
+	for _, tok := range []string{tm.maker, makerAll, tm.other} {
+		e.must(403, tok, "POST", billPath(b.ID, "/pay"), obj{"paid_on": "2026-11-24"}, nil)
+	}
+	e.must(200, tm.payer, "POST", billPath(b.ID, "/pay"), obj{"paid_on": "2026-11-24", "method": "bank", "reference": "TX-9"}, &got)
+	if got.Status != BillPaid || *got.PaidOn != "2026-11-24" || *got.PaidBy != "payer" {
 		t.Fatalf("%+v", got)
 	}
-	e.must(409, tm.maker, "POST", billPath(b.ID, "/pay"), obj{"paid_on": "2026-11-24"}, nil)
+	e.must(409, tm.payer, "POST", billPath(b.ID, "/pay"), obj{"paid_on": "2026-11-24"}, nil)
 	e.must(409, tm.approver, "POST", billPath(b.ID, "/void"), obj{"reason": "x"}, nil)
 
 	v := e.bill(tm.maker, tm.vendor, "S-2", nil)
 	e.must(409, tm.approver, "POST", billPath(v.ID, "/void"), obj{"reason": "x"}, nil) // a draft is cancelled, not voided
 	e.must(200, tm.approver, "POST", billPath(v.ID, "/approve"), nil, nil)
 	e.must(200, tm.approver, "POST", billPath(v.ID, "/void"), obj{"reason": "sent in error"}, nil)
-	e.must(409, tm.maker, "POST", billPath(v.ID, "/pay"), obj{"paid_on": "2026-11-24"}, nil)
+	e.must(409, tm.payer, "POST", billPath(v.ID, "/pay"), obj{"paid_on": "2026-11-24"}, nil)
 
 	// Every change is in the audit log, without the supplier's number or free text.
 	var audit struct {
@@ -259,7 +264,13 @@ func TestBillTriggersRefuseBypass(t *testing.T) {
 	refused("a changed total", `UPDATE bills SET total_minor = 1, subtotal_minor = 1 WHERE id=?`, b.ID)
 	refused("a changed vendor", `UPDATE bills SET vendor_id = vendor_id + 0 WHERE id=?`, b.ID)
 	refused("back to draft", `UPDATE bills SET status='draft' WHERE id=?`, b.ID)
+	refused("payment fields on an unpaid bill", `UPDATE bills SET paid_reference='x' WHERE id=?`, b.ID)
 	refused("deleted", `DELETE FROM bills WHERE id=?`, b.ID)
+	payer := e.token("payer", []string{"finance.write"}, nil, nil, false)
+	e.must(200, payer, "POST", billPath(b.ID, "/pay"), obj{"paid_on": "2026-11-25", "reference": "TX-1"}, nil)
+	for _, set := range []string{`paid_on='2020-01-01'`, `paid_by='someone'`, `paid_reference='TX-2'`, `paid_method='cash'`} {
+		refused("a rewritten payment: "+set, `UPDATE bills SET `+set+` WHERE id=?`, b.ID)
+	}
 }
 
 func TestBillAccessLimits(t *testing.T) {
@@ -327,7 +338,7 @@ func TestPayablesDueAndOverdue(t *testing.T) {
 	paid := due("D-6", "2026-11-01", "USD", 1600)
 	gone := due("D-7", "2026-11-01", "USD", 3200)
 	e.must(200, tm.approver, "POST", billPath(paid.ID, "/approve"), nil, nil)
-	e.must(200, tm.maker, "POST", billPath(paid.ID, "/pay"), obj{"paid_on": "2026-11-20"}, nil)
+	e.must(200, tm.payer, "POST", billPath(paid.ID, "/pay"), obj{"paid_on": "2026-11-20"}, nil)
 	e.must(200, tm.maker, "POST", billPath(gone.ID, "/cancel"), obj{"reason": "x"}, nil)
 	e.must(200, tm.approver, "POST", billPath(late.ID, "/approve"), nil, nil)
 
@@ -369,7 +380,7 @@ func TestVendorErasureAndRetentionOfBills(t *testing.T) {
 	owed := e.bill(tm.maker, tm.vendor, "E-3", obj{"bill_date": "2026-11-03"})
 	e.must(200, tm.approver, "POST", billPath(paid.ID, "/approve"), nil, nil)
 	e.must(200, tm.approver, "POST", billPath(owed.ID, "/approve"), nil, nil)
-	e.must(200, tm.maker, "POST", billPath(paid.ID, "/pay"), obj{"paid_on": "2026-11-25"}, nil)
+	e.must(200, tm.payer, "POST", billPath(paid.ID, "/pay"), obj{"paid_on": "2026-11-25"}, nil)
 	// A party with bills stays a vendor.
 	e.must(409, adminTok, "PATCH", "/v1/parties/"+id(tm.vendor), obj{"kind": "customer"}, nil)
 
@@ -595,6 +606,136 @@ func TestBillApprovedButNotApplicable(t *testing.T) {
 	e.must(422, approverPAT, "POST", billPath(b.ID, "/approve"), nil, nil)
 	e.must(403, adminPAT, "POST", billPath(b.ID, "/approve"), nil, nil)
 	if got := c.get(b); got.Status != BillDraft {
+		t.Fatalf("%+v", got)
+	}
+}
+
+// A bill in scope does not open its purchase order: the match is for those who can load the order.
+func TestBillPurchaseOrderMatchStaysInScope(t *testing.T) {
+	e := newEnv(t)
+	tm := newBillTeam(e)
+	var po PurchaseOrder // no project: invisible to a project-limited token
+	e.must(201, tm.maker, "POST", "/v1/purchase-orders", obj{"vendor_id": tm.vendor, "lines": []obj{line("x", 1000, 987600)}}, &po)
+	e.must(200, tm.approver, "POST", "/v1/purchase-orders/"+id(po.ID)+"/approve", nil, &po)
+	a := e.bill(tm.maker, tm.vendor, "A-1", obj{"po_id": po.ID, "project": "AAA"}, line("a", 1000, 11100))
+	e.bill(tm.maker, tm.vendor, "B-1", obj{"po_id": po.ID, "project": "BBB", "bill_date": "2026-11-02"}, line("b", 1000, 2222200))
+	scoped := e.token("aaa", []string{"finance.write", "finance.approve"}, nil, []string{"AAA"}, false)
+	e.must(404, scoped, "GET", "/v1/purchase-orders/"+id(po.ID), nil, nil)
+
+	hidden := func(what string, body []byte) {
+		t.Helper()
+		for _, secret := range []string{*po.Number, "987600", "2222200", "2233300", "2233400", "billed_minor", `"purchase_order"`} {
+			if strings.Contains(string(body), secret) {
+				t.Errorf("%s shows %q: %s", what, secret, body)
+			}
+		}
+	}
+	code, _, body := e.req(scoped, "GET", billPath(a.ID, ""), nil)
+	if code != 200 {
+		t.Fatal(code)
+	}
+	hidden("GET", body)
+	// Nor does replaying a create that a wider token of the same subject made.
+	wide := e.token("same", []string{"finance.write"}, nil, nil, false)
+	narrow := e.token("same", []string{"finance.write"}, nil, []string{"AAA"}, false)
+	again := billBody(tm.vendor, "A-2", obj{"po_id": po.ID, "project": "AAA", "bill_date": "2026-11-03"}, line("c", 1000, 100))
+	e.must(201, wide, "POST", "/v1/bills", again, nil, "Idempotency-Key", "scope-replay-01")
+	code, _, body = e.req(narrow, "POST", "/v1/bills", again, "Idempotency-Key", "scope-replay-01")
+	if code != 200 {
+		t.Fatalf("replay = %d %s", code, body)
+	}
+	hidden("replay", body)
+	// Changing the bill would need the order: refused, and the answer says nothing about it.
+	code, _, body = e.req(scoped, "PUT", billPath(a.ID, ""), billBody(tm.vendor, "A-1", obj{"project": "AAA"}))
+	if code != 409 {
+		t.Fatalf("PUT = %d %s", code, body)
+	}
+	hidden("PUT", body)
+	// Nor do approval or payment errors once the order is cancelled.
+	e.must(200, tm.maker, "POST", "/v1/purchase-orders/"+id(po.ID)+"/status", obj{"status": "cancelled"}, nil)
+	code, _, body = e.req(scoped, "POST", billPath(a.ID, "/approve"), nil)
+	if code != 422 || strings.Contains(string(body), "cancelled") {
+		t.Errorf("approve = %d %s", code, body)
+	}
+	// Someone who can load the order still sees the whole match.
+	var got Bill
+	e.must(200, tm.reader, "GET", billPath(a.ID, ""), nil, &got)
+	if m := got.PurchaseOrder; m == nil || m.BilledMinor != 2233400 || !m.Over {
+		t.Fatalf("%+v", got.PurchaseOrder)
+	}
+}
+
+func TestBillOfACancelledOrderIsNotPaid(t *testing.T) {
+	e := newEnv(t)
+	tm := newBillTeam(e)
+	var po PurchaseOrder
+	e.must(201, tm.maker, "POST", "/v1/purchase-orders", obj{"vendor_id": tm.vendor, "lines": []obj{line("x", 1000, 10000)}}, &po)
+	e.must(200, tm.approver, "POST", "/v1/purchase-orders/"+id(po.ID)+"/approve", nil, nil)
+	b := e.bill(tm.maker, tm.vendor, "C-1", obj{"po_id": po.ID})
+	e.must(200, tm.approver, "POST", billPath(b.ID, "/approve"), nil, nil)
+	e.must(200, tm.maker, "POST", "/v1/purchase-orders/"+id(po.ID)+"/status", obj{"status": "cancelled"}, nil)
+	e.must(409, tm.payer, "POST", billPath(b.ID, "/pay"), obj{"paid_on": "2026-11-25"}, nil)
+	e.must(200, tm.approver, "POST", billPath(b.ID, "/void"), obj{"reason": "order cancelled"}, nil)
+}
+
+func TestBillRoundingCountsOnlyLinesWithAnAmount(t *testing.T) {
+	e := newEnv(t)
+	tm := newBillTeam(e)
+	lines := []obj{line("goods", 1000, 100)}
+	for range 20 {
+		lines = append(lines, line("free", 1000, 0))
+	}
+	e.must(422, tm.maker, "POST", "/v1/bills", billBody(tm.vendor, "Z-1", obj{"total_minor": 102}, lines...), nil)
+	e.must(201, tm.maker, "POST", "/v1/bills", billBody(tm.vendor, "Z-1", obj{"total_minor": 101}, lines...), nil)
+}
+
+// Retention runs from the latest of the bill date, approval and payment, not from an old bill date.
+func TestBillRetentionRunsFromPayment(t *testing.T) {
+	e := newEnv(t)
+	tm := newBillTeam(e)
+	b := e.bill(tm.maker, tm.vendor, "OLD-1", obj{"bill_date": "2015-01-01", "due_date": "2015-02-01"})
+	e.must(200, tm.approver, "POST", billPath(b.ID, "/approve"), nil, nil)
+	e.must(200, tm.payer, "POST", billPath(b.ID, "/pay"), obj{"paid_on": "2026-11-25"}, nil)
+	for _, c := range []struct {
+		after time.Duration
+		bills int64
+	}{{0, 0}, {6 * 365 * 24 * time.Hour, 0}, {2 * 366 * 24 * time.Hour, 1}} {
+		e.advance(c.after)
+		rep, err := e.app.Purge(context.Background())
+		if err != nil || rep.Bills != c.bills {
+			t.Fatalf("after %s: %+v %v", c.after, rep, err)
+		}
+	}
+}
+
+// A request that did not say the order was over is asked again when another bill takes it over.
+func TestBillIsAskedAgainWhenTheOrderGoesOver(t *testing.T) {
+	c := newCoreBills(t)
+	e := c.e
+	var po PurchaseOrder
+	e.must(201, writerPAT, "POST", "/v1/purchase-orders", obj{"vendor_id": c.vendor, "lines": []obj{line("x", 1000, 15000)}}, &po)
+	var ap CoreApproval
+	e.must(200, writerPAT, "POST", "/v1/purchase-orders/"+id(po.ID)+"/request-approval", nil, &ap)
+	e.decided(c.core, ap.ApprovalID, "approved", "user:bob")
+
+	first := e.bill(writerPAT, c.vendor, "O-1", obj{"po_id": po.ID})
+	out := c.request(first)
+	if p := string(c.core.Approvals[len(c.core.Approvals)-1].Payload); strings.Contains(p, "over_purchase_order") {
+		t.Fatal(p)
+	}
+	e.bill(writerPAT, c.vendor, "O-2", obj{"po_id": po.ID, "bill_date": "2026-11-02"})
+	// The old request's decision no longer counts, even before it is withdrawn in can-core.
+	e.decided(c.core, out.ApprovalID, "approved", "user:bob")
+	if got := c.get(first); got.Status != BillDraft {
+		t.Fatalf("approved on stale information: %+v", got)
+	}
+	e.mustSync()
+	last := c.core.Approvals[len(c.core.Approvals)-1]
+	if last.ID == out.ApprovalID || last.Requester != "user:alice" || !strings.Contains(string(last.Payload), `"over_purchase_order":"yes"`) {
+		t.Fatalf("%+v %s", last, last.Payload)
+	}
+	e.decided(c.core, last.ID, "approved", "user:bob")
+	if got := c.get(first); got.Status != BillApproved {
 		t.Fatalf("%+v", got)
 	}
 }

@@ -158,7 +158,8 @@ data_classes:
   - { class: finance-expense, retention: 7y, sensitivity: standard }
   - { class: finance-purchase-order, retention: 7y, sensitivity: standard }
   # Supplier bills: amounts, lines, attachment metadata (no file bytes) and the vendor's name, address and
-  # tax id frozen at approval. Kept 7 years from the bill date; unpaid ones until paid.
+  # tax id frozen at approval. Kept 7 years from the latest
+  # of the bill, approval and payment dates; unpaid ones until paid.
   - { class: finance-bill, retention: 7y, sensitivity: standard }
   # Chart of accounts, journal entries, period closes and export batches (E15c). Accounting records: legal retention
   # overrides erasure, and they hold no personal data (memos name document numbers, never people). 7 years from the

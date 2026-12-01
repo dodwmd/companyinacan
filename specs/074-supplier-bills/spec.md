@@ -38,25 +38,39 @@ approved, changes to an approved bill's content and its deletion before retentio
 | Action | Permission |
 |---|---|
 | list, read, due and overdue | `finance.read` |
-| record, edit, cancel a draft, request approval, record payment | `finance.write` |
+| record, edit, cancel a draft, request approval | `finance.write` |
+| record payment | `finance.write`, and not someone who created or edited the bill |
 | approve (without can-core), void | `finance.approve` |
 
 Party- and project-limited tokens see and change only bills in their scope. `own_only` tokens get 403 on
 every bill route. can-core's `finance:employee` role grants nothing.
 
 **Duplicates.** The number is compared after Unicode compatibility folding, case folding and removal of
-invisible characters, spaces and punctuation; a separator between two digits is kept, so `INV-001`,
+default-ignorable code points (zero-width and format characters, variation selectors, fillers), spaces and
+punctuation (look-alike letters of other scripts are not folded); a separator between two digits is kept, so `INV-001`,
 `inv 001` and `Inv001` are one number and `1-11` and `11-1` are two. Another live bill of the vendor with
 the same date, currency and total is not refused but listed on the bill for the approver.
 
 **Amounts.** Lines are priced like invoice and order lines (`docs/finance.md`). Suppliers round their own
 way, so the total printed on the bill may be given; it may differ from the sum of the lines by at most one
-minor unit per line, recorded as rounding. A total of zero or less is refused. Amounts of different
+minor unit per line that amounts to something, recorded as rounding. A total of zero or less is refused. Amounts of different
 currencies are never added.
 
 **Purchase orders.** The bill takes the order's currency and project. Billing more than ordered is allowed
-and flagged (to the reader and, as `over_purchase_order`, to the approval request). An order cancelled
-after the bill was recorded blocks approval.
+and flagged (to the reader and, as `over_purchase_order`, to the approval request). When another bill takes
+an order over while a request is open, that request is withdrawn and asked again with the flag. An order
+cancelled after the bill was recorded blocks approval and payment: void the bill and record it again.
+
+**Scope of the match.** The order, its totals and what is billed are shown only to a caller who can open the
+order; billed totals count only bills in the caller's scope. A caller who cannot see a bill's order (a
+project-limited token and an order without a project) sees the bill and the order's id only, and cannot
+edit that bill.
+
+**Who records the payment** (decision). Nobody who created or edited the bill, as a claimant cannot record
+their own reimbursement. There is no override for small companies: approval already needs a second person
+(standalone and in can-core's engine, which refuses a request nobody else could decide), so this rule cannot
+strand a bill that a one-person company could otherwise have had approved. It does mean the second person
+needs `finance.write` to record the payment. The payment fields are written once (database trigger).
 
 **Due and overdue.** Unpaid, uncancelled bills, drafts included (marked): overdue when the due date is
 before today (UTC), due soon through 14 days ahead (`days` 1 to 366). Each list holds at most 200; totals
@@ -85,8 +99,8 @@ supplier number or free text.
 Erasing a vendor deletes its bills that were never approved and clears notes and cancel reasons of the
 others. Approved and paid bills are accounting records: they keep the supplier number, lines, attachment
 metadata, payment reference and the name, address and tax id frozen at approval, and the erasure report
-says so. Paid and cancelled bills are purged seven years (`retention_years`) after the bill date; unpaid
-ones are kept. Data class `finance-bill`.
+says so. Paid and cancelled bills are purged seven years (`retention_years`) after the latest of the bill
+date, the approval date and the payment date; unpaid ones are kept. Data class `finance-bill`.
 
 ## Migrations
 
@@ -96,8 +110,8 @@ ones are kept. Data class `finance-bill`.
 
 * File upload or storage of the bill: metadata only. Nothing checks the hash against a file.
 * Posting bills to the ledger (payables account, cash on payment), and matching bank statement lines to
-  bill payments. **With automatic posting on, bills and their payments are not in the journal**: enter
-  them as manual journals.
+  bill payments. **Bills and their payments are not in the journal**: enter them as manual journals
+  (`docs/accounting.md`). The ledger pages say so.
 * Partial payments, supplier credit notes, payment runs, payment files, any payment provider.
 * Three-way matching (goods receipts) and line-by-line order matching.
 * Events (`bill.received.v1` and others in SPEC.md), reminders for due bills, CSV export and import,

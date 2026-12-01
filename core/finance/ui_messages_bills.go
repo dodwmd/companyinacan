@@ -6,6 +6,9 @@ func init() {
 	for k, v := range map[string]string{
 		"nav.bills": "Bills",
 
+		"bill.po_gone": "The purchase order of this bill is no longer approved or received, so it cannot be marked paid. Void it and record it again.",
+		"bill.pay_own": "You recorded or edited this bill, so someone else must record its payment.",
+
 		"bill.st_draft": "Awaiting approval", "bill.st_approved": "Approved, to pay", "bill.st_paid": "Paid", "bill.st_cancelled": "Cancelled",
 
 		"bills.caption": "Supplier bills", "bills.none": "No bill yet.", "bills.due_title": "Bills due and overdue",

@@ -15,6 +15,10 @@ const (
 		AND NOT EXISTS (SELECT 1 FROM invoices c WHERE c.original_id = invoices.id)`
 )
 
+// billKeptFrom is the date a closed bill's retention period starts: the latest of the bill date, the day
+// it was approved and the day it was paid.
+const billKeptFrom = `MAX(bill_date, COALESCE(date(approved_at, 'unixepoch'), bill_date), COALESCE(paid_on, bill_date))`
+
 // purgeableParties are the erased parties that no record refers to any more.
 const purgeableParties = `erased_at IS NOT NULL
 	AND NOT EXISTS (SELECT 1 FROM invoices i WHERE i.party_id = parties.id)
@@ -127,7 +131,7 @@ func (s *Store) Purge(ctx context.Context, retentionYears, auditDays int) (Purge
 				return err
 			}
 			// Bills first (they point at purchase orders). Paid and cancelled ones only: an unpaid bill is open work.
-			if err := exec(&rep.Bills, `DELETE FROM bills WHERE status IN ('paid', 'cancelled') AND bill_date < ?`, cutoff); err != nil {
+			if err := exec(&rep.Bills, `DELETE FROM bills WHERE status IN ('paid', 'cancelled') AND `+billKeptFrom+` < ?`, cutoff); err != nil {
 				return err
 			}
 			if err := exec(&rep.PurchaseOrders, `DELETE FROM purchase_orders WHERE status IN ('received', 'cancelled') AND date(created_at, 'unixepoch') < ?

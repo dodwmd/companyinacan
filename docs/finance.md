@@ -270,10 +270,12 @@ A bill is what a supplier asks to be paid ([specs/074](../specs/074-supplier-bil
 * **Approve**: with can-core, `POST /v1/bills/{id}/request-approval`, then the decision in the admin UI's
   approvals inbox approves it ([Approvals with can-core](#approvals-with-can-core)). Without can-core,
   `/approve` with `finance.approve`. Either way, nobody who asked, created or edited the bill approves it.
-* **Paid** (`/pay`): a record of a payment made elsewhere. No money is moved.
+* **Paid** (`/pay`): a record of a payment made elsewhere. No money is moved. Nobody who recorded or edited
+  the bill can record it, and a bill whose purchase order was cancelled cannot be marked paid.
 * **Due and overdue**: `GET /v1/reports/payables`, or Bills, "Due and overdue".
 
-Bills are **not posted to the ledger**: with automatic posting on, enter them as manual journals.
+Bills are **not posted to the ledger**: enter them as manual journals
+([accounting.md](accounting.md#supplier-bills-are-not-posted)).
 
 ## Approvals with can-core
 
@@ -368,7 +370,8 @@ unpaid invoice or a record still inside its retention refers to it, the purge re
 everything. `audit_retention_days` must be at least 365.
 
 **Supplier bills** of an erased vendor: bills never approved are deleted; approved and paid ones are
-accounting records, kept `retention_years` from the bill date (unpaid ones until paid) with the name,
+accounting records, kept `retention_years` from the latest of the bill, approval and payment dates (unpaid
+ones until paid) with the name,
 address and tax id frozen at approval, their notes cleared.
 
 ## Importing customers and suppliers

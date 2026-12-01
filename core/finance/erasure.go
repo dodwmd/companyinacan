@@ -157,7 +157,7 @@ func retainedBills(ctx context.Context, tx dbq, vendorID int64, retentionYears i
 		rep.Retained = append(rep.Retained, Retained{Class: "finance-bill-unpaid", Count: unpaid,
 			Reason: "approved bills that are not paid are never purged: they are still owed"})
 	}
-	if err := tx.QueryRowContext(ctx, `SELECT COUNT(*), MAX(bill_date) FROM bills WHERE vendor_id = ? AND status IN ('paid', 'cancelled')`, vendorID).Scan(&closed, &last); err != nil {
+	if err := tx.QueryRowContext(ctx, `SELECT COUNT(*), MAX(`+billKeptFrom+`) FROM bills WHERE vendor_id = ? AND status IN ('paid', 'cancelled')`, vendorID).Scan(&closed, &last); err != nil {
 		return err
 	}
 	if closed > 0 {
