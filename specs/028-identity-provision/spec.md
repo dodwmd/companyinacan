@@ -76,7 +76,7 @@ left.
   administrator, or a real run replacing a dry one cancels a leaver. A finished leaver does not stand
   for a new offboarding. A leaver's deletion does not run for a person the directory says stayed, or on
   an account another record has `active` or came to hold later (`accounts.held_since`, which a change of
-  state does not move).
+  state does not move). A call-off the directory confirms also clears the urgent flag raised before it.
 - FR-6 Effective-dated leaver (disable on the last day, not before); urgent terminations act at once.
 - FR-7 Approvals gate for sensitive steps via the approvals engine; a privileged leaver needs a second
   person.

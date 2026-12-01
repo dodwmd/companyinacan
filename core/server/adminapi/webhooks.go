@@ -19,6 +19,7 @@ func (s *Server) webhookRoutes() []route {
 	return []route{
 		{"GET /api/v1/webhooks", s.authedPerm(p, s.listWebhooks)},
 		{"POST /api/v1/webhooks", s.authedPerm(p, s.createWebhook)},
+		{"POST /api/v1/webhooks/replace-key", s.authedPerm(p, s.replaceWebhookKey)},
 		{"POST /api/v1/webhooks/{id}/rotate-secret", s.authedPerm(p, s.rotateWebhook)},
 		{"POST /api/v1/webhooks/{id}/enable", s.authedPerm(p, s.setWebhook(true))},
 		{"POST /api/v1/webhooks/{id}/disable", s.authedPerm(p, s.setWebhook(false))},
@@ -123,6 +124,18 @@ func (s *Server) rotateWebhook(w http.ResponseWriter, r *http.Request, p princip
 	}
 	w.Header().Set("Cache-Control", "no-store")
 	httpx.WriteJSON(w, http.StatusOK, map[string]any{"secret": secret})
+}
+
+func (s *Server) replaceWebhookKey(w http.ResponseWriter, r *http.Request, p principal) {
+	if s.Webhooks == nil {
+		s.unavailable(w)
+		return
+	}
+	if err := s.Webhooks.ReplaceKey(r.Context(), s.webhookActor(p)); err != nil {
+		s.webhookErr(w, r, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
 }
 
 func (s *Server) setWebhook(on bool) func(http.ResponseWriter, *http.Request, principal) {

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"path"
+	"strconv"
 	"strings"
 
 	"golang.org/x/crypto/argon2"
@@ -15,9 +16,8 @@ import (
 	"github.com/dodwmd/companyinacan/core/provider"
 )
 
-// BackupInstallVersion is the generation of what the backup step installs on the host (script,
-// units, tools). Raise it whenever an existing install must be redone by the next `can up`.
-const BackupInstallVersion = 7
+// BackupInstallVersion is the generation of what the backup step installs on the host.
+const BackupInstallVersion = backup.InstallGeneration
 
 func shq(s string) string { return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'" }
 
@@ -119,7 +119,14 @@ func (r *runner) backup(ctx context.Context) (bool, string, error) {
 		}
 		r.res.Warnings = append(r.res.Warnings, "the restic password, repository or bucket credentials differ from the recovery kit you hold: store the NEW kit")
 	}
-	if installed && onHost && !changed && st.Launch.BackupVersion >= BackupInstallVersion {
+	// An older `can` run on the server may have rewritten the script since this directory's install.
+	current := installed && st.Launch.BackupVersion >= BackupInstallVersion
+	if current && onHost {
+		if g, ok := scriptGeneration(ctx, r.d.Host, s); ok && g > 0 && g < BackupInstallVersion {
+			current = false
+		}
+	}
+	if onHost && !changed && current {
 		// The credentials file follows the flags even when nothing else is redone.
 		if want := backup.HostEnvFile(kit); strings.TrimSpace(hostEnv) != strings.TrimSpace(want) {
 			if err := r.verifyCredentials(ctx, s, kit, want); err != nil {
@@ -211,6 +218,39 @@ func (r *runner) timerOnHost(ctx context.Context, s backup.Settings) (bool, erro
 		return false, fmt.Errorf("check the backup timer on the server: %w", err)
 	}
 	return strings.Contains(out, "CAN_TIMER_OK"), nil
+}
+
+// scriptGeneration asks the server's backup script for its generation (0: it states none, so it is
+// from an older `can`). ok is false when there is no readable script or the answer is unclear.
+func scriptGeneration(ctx context.Context, h provider.Runner, s backup.Settings) (int, bool) {
+	out, err := h.Run(ctx, fmt.Sprintf("if [ -r %[1]s ]; then g=$(sed -n 's/^%[2]s\\([0-9][0-9]*\\)$/\\1/p' %[1]s | head -n1); echo \"CAN_BACKUP_GEN ${g:-0}\"; fi\n", shq(s.ScriptPath), backup.GenerationMarker))
+	if err != nil {
+		return 0, false
+	}
+	v, ok := strings.CutPrefix(strings.TrimSpace(out), "CAN_BACKUP_GEN ")
+	if !ok {
+		return 0, false
+	}
+	g, err := strconv.Atoi(v)
+	return g, err == nil
+}
+
+// BackupScriptOutdated reports whether the server's backup script is from an older generation.
+// What the script says decides, since `can backup install` run on the server does not touch this
+// directory's record; a script that says nothing, or none that can be read, is judged by the record.
+func BackupScriptOutdated(ctx context.Context, h provider.Runner, s backup.Settings, st *provider.State) bool {
+	installed, recorded := false, 0
+	if st.Launch != nil {
+		installed, recorded = st.Launch.BackupInstalled, st.Launch.BackupVersion
+	}
+	g, ok := scriptGeneration(ctx, h, s)
+	switch {
+	case ok && g > 0:
+		return g < BackupInstallVersion
+	case ok: // a script with no generation: current only if this directory's install was
+		return recorded < BackupInstallVersion
+	}
+	return installed && recorded < BackupInstallVersion
 }
 
 // envValue reads one value from the content of a restic.env written by backup.HostEnvFile.

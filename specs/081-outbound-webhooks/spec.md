@@ -6,8 +6,8 @@ can-core delivers them. Inbound webhooks and a workflow module are not part of t
 ## Who
 
 Permission `platform.webhooks`, held by the owner (not by `operator`). Every change (add, new secret, switch on or
-off, delete) needs a sign-in or confirmation at most 10 minutes old, and is audited (`webhook.create`,
-`webhook.rotate_secret`, `webhook.enable`, `webhook.disable`, `webhook.delete`, and `webhook.auto_disable` by
+off, delete, replace the sealing key) needs a sign-in or confirmation at most 10 minutes old, and is audited (`webhook.create`,
+`webhook.rotate_secret`, `webhook.replace_key`, `webhook.enable`, `webhook.disable`, `webhook.delete`, and `webhook.auto_disable` by
 `can-core`). The audit entry names the receiver's host, never the path or query of its address.
 
 Admin UI: `/webhooks`. Admin API: `/api/v1/webhooks`
@@ -64,7 +64,13 @@ volume.
 `can upgrade` does not rewrite it (it warns). Before adding the first webhook, run `can up` with `--backup-endpoint`,
 `--backup-bucket` and `--backup-credentials-file`, or on the server `can backup install --kit <kit file> --enable` with
 the new `can`. If a backup ran with a webhook present under the old script, those snapshots hold the key beside the
-sealed secrets until they expire: after rewriting the script, make a new secret for every webhook.
+sealed secrets until they expire. A new secret is sealed with the same key, so that alone is not enough: after
+rewriting the script, **replace the sealing key** (Webhooks page, or `POST /api/v1/webhooks/replace-key`), then make a
+new secret for every webhook, give it to the receiver and switch the webhook on. Replacing the key switches every
+webhook off and gives up what was waiting.
+
+The script states its generation (`# can-backup-generation:`), so `can up` without the backup flags and `can upgrade`
+judge the script on the server, also one written there by `can backup install`.
 
 A restore **switches every webhook off** (one switched off or deleted after the backup would otherwise come back
 on) and gives up deliveries that were waiting in the backup. The owner switches each wanted one on again; on a new

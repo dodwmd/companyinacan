@@ -44,6 +44,25 @@ func (s *sealer) aead() (cipher.AEAD, error) {
 	return cipher.NewGCMWithRandomNonce(b)
 }
 
+// replace puts a new key in the file; everything sealed with the old one can no longer be opened.
+// The next use reads the file again, whatever happened here.
+func (s *sealer) replace() error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.key = nil
+	if s.path == "" {
+		return nil // the next use makes another key
+	}
+	fresh := make([]byte, 32)
+	if _, err := rand.Read(fresh); err != nil {
+		return err
+	}
+	if err := writeKey(s.path, fresh); err != nil {
+		return fmt.Errorf("webhook sealing key: %w", err)
+	}
+	return nil
+}
+
 // loadKey reads the key file, making it on first use. A file that does not parse is an error and is
 // never replaced.
 func loadKey(path string) ([]byte, error) {

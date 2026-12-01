@@ -68,7 +68,8 @@ Then, in order:
 
 **Rewrite the backup script after upgrading** if it warns that the script is from an older version: run `can up` with
 the `--backup-*` flags, **before adding an [outbound webhook](../specs/081-outbound-webhooks/spec.md)**. An older script
-copies the key that seals the webhook secrets into the backup.
+copies the key that seals the webhook secrets into the backup. If one did while a webhook existed, replace the sealing
+key on the Webhooks page after rewriting the script, then make new secrets.
 
 **Module upgrades that widen what a module may do stay held** until you approve them (`can apply --plan`, then
 `--approve <module>=<code>`, or the admin UI). `can upgrade` never approves anything.

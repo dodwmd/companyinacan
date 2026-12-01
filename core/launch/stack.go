@@ -573,14 +573,15 @@ func (r *runner) hostDumpsDir(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	// Also without a record: the backup may have been installed on the server itself.
+	if r.o.Backup == nil && BackupScriptOutdated(ctx, r.d.Host, backup.DefaultSettings(), st) {
+		r.res.Warnings = append(r.res.Warnings, "the backup script on the server was installed by an older version: run `can up` again with --backup-endpoint, --backup-bucket and --backup-credentials-file to update it (until then an outbound webhook's sealing key would be copied into the backup)")
+	}
 	if r.o.Backup == nil && st.Launch != nil && st.Launch.BackupInstalled {
 		if ok, err := r.timerOnHost(ctx, backup.DefaultSettings()); err != nil {
 			return err
 		} else if !ok {
 			r.res.Warnings = append(r.res.Warnings, "THIS SERVER IS NOT BEING BACKED UP: it has no working backup timer, although this directory installed one (a replaced or restored server). Run `can up` again with --backup-endpoint, --backup-bucket and --backup-credentials-file")
-		}
-		if st.Launch.BackupVersion < BackupInstallVersion {
-			r.res.Warnings = append(r.res.Warnings, "the backup script on the server was installed by an older version: run `can up` again with --backup-endpoint, --backup-bucket and --backup-credentials-file to update it (until then an outbound webhook's sealing key would be copied into the backup)")
 		}
 		if err := r.warnBackupLimits(ctx, r.o.Mods, backup.DefaultSettings()); err != nil {
 			return err

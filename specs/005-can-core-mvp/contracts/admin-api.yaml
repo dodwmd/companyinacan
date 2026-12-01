@@ -1113,6 +1113,16 @@ paths:
         "409": { $ref: "#/components/responses/Problem" }
         "415": { $ref: "#/components/responses/Problem" }
         "503": { $ref: "#/components/responses/Problem" }
+  /api/v1/webhooks/replace-key:
+    post:
+      operationId: replaceWebhookKey
+      summary: "Replace the sealing key of the signing secrets: every webhook is switched off and needs a new secret (recent sign-in)"
+      security: [{ session: [], csrf: [] }]
+      responses:
+        "204": { description: "Replaced" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "503": { $ref: "#/components/responses/Problem" }
   /api/v1/webhooks/{id}/rotate-secret:
     post:
       operationId: rotateWebhookSecret
