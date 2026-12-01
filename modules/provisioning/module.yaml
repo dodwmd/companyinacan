@@ -11,7 +11,7 @@ id: provisioning
 name: Identity provisioning
 description: SCIM 2.0 server over the people directory (users read-mostly, groups, filter eq/and, pagination, PATCH, ETag, scoped bearer tokens) and joiner, mover and leaver workflows against downstream systems through connectors (SCIM client and signed webhook; Google Workspace, GitHub and Slack are documented, unverified stubs), with effective-dated offboarding, urgent terminations, approvals for privileged access, retries with dead-lettering, compensation, a persisted state machine and an audit trail of ids only.
 category: people
-version: 0.1.0
+version: 0.2.0
 # experimental: unit-, contract- and race-tested offline against fakes (a fake directory, a fake SCIM
 # server, httptest receivers); on k3d it installs and reads the people directory
 # (specs/057-module-capability-wiring). No connector has talked to a real service and connector

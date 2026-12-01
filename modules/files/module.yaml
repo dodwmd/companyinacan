@@ -15,7 +15,7 @@ id: files
 name: Files and documents
 description: Document and file storage with spaces and access lists, immutable versions, signed expiring share links, a fail-closed virus-scan hook, verified checksums, quotas, retention with a trash period, legal hold and erasure with tombstones. Local volume or S3 backend. Downloads are always attachments. A web page for people (spaces, folders, upload, versions, share links, holds and erasure) is included. An e-signature path is not built.
 category: operations
-version: 0.1.0
+version: 0.2.0
 # experimental: unit-, contract- and race-tested offline (a fake S3 that verifies SigV4, a fake
 # clamd, httptest receivers), and the chart installs through can-core's installer in unit tests.
 # The image has not been built or run on a cluster, no real S3 service or ClamAV has been used,

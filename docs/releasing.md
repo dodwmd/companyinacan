@@ -59,9 +59,12 @@ not reach the module charts without one. In the pull request that changes the se
 scripts/set-image-version.sh can-work X.Y.Z    # the list, the charts and the workflows
 ```
 
-and bump `version` in the module's `module.yaml`: can-core upgrades an installed module when that or its
-settings change, not when only the image does. `test/contract/module_images_test.go` fails when a chart, a
-manifest or a workflow disagrees with the list.
+and bump `version` in the module's `module.yaml`. can-core upgrades an installed module when its manifest, its
+chart (the values file and its image tag included), its settings or what can-core puts around it changes
+([`content.go`](../core/server/reconcile/content.go)). An image rebuilt under the same tag changes none of these and
+does not restart the pods: a source change reaches a source-built installation for certain only with a new image
+version. `test/contract/module_images_test.go` fails when a chart, a manifest or a workflow disagrees with the list,
+not when a source change comes without a new version.
 
 The upgrade notes below are in the order the changes were made. No release exists yet, so the first release's notes
 need all of them, and an installation goes straight to the versions in each `module.yaml`: a version named in a note is
@@ -114,6 +117,22 @@ Say this in the release notes of the first release that has it:
 - The tracker's database gains two tables and a column (migration 005). The date of each issue's current
   priority is filled from its history.
 
+## Upgrade note: module settings and company facts
+
+Say this in the release notes of the first release that has it (specs/064-module-settings,
+[module-wiring.md](module-wiring.md#settings)):
+
+- Settings in `company.yaml` that were ignored before now reach the installed modules, and the new optional
+  `organisation` block supplies company facts. Modules with mapped values are upgraded once (every `finance` install
+  gets `seller.name`).
+- A previously ignored setting now takes effect. One that widens what the module does, exposes or destroys (for
+  example `dry_run: false` or a shorter retention) makes the module upgrade **wait for approval**, and until then it
+  gets no change at all.
+- Unknown, invalid, not applied and secret-looking settings are warnings in `can validate`, `apply`, `up` and the
+  admin UI: read them.
+- A forms `notify_email` list with an invalid entry, or more than 10, is now not applied and warned about.
+- `can restore` installs nothing wider than the backup recorded as installed; the next plan holds the difference.
+
 ## Upgrade note: equity 0.3.0
 
 Say this in the release notes of the first release that has it (specs/068-equity-board-role):
@@ -130,6 +149,22 @@ Say this in the release notes of the first release that has it (specs/068-equity
 - After approval, self service shows only records a second person confirmed (**Holder checks**).
 - A personal access token carrying `equity.board` is only issued within 10 minutes of a sign-in or
   confirmation (admin UI and API).
+
+## Upgrade note: website leads to support and newsletter
+
+forms 0.4.0, support 0.3.0, newsletter 0.2.0 (specs/069-lead-adapters). Say this in the release notes:
+
+- The `support` and `newsletter` upgrades **wait for approval**: they now receive lead events and personal data. While
+  one is held, nothing else about that module is applied either.
+- Apply the new `deploy/can-core` (`can up` does): can-core has a new optional mount for the Secret
+  `can-system/can-newsletter-api`.
+- Nothing is handed on until `company.yaml` names a form (`tickets_from_forms`, `subscribe_from_forms`). Adding a form
+  on an installed module waits for approval as well. Leads that arrived before are not handed on later.
+- Newsletter needs manual setup in Listmonk first: SMTP and root URL, a public double opt-in list, an API user limited
+  to that list, and its token in the Secret ([modules/newsletter](../modules/newsletter/README.md#subscribe-website-leads)).
+- To stop support intake write `tickets_from_forms: []`. Removing the line also removes the listener that erasures of
+  earlier leads need.
+- `forms` gains the consent checkbox field type and one database column.
 
 ## Upgrade note: approvals inbox
 
@@ -167,7 +202,8 @@ people 0.6.0 and work 0.4.0 (specs/072-oneonone-action-issues). Say this in the 
 
 ## Upgrade note: supplier bills
 
-finance 0.4.0 (specs/074-supplier-bills). Say this in the release notes of the first release that has it:
+specs/074-supplier-bills. Merged without a new version (finance and its image still said 0.4.0): finance 0.5.0 is the
+first version that is sure to carry it. Say this in the release notes of the first release that has it:
 
 - finance records supplier bills. **They are not posted to the journal**, neither on approval nor on payment:
   with the ledger on, enter them as manual journals ([accounting.md](accounting.md#supplier-bills-are-not-posted)).
@@ -231,6 +267,38 @@ equity 0.5.0 (specs/080-equity-leavers). Say this in the release notes:
 - Nothing is terminated by itself. **Only changes after the approval are listed**: for people already
   offboarding or former, record the leaving date on their grants as before.
 
+## Upgrade note: paid exercises
+
+equity 0.6.0, migration `008_exercise_refund.sql` (specs/082-equity-paid-exercise). Say this in the release notes:
+
+- Termination for cause, grant cancellation and amendment approval are now refused while an exercise is paid and
+  not issued: issue the shares or record the refund first.
+- Grants whose window ended with a paid exercise stayed `active` and stopped the expiry sweep. After the upgrade
+  the sweep goes on; check Exercises with status *Payment recorded*.
+
+## Upgrade note: finance 0.5.0, jobs 0.3.0, provisioning 0.2.0, files 0.2.0, forms 0.5.0
+
+These versions deliver source changes that were merged without a new module or image version. For a release:
+
+- `finance`: supplier bills and their follow-ups, the delegated self-approval check on invoices, export.
+- `jobs`: the delegated self-approval check on requisitions, export.
+- `provisioning`: the delegated self-approval check, no retry of a compensated run, the offboarding fixes
+  ([above](#upgrade-note-provisioning-offboarding)), export.
+- `files`: a web session is checked again every minute before a write, export.
+- `forms`: export.
+- The new version by itself asks for no approval. A module whose earlier upgrade still waits (for example `finance`
+  from the approvals inbox) gets none of this until it is approved.
+- Source-built installations: build and ship the new images (`make images`, then `can upgrade` or `can up`).
+
+## Upgrade note: can-core tokens and external introspection
+
+people 0.8.0 (image 0.6.0), equity 0.6.0, board 0.5.0 and entity 0.5.0. Say this in the release notes:
+
+- These modules no longer send a token with can-core's `canpat_` prefix to a configured external introspection URL,
+  from the API or the web UI. An endpoint of your own that issues tokens with that prefix stops working.
+- The new version by itself asks for no approval. A module whose earlier upgrade still waits gets none of this until
+  it is approved.
+
 ## Upgrade note: outbound webhooks
 
 can-core (specs/081-outbound-webhooks). Say this in the release notes:
@@ -239,15 +307,6 @@ can-core (specs/081-outbound-webhooks). Say this in the release notes:
   with the `--backup-*` flags, or `can backup install --kit <kit file> --enable` on the server, with the new `can`.
   An older script copies the key that seals the webhook secrets into the backup.
 - A restore switches every webhook off.
-
-## Upgrade note: paid exercises
-
-equity, migration `008_exercise_refund.sql` (specs/082-equity-paid-exercise). Say this in the release notes:
-
-- Termination for cause, grant cancellation and amendment approval are now refused while an exercise is paid and
-  not issued: issue the shares or record the refund first.
-- Grants whose window ended with a paid exercise stayed `active` and stopped the expiry sweep. After the upgrade
-  the sweep goes on; check Exercises with status *Payment recorded*.
 
 ## Upgrade note: company policies
 
