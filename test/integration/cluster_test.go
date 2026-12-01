@@ -11,6 +11,7 @@
 package integration
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -115,12 +116,36 @@ func TestTraefikHasTheACMEResolver(t *testing.T) {
 // itself could not run (a failing probe pod must never be read as "traffic blocked").
 func probe(t *testing.T, ns, name, labels, script string) string {
 	t.Helper()
-	out, err := kubectl("-n", ns, "run", name, "--rm", "-i", "--restart=Never", "--quiet",
-		"--image=busybox:1.37.0", "--labels="+labels, "--command", "--", "sh", "-c", script)
+	out, err := runPod(ns, name, "--labels="+labels, "--command", "--", "sh", "-c", script)
 	if err != nil {
 		t.Fatalf("probe pod %s/%s failed to run: %v\n%s", ns, name, err, out)
 	}
 	return out
+}
+
+// runPod runs a throw-away busybox pod to completion, returns its log and deletes it. It does not
+// attach: `kubectl run -i` can lose the output of a pod that ends before the attach, while still
+// succeeding. A pod that fails or does not finish is an error.
+func runPod(ns, name string, args ...string) (string, error) {
+	run := append([]string{"-n", ns, "run", name, "--restart=Never", "--image=busybox:1.37.0"}, args...)
+	if out, err := kubectl(run...); err != nil {
+		return out, err
+	}
+	defer func() { _, _ = kubectl("-n", ns, "delete", "pod", name, "--now", "--ignore-not-found") }()
+	for deadline := time.Now().Add(2 * time.Minute); ; time.Sleep(time.Second) {
+		phase, err := kubectl("-n", ns, "get", "pod", name, "-o", "jsonpath={.status.phase}")
+		if err == nil && (phase == "Succeeded" || phase == "Failed") {
+			out, err := kubectl("-n", ns, "logs", name)
+			if err == nil && phase == "Failed" {
+				err = errors.New("the pod failed")
+			}
+			return out, err
+		}
+		if time.Now().After(deadline) {
+			describe, _ := kubectl("-n", ns, "describe", "pod", name)
+			return describe, fmt.Errorf("the pod did not finish, phase %q: %v", phase, err)
+		}
+	}
 }
 
 func TestDNSRewriteLocaltestMe(t *testing.T) {

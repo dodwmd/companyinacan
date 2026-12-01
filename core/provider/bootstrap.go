@@ -218,10 +218,44 @@ SWAP_MB='{{.SwapMB}}'
 
 config_new=''
 installer=''
-trap 'rm -f "$config_new" "$installer"' EXIT
+installer_log=''
+trap 'rm -f "$config_new" "$installer" "$installer_log"' EXIT
 
 step() { echo "CAN_STEP: $1"; }
 warn() { echo "CAN_WARN: $1"; }
+
+# Release downloads fail now and then, also with statuses (618 for one) that "curl --retry" does
+# not treat as transient, so each download gets a few attempts, with growing pauses.
+DOWNLOAD_ATTEMPTS=5
+backoff() { # backoff ATTEMPT WHAT
+  local pause=$(($1 * $1 * 5))
+  warn "download of $2 failed (attempt $1 of ${DOWNLOAD_ATTEMPTS}), retrying in ${pause}s"
+  sleep "$pause"
+}
+download() { # download DEST URL WHAT
+  local n=1
+  until curl -fsSL -o "$1" "$2"; do
+    if [ "$n" -ge "$DOWNLOAD_ATTEMPTS" ]; then
+      echo "CAN_ERROR: download of $3 failed ${n} times" >&2
+      return 1
+    fi
+    backoff "$n" "$3"
+    n=$((n + 1))
+  done
+}
+# The k3s installer downloads k3s itself and does not retry. It is run again only when it says a
+# download failed; anything else (a wrong checksum, a service that does not start) fails at once.
+install_k3s() { # install_k3s INSTALLER LOG
+  local n=1
+  until INSTALL_K3S_VERSION="$K3S_VERSION" sh "$1" 2>&1 | tee "$2"; do
+    if [ "$n" -ge "$DOWNLOAD_ATTEMPTS" ] || ! grep -q 'Download failed' "$2"; then
+      echo "CAN_ERROR: the k3s installer failed" >&2
+      return 1
+    fi
+    backoff "$n" "k3s"
+    n=$((n + 1))
+  done
+}
 
 if [ "$(id -u)" -ne 0 ]; then
   echo "CAN_ERROR: must run as root" >&2
@@ -304,7 +338,7 @@ fetch_image() {
     return 0
   fi
   tmp="${dest}.part"
-  curl -fsSL --retry 5 -o "$tmp" "$url"
+  download "$tmp" "$url" "$name"
   echo "${sha}  ${tmp}" | sha256sum -c --status - || { rm -f "$tmp"; echo "CAN_ERROR: checksum mismatch for ${name}" >&2; return 1; }
   mv "$tmp" "$dest"
 }
@@ -325,10 +359,12 @@ if [ "$current" != "$K3S_VERSION" ]; then
   # The installer script is downloaded over TLS but not hash-verified (the
   # version it installs is pinned, the script itself is not).
   installer=$(mktemp)
-  curl -fsSL --retry 5 -o "$installer" https://get.k3s.io
-  INSTALL_K3S_VERSION="$K3S_VERSION" sh "$installer"
-  rm -f "$installer"
+  download "$installer" https://get.k3s.io "the k3s installer"
+  installer_log=$(mktemp)
+  install_k3s "$installer" "$installer_log"
+  rm -f "$installer" "$installer_log"
   installer=''
+  installer_log=''
 elif [ "$applied_config" != "$want_config" ]; then
   # Same version but config.yaml differs from what k3s last started with (or a
   # previous run died before recording it): restart so it takes effect.
