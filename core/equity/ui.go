@@ -114,6 +114,7 @@ func (u *UI) routes() []route {
 		{"POST /company/exercises/{id}/cancel", u.authed(u.exerciseCancel)},
 		{"POST /company/exercises/{id}/payment", u.authed(u.exercisePayment)},
 		{"POST /company/exercises/{id}/issue", u.authed(u.exerciseIssue)},
+		{"POST /company/exercises/{id}/refund", u.authed(u.exerciseRefund)},
 
 		// leavers (specs/080-equity-leavers)
 		{"GET /company/leavers", u.authed(u.leavers)},

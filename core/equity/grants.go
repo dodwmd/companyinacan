@@ -699,7 +699,10 @@ func (s *Service) cancelSuperseded(ctx context.Context, tx *sqlTx, g *grantRow) 
 	if old.Exercised > 0 {
 		return conflict("the grant this one amends has exercises; cancel the unexercised part and grant again")
 	}
-	if err := s.cancelPendingExercises(ctx, tx, old.ID, "superseded"); err != nil {
+	if err := refusePaid(ctx, tx, old.ID, "replacing the grant"); err != nil {
+		return err
+	}
+	if _, err := s.cancelUnpaidExercises(ctx, tx, old.ID); err != nil {
 		return err
 	}
 	_, err = tx.ExecContext(ctx, `UPDATE grants SET status=?, terminal_on=?, terminal_reason=?, updated_at=? WHERE id=?`, GrantCancelled, s.today(), "superseded by "+g.ID, s.now().Unix(), old.ID)
@@ -783,7 +786,8 @@ func (s *Service) ActivateGrant(ctx context.Context, a Actor, id, on string) (*G
 }
 
 // CancelGrant cancels a grant that is not yet terminal. Shares already issued by exercise stay
-// issued; only what is unexercised is released. hr or admin.
+// issued; only what is unexercised is released. Refused while an exercise is paid and not issued
+// or refunded. hr or admin.
 func (s *Service) CancelGrant(ctx context.Context, a Actor, id, reason string) (*Grant, error) {
 	if err := s.authorize(ctx, a, ActGrantAdminister, Fact{}, "grant:"+id); err != nil {
 		return nil, err
@@ -804,7 +808,10 @@ func (s *Service) CancelGrant(ctx context.Context, a Actor, id, reason string) (
 		default:
 			return conflict("the grant is already %s", g.Status)
 		}
-		if err := s.cancelPendingExercises(ctx, tx, id, "grant cancelled"); err != nil {
+		if err := refusePaid(ctx, tx, id, "cancelling the grant"); err != nil {
+			return err
+		}
+		if _, err := s.cancelUnpaidExercises(ctx, tx, id); err != nil {
 			return err
 		}
 		if err := modapproval.Withdraw(ctx, tx, apGrant, id); err != nil {
@@ -822,7 +829,8 @@ func (s *Service) CancelGrant(ctx context.Context, a Actor, id, reason string) (
 // TerminateGrant records the holder leaving. Vesting stops on the termination date. For cause
 // forfeits everything unexercised at once (a simplification: real plans differ, so this is
 // data the operator sets); otherwise the vested part stays exercisable for the grant's
-// post-termination exercise window, then the grant expires. hr or admin.
+// post-termination exercise window, then the grant expires. A paid exercise survives a
+// termination; one for cause is refused until it is issued or refunded. hr or admin.
 func (s *Service) TerminateGrant(ctx context.Context, a Actor, id, on string, forCause bool) (*Grant, error) {
 	return s.terminateGrant(ctx, a, id, on, forCause, nil)
 }
@@ -869,7 +877,10 @@ func (s *Service) terminateGrant(ctx context.Context, a Actor, id, on string, fo
 			if d.After(s.now().UTC()) {
 				return invalid("a termination for cause cannot be dated in the future")
 			}
-			if err := s.cancelPendingExercises(ctx, tx, id, "terminated for cause"); err != nil {
+			if err := refusePaid(ctx, tx, id, "termination for cause"); err != nil {
+				return err
+			}
+			if _, err := s.cancelUnpaidExercises(ctx, tx, id); err != nil {
 				return err
 			}
 			_, err = tx.ExecContext(ctx, `UPDATE grants SET status=?, termination_date=?, for_cause=1, terminal_on=?, terminal_reason='terminated for cause', updated_at=? WHERE id=?`, GrantForfeited, on, on, s.now().Unix(), id)

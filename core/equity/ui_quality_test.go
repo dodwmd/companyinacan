@@ -101,7 +101,7 @@ func TestUIMessageCatalogueComplete(t *testing.T) {
 		need(k, "core/uikit/session")
 	}
 	families := map[string][]string{
-		"gstatus": grantStatuses, "gnext": grantStatuses, "xstatus": exerciseStatuses, "xnext": exerciseStatuses,
+		"gstatus": grantStatuses, "gnext": grantStatuses, "xstatus": append([]string{"refunded"}, exerciseStatuses...), "xnext": append([]string{"refunded"}, exerciseStatuses...),
 		"kind": {"founder", "employee", "investor", "advisor"}, "classkind": {"common", "preferred"},
 		"reason": {"cliff", "instalment", "tranche", "milestone", "acceleration"}, "interval": {"monthly", "quarterly"},
 		"rounding": {"floor", "nearest", "fractional"}, "review": {ReviewUnconfirmedLink, ReviewUnattested, ReviewErasedHolder},
@@ -109,7 +109,7 @@ func TestUIMessageCatalogueComplete(t *testing.T) {
 		"lstate":  {LeaverLeaving, LeaverLeft, LeaverStayed, LeaverErased},
 		"lhelp":   {LeaverLeaving, LeaverLeft, LeaverStayed, LeaverErased},
 		"laction": {LeaverTerminate, LeaverActivateOrCancel, LeaverCancel, LeaverCorrect, LeaverEnterDate, LeaverRecorded},
-		"lwarn":   {WarnPendingExercise, WarnExercisedUnvest, WarnDeadlinePassed, WarnFutureDate, WarnAcceleration, WarnDateDiffers, WarnStayed, WarnBeforeVestStart, WarnSAR},
+		"lwarn":   {WarnPendingExercise, WarnExercisedUnvest, WarnDeadlinePassed, WarnFutureDate, WarnAcceleration, WarnDateDiffers, WarnStayed, WarnBeforeVestStart, WarnSAR, WarnPaidExercise},
 		"inbox":   {modapproval.Queued, modapproval.Pending, modapproval.Refused, modapproval.Approved, modapproval.Rejected},
 	}
 	for fam, vals := range families {

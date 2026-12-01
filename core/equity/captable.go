@@ -43,8 +43,23 @@ func exercisedBy(ctx context.Context, q querier, entityID, asof string) (map[str
 
 // outstandingAt is how many options a grant still has outstanding on asof (granted at the
 // approval date, not counted once cancelled, forfeited or expired; after a termination only the
-// part vested at that date remains, until the exercise window closes).
+// part vested at that date remains, until the exercise window closes). Whatever was paid for and,
+// on asof, neither issued nor refunded stays outstanding whatever the terms say.
 func (s *Service) outstandingAt(ctx context.Context, q querier, g *Grant, asof string, exercised Qty) (outstanding, vestedOutstanding Qty, err error) {
+	var held sql.NullInt64
+	if err := q.QueryRowContext(ctx, `SELECT SUM(quantity) FROM exercises WHERE grant_id = ?1 AND paid_on <= ?2
+		AND (status = 'payment_recorded' OR (status = 'issued' AND issued_on > ?2) OR (status = 'cancelled' AND refunded_on > ?2))`, g.ID, asof).Scan(&held); err != nil {
+		return 0, 0, err
+	}
+	outstanding, vestedOutstanding, err = s.outstandingByTerms(ctx, q, g, asof, exercised)
+	if g.ApprovedOn == "" || g.ApprovedOn > asof { // a payment dated before the grant existed
+		return outstanding, vestedOutstanding, err
+	}
+	return max(outstanding, Qty(held.Int64)), max(vestedOutstanding, Qty(held.Int64)), err
+}
+
+// outstandingByTerms is outstandingAt from the grant's own dates and vesting.
+func (s *Service) outstandingByTerms(ctx context.Context, q querier, g *Grant, asof string, exercised Qty) (outstanding, vestedOutstanding Qty, err error) {
 	if g.ApprovedOn == "" || g.ApprovedOn > asof || (g.TerminalOn != "" && g.TerminalOn <= asof) || asof > g.ExpiryDate {
 		return 0, 0, nil
 	}

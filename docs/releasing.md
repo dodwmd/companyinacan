@@ -240,6 +240,15 @@ can-core (specs/081-outbound-webhooks). Say this in the release notes:
   An older script copies the key that seals the webhook secrets into the backup.
 - A restore switches every webhook off.
 
+## Upgrade note: paid exercises
+
+equity, migration `008_exercise_refund.sql` (specs/082-equity-paid-exercise). Say this in the release notes:
+
+- Termination for cause, grant cancellation and amendment approval are now refused while an exercise is paid and
+  not issued: issue the shares or record the refund first.
+- Grants whose window ended with a paid exercise stayed `active` and stopped the expiry sweep. After the upgrade
+  the sweep goes on; check Exercises with status *Payment recorded*.
+
 ## Cutting a release
 
 ```sh

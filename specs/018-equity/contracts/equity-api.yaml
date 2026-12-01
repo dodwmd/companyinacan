@@ -2393,6 +2393,69 @@
             "application/json":
               "schema":
                 "$ref": "#/components/schemas/Error"
+  "/v1/exercises/{id}/refund":
+    "post":
+      "operationId": "record_refund"
+      "summary": "Record the refund of a paid exercise"
+      "description": "finance or admin, not the requester or the holder. Records that a paid exercise's money was returned in full and closes it; nothing is issued and no money moves. Requires permission equity.write (coarse); the policy layer decides per caller, record and field."
+      "tags":
+        - "exercises"
+      "parameters":
+        -
+          "name": "id"
+          "in": "path"
+          "required": true
+          "schema":
+            "type": "string"
+      "requestBody":
+        "required": true
+        "content":
+          "application/json":
+            "schema":
+              "$ref": "#/components/schemas/RefundInput"
+      "responses":
+        "200":
+          "description": "ok"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Exercise"
+        "400":
+          "description": "invalid"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "401":
+          "description": "unauthenticated"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "403":
+          "description": "not permitted, or separation of duties"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "404":
+          "description": "not found, or not visible to the caller"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "409":
+          "description": "conflict with the current state"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "429":
+          "description": "rate limited (failed authentications only)"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
   "/v1/exercises/{id}/issue":
     "post":
       "operationId": "issue_shares"
@@ -3918,6 +3981,8 @@
           "type": "string"
         "reserved":
           "type": "string"
+        "paid_unissued":
+          "type": "string"
         "termination_date":
           "type": "string"
         "as_of":
@@ -5000,6 +5065,11 @@
         "ledger_id":
           "type": "string"
           "pattern": "^led_[0-9a-f]{24}$"
+        "refunded_on":
+          "type": "string"
+          "format": "date"
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+          "description": "Present when the exercise was cancelled because its payment was refunded."
         "approval_ref":
           "type": "string"
         "payment_reference":
@@ -5026,6 +5096,16 @@
           "type": "string"
       "required":
         - "items"
+    "RefundInput":
+      "type": "object"
+      "additionalProperties": false
+      "properties":
+        "refunded_on":
+          "type": "string"
+          "format": "date"
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+      "required":
+        - "refunded_on"
     "PaymentInput":
       "type": "object"
       "additionalProperties": false

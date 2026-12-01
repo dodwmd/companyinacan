@@ -21,7 +21,7 @@
 {{if .Data.Exercises}}
 <h2>{{t "mine.requests"}}</h2>
 <ul class="list">
-{{range .Data.Exercises}}<li><span>{{t "mine.request" (qty .Quantity) (money .DueMinor .Currency)}}</span> <span class="badge">{{label "xstatus" .Status}}</span>
+{{range .Data.Exercises}}<li><span>{{t "mine.request" (qty .Quantity) (money .DueMinor .Currency)}}</span> <span class="badge">{{label "xstatus" .Label}}</span>
 {{if or (eq .Status "requested") (eq .Status "approved")}}<form method="post" action="/me/exercises/{{.ID}}/cancel" class="inline">
 {{template "csrf" $}}
 <button type="submit">{{t "ex.withdraw"}}</button>

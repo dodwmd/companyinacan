@@ -47,6 +47,7 @@ session must be confirmed again for that post.
 | `POST /company/exercises/{id}/cancel` | yes | CancelExercise | no |
 | `POST /company/exercises/{id}/payment` | yes | RecordPayment | yes |
 | `POST /company/exercises/{id}/issue` | yes | IssueShares | yes |
+| `POST /company/exercises/{id}/refund` | yes | RecordRefund | yes |
 | `GET /company/leavers` | yes | Leavers, HolderNames | no |
 | `GET /company/leavers/{id}` | yes | Leaver, HolderNames | no |
 | `POST /company/leavers/{id}/grants/{grant}/terminate` | yes | ConfirmLeaverTermination | yes |
