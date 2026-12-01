@@ -81,7 +81,7 @@ func (s *Store) erasePerson(ctx context.Context, a *Principal, identity string, 
 	if !a.Can(PermAdmin) || !a.Unscoped() {
 		return nil, ErrForbidden
 	}
-	if !validSubject(identity) || strings.EqualFold(identity, bootstrapSubject) || identity == replayActor || pseudonymRe.MatchString(identity) {
+	if !validSubject(identity) || strings.EqualFold(identity, bootstrapSubject) || strings.EqualFold(identity, actionItemsSubject) || identity == replayActor || pseudonymRe.MatchString(identity) {
 		return nil, invalid("subject", "must be a person's identifier, as it appears on issues (not a reserved one or a pseudonym)")
 	}
 	var b [8]byte

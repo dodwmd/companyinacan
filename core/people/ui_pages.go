@@ -602,6 +602,12 @@ type actionRow struct {
 	ActionItem
 	Assignee string
 	Done     bool
+	// Follows: done or open is decided in the tracker, so there is no button for it here.
+	Follows bool
+	// CanIssue: an issue can be asked for (again, when the last request was not confirmed).
+	CanIssue bool
+	// IssueLine is what the tracker last said, in words ("" for an item without an issue).
+	IssueLine string
 }
 
 type agendaRow struct {
@@ -616,6 +622,7 @@ type meetingData struct {
 	Private                          string
 	Actions, FollowUps               []actionRow
 	Participants                     []orgNode
+	WorkTracker                      bool
 }
 
 func (u *UI) meetingPage(c *uiCtx) error {
@@ -628,7 +635,7 @@ func (u *UI) meetingPage(c *uiCtx) error {
 	if err != nil {
 		return err
 	}
-	d := meetingData{ID: m.ID, SeriesID: m.SeriesID, When: m.ScheduledAt, Status: u.msg("mstatus." + m.Status), Shared: m.SharedNotes}
+	d := meetingData{ID: m.ID, SeriesID: m.SeriesID, When: m.ScheduledAt, Status: u.msg("mstatus." + m.Status), Shared: m.SharedNotes, WorkTracker: m.WorkTracker}
 	if s, ok := byID[m.SeriesID]; ok {
 		d.Participants = []orgNode{{ID: s.ManagerID, Name: n.name(s.ManagerID)}, {ID: s.ReportID, Name: n.name(s.ReportID)}}
 		other := s.ReportID
@@ -646,13 +653,54 @@ func (u *UI) meetingPage(c *uiCtx) error {
 	toRows := func(in []ActionItem) []actionRow {
 		var out []actionRow
 		for _, a := range in {
-			out = append(out, actionRow{ActionItem: a, Assignee: n.name(a.AssigneeID), Done: a.Status == "done"})
+			out = append(out, u.actionRow(a, n.name(a.AssigneeID), m.WorkTracker))
 		}
 		return out
 	}
 	d.Actions, d.FollowUps = toRows(m.Actions), toRows(m.FollowUps)
 	u.render(c.w, c.r, c, http.StatusOK, "meeting.html", "nav.oneonones", d)
 	return nil
+}
+
+func (u *UI) actionRow(a ActionItem, assignee string, tracker bool) actionRow {
+	r := actionRow{ActionItem: a, Assignee: assignee, Done: a.Status == "done"}
+	r.CanIssue = tracker && !r.Done && a.WorkIssueID == "" && (a.Work == nil || a.Work.State != WorkGone)
+	switch {
+	case a.Work == nil:
+		if a.WorkIssueID != "" {
+			r.IssueLine = u.msg("work.manual", a.WorkIssueID)
+		}
+	case a.Work.State == WorkLinked:
+		r.Follows = true
+		r.IssueLine = u.msg("work.linked", a.WorkIssueID, a.Work.Status, a.Work.Priority)
+		if a.Work.DueDate != "" {
+			r.IssueLine += ", " + u.msg("home.due", fmtDate(a.Work.DueDate))
+		}
+	case a.Work.State == WorkPending:
+		r.IssueLine = u.msg("work.pending")
+	case a.Work.State == WorkGone:
+		r.IssueLine = u.msg("work.gone")
+	default:
+		// Without an answer the buttons stay only when the tracker is not connected at all.
+		r.Follows = a.Work.State == WorkUnavailable && a.WorkIssueID != ""
+		key := a.WorkIssueID
+		if key == "" {
+			r.IssueLine = u.msg("work.pending")
+		} else {
+			r.IssueLine = u.msg("work."+a.Work.State, key)
+		}
+	}
+	return r
+}
+
+func (u *UI) actionIssue(c *uiCtx) error {
+	assignee, due := c.form("assignee_id"), c.form("due_date")
+	it, _, err := u.Svc.CreateActionIssue(c.r.Context(), c.a, c.r.PathValue("id"),
+		ActionIssueInput{Title: c.form("title"), AssigneeID: &assignee, DueDate: &due, Priority: c.form("priority")})
+	if err != nil {
+		return err
+	}
+	return c.redirect(withOK("/meetings/"+esc(it.MeetingID), "saved"))
 }
 
 func (u *UI) meetingAgenda(c *uiCtx) error {

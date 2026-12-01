@@ -1056,10 +1056,51 @@ paths:
           "$ref": "#/components/responses/Unauthenticated"
         "404":
           "$ref": "#/components/responses/NotFound"
+  "/v1/actions/{id}/work-issue":
+    post:
+      summary: "Make a work issue of an action item"
+      description: "Who: participants. Only while the work tracker is connected (specs/072-oneonone-action-issues). Safe to repeat: an action item gets one issue. The title is what the tracker's readers see; nothing else from the 1:1 is sent."
+      tags:
+        - "performance"
+      parameters:
+        - name: "id"
+          in: "path"
+          required: true
+          schema:
+            type: "string"
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              "$ref": "#/components/schemas/ActionIssueRequest"
+      responses:
+        "201":
+          description: "The issue was made"
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/ActionItem"
+        "200":
+          description: "The action item already had its issue"
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/ActionItem"
+        "400":
+          "$ref": "#/components/responses/Invalid"
+        "401":
+          "$ref": "#/components/responses/Unauthenticated"
+        "404":
+          "$ref": "#/components/responses/NotFound"
+        "409":
+          description: "Not connected, no project, no linked account, or the item is done or already linked"
+        "503":
+          description: "The tracker could not be reached; try again"
   "/v1/actions/{id}":
     patch:
       summary: "Update an action item (status, link to a work issue)"
-      description: "Who: participants"
+      description: "Who: participants. For an item whose issue was made from here the link is fixed, and while the connected tracker has the issue the status follows it (409)."
       tags:
         - "performance"
       parameters:
@@ -2747,6 +2788,27 @@ components:
           type: "string"
     ActionItem:
       type: "object"
+      description: "work is present for an item whose issue was made from here: state (linked, pending, gone, unavailable, disconnected) and, while linked, status, category, priority, due_date."
+    ActionIssueRequest:
+      type: "object"
+      additionalProperties: false
+      required:
+        - "title"
+      properties:
+        title:
+          type: "string"
+          maxLength: 200
+        assignee_id:
+          type: "string"
+          description: "The manager or the report; omitted: the action item's"
+        due_date:
+          type: "string"
+          description: "YYYY-MM-DD, or empty for none; omitted: the action item's"
+        priority:
+          enum:
+            - "P1"
+            - "P2"
+            - "P3"
     CreateGoalRequest:
       type: "object"
       additionalProperties: false

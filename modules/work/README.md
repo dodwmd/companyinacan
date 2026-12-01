@@ -62,3 +62,11 @@ Declared 28 MB (limit 64 MB). Measured on the static linux/amd64 build: 13.4 MiB
 the web UI and 16.6 MiB with it; 27.7 MiB after 400 UI list and board renders, 31.0 MiB after renders
 of an issue with a 50 KB description and 30 large comments (VmRSS, development machine, not a
 cluster). The API alone: `specs/011-work-tracker/research.md` R7 (20.4 MiB under load).
+
+## Issues from 1:1 action items
+
+With `modules.work.settings.action_items_project` set to a project key, can-core connects the `people` module and
+1:1 participants can make tasks in that project. They are reported by `can:people`, and everyone with `work.read`
+over the project can read them. The credential can only make those tasks and read their state
+([specs/072](../../specs/072-oneonone-action-issues/spec.md)).
+

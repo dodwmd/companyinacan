@@ -11,9 +11,10 @@ category: operations
 # job builds the image and installs work through can-core (see docs/module-wiring.md for what that
 # proves). `can validate` warns so it is not offered as enable-ready until that is checked.
 status: experimental
+# 0.4.0: issues made from 1:1 action items (specs/072-oneonone-action-issues).
 # 0.3.0: work.issue.priority_changed.v1, project and manager views (specs/065-work-manager). 0.2.0 was the
 # reminders change (specs/060-reminders). The new version makes `apply` record the manifest again.
-version: 0.3.0
+version: 0.4.0
 provider:
   type: inhouse
   name: can-work
