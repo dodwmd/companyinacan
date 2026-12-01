@@ -15,11 +15,12 @@ id: finance
 name: Finance
 description: Customers and vendors, chart of accounts, double-entry journal with period close, bank statement import and reconciliation, invoices and credit notes with gap-free numbering and immutability after approval, multi-currency with a stored FX rate per document, payments, receivables aging, recurring invoices, contracts with versions, hashes, signature by emailed single-use link (simple electronic signature) and e-signature adapters, timesheets with approval and billing, expenses with receipt metadata and approval, minimal purchase orders, and supplier bills (accounts payable) matched to them, approved through can-core and recorded as paid. Integer minor-unit money, tax as data, separation of duties, per-party and per-project scoping, audited exports, retention and erasure that respects legal retention.
 category: finance
+# 0.5.0: supplier bills (specs/074) and other changes merged without a version of their own.
 # 0.4.0: timesheets, expenses and purchase orders are approved through can-core's engine
 # (specs/070-approvals-inbox); the upgrade waits for the operator's approval (docs/releasing.md).
 # 0.3.0: reminder events and notification rules (specs/060-reminders). The new version makes `apply` record the manifest again.
 # 0.2.0: invoices, statements and payment reminders by email, PDF (specs/062-invoice-email). The new version makes `apply` record the manifest again.
-version: 0.4.0
+version: 0.5.0
 # experimental: the service and its tests are complete and measured locally, and the chart installs
 # through can-core's installer in unit tests (specs/016-module-wiring); the image has not been built
 # or run on a cluster, there is no real payment or e-signature adapter (fakes only). A server-rendered

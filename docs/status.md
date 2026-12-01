@@ -135,19 +135,20 @@ not one of the `ci` checks.
 
 ### Known defects recorded by pull requests and not fixed
 
-- `equity`: a grant with an exercise whose payment is recorded but whose shares are not issued cannot be cancelled,
-  terminated for cause or amended (the database refuses the change), and the expiry sweep stops at the first such grant,
-  leaving later ones unprocessed. A fix is proposed in
-  [PR 119](https://github.com/dodwmd/companyinacan/pull/119), not merged.
-- Fixes to `finance`, `jobs` and `provisioning` were merged without a new module or image version. A source-built
-  installation may keep running the old pods, since can-core upgrades a module when its version or settings change
-  ([releasing.md](releasing.md#image-versions), [PR 103](https://github.com/dodwmd/companyinacan/pull/103)).
+- Nothing detects a source change merged without a new image version. can-core upgrades a module when its manifest,
+  chart, settings or the platform around it changes ([`content.go`](../core/server/reconcile/content.go)), and an image
+  rebuilt under the same tag does not restart pods, so a source-built installation can keep running the old code
+  ([releasing.md](releasing.md#image-versions)).
+- After a failed `images` step of `can upgrade`, a pod restarted before recovery can start a new image that has an
+  unchanged tag (`can-core:dev` always has) and migrate its database ([upgrading.md](upgrading.md)).
 - `provisioning` offboarding ([PR 109](https://github.com/dodwmd/companyinacan/pull/109)): an account enabled by hand
   and not linked can be missed; a lost call-off event leaves the old dates; accounts disabled by a called-off leaver are
   not later scheduled for deletion; a directory that is behind can make a due deletion be skipped for good; a second
   administrator who causes steps to be added to a run is not barred from approving them. A mover skips a
   recorded-disabled account and can still end `succeeded`, and leaver retries do not re-check the person
-  ([PR 105](https://github.com/dodwmd/companyinacan/pull/105)).
+  ([PR 105](https://github.com/dodwmd/companyinacan/pull/105)). Account disables and group removals by an old leaver
+  run are not checked against other records (only deletions are), and calling an offboarding off does not clear the
+  urgent flag ([PR 109](https://github.com/dodwmd/companyinacan/pull/109)).
 - A delegate of the person a step is about can still cast the vote in can-core; the module then rejects the step, and
   the request is over ([PR 103](https://github.com/dodwmd/companyinacan/pull/103)).
 - `equity` in the inbox: the requester is told "approved" while the grant still needs the step in equity, and the vote
@@ -201,6 +202,9 @@ These were built one way and flagged for review, or left open.
 - **1:1 action items** ([PR 102](https://github.com/dodwmd/companyinacan/pull/102)): everyone with `work.read` sees
   these issues, their assignee and that they came from `people`, and the `people` upgrade is held even for companies
   that do not use the feature. Confirm.
+- **Newsletter list and consent wording** ([PR 94](https://github.com/dodwmd/companyinacan/pull/94)): changing
+  `default_list` or the consent wording of an installed module is applied without approval, because it opens no new
+  flow of data. Confirm, or make a change of list wait for approval.
 - **Offboarding in `provisioning`** ([PR 109](https://github.com/dodwmd/companyinacan/pull/109)): webhook receivers no
   longer get `account.active` on updates, and nothing is given back automatically after an offboarding is called off.
   Confirm.
