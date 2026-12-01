@@ -703,7 +703,7 @@ of the success criteria in §10 is met yet. Detail: [docs/status.md](docs/status
 | §3.1 | SSO with Authelia, forward-auth for apps | Not built. can-core has its own OIDC sign-in for the admin UI and launch tickets into module web UIs |
 | §3.1 | Postgres and MariaDB on demand | Postgres only |
 | §3.5 | `local` and `static` providers | `make up` rejects both as not implemented (`make dev` is the local path) |
-| §3.7 | Approvals, notifications, RBAC, audit | Built. Only jobs requisitions and finance invoices use the approval engine |
+| §3.7 | Approvals, notifications, RBAC, audit | Built. The engine decides jobs, finance, time off, provisioning and (directory mode) equity requests ([docs/approvals.md](docs/approvals.md)); review releases and board resolutions are not routed |
 | §3.7 | Portals, unified search, outbound webhooks, workflow module, central retention engine | Not built. Retention and erasure are per module |
 | §3.7 | Reporting and import | Business overview (totals only) and CSV import of people, parties and issues |
 | §3.7, §6.5 | Erasure ledger written by can-core | Built for people, equity, board, entity, files, finance, forms, jobs and work; not for provisioning or wrapped apps |

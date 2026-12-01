@@ -94,6 +94,8 @@ Also:
 
 ## Not done
 
+**Later:** the first item was built, and the second changed, by [specs/076](../076-equity-approvals/spec.md).
+
 - The can-core approval engine adapter (chains, delegation, notifications for grant approval).
 - Exercise approval is unchanged: `finance`, `board` or `admin`.
 

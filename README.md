@@ -39,8 +39,8 @@ k3d cluster, a real server) are in [docs/getting-started.md](docs/getting-starte
 | `provisioning` | Joiner, mover and leaver account provisioning (SCIM) driven by people events | experimental | 20 MB | Installs and reads `people` on k3d, but connector credentials cannot be supplied; connectors tested against fakes only; not in compose ([docs/provisioning.md](docs/provisioning.md)) |
 | `files` | Spaces with access lists, versions, share links, scan hook, retention, legal hold, erasure, web UI; local or S3 storage | experimental | 28 MB | No virus scanner ships, so uploads are closed by default (compose switches the requirement off) ([docs/files.md](docs/files.md)) |
 | `equity` | Cap table, option grants with vesting, exercises, ledger, holder identity checks | experimental | 16 MB | API and web UI (off by default); installs on k3d in CI. Not legal or tax advice; quantities stored in plaintext |
-| `board` | Boards and committees, meetings, quorum, resolutions, minutes | experimental | 20 MB | API only; installs on k3d in CI; not in compose. Not legal advice; secret ballots are unlinkable only after the vote closes |
-| `entity` | Legal entities, officers and directors, statutory registers, filings calendar | experimental | 20 MB | Same binary and limits as `board`. Not legal advice; register share counts stored in plaintext |
+| `board` | Boards and committees, meetings, quorum, resolutions, minutes | experimental | 20 MB | API and a web UI (off by default, in-process tests only); installs on k3d in CI; not in compose. Voting through can-core needs the opt-in directory link, never run on a cluster. Not legal advice; secret ballots are unlinkable only after the vote closes |
+| `entity` | Legal entities, officers and directors, statutory registers, filings calendar | experimental | 20 MB | Same binary as `board`, with its own web UI (off by default, in-process tests only). Not legal advice; register share counts stored in plaintext |
 | `support`, `newsletter`, `analytics` | Wrapped FreeScout, Listmonk, GoatCounter | experimental | 192, 50, 64 MB | Installed, backed up and restored on k3d in CI; no real domain or mail relay |
 | `crm` | Wrapped EspoCRM | **not-deployable** | 350 MB | Image needs root, tags unresolved |
 | `wiki`, `status` | Wrapped DokuWiki, Uptime Kuma | experimental | 64, 128 MB | Charts checked offline only, never started |
@@ -84,7 +84,8 @@ The module-by-module table and what each CI workflow proves are in [docs/status.
 | Unit, race and contract tests, licence check, lint | `make test`; CI checks `lint`, `unit`, `contract`, `licences`, `dco` | |
 | The stack on Docker Compose, through its edge: site and lead capture, admin login with TOTP, work, people, jobs, finance, equity and files flows, personal access tokens, Apps sign-in, business overview, restart persistence | `make e2e`, [e2e workflow](.github/workflows/e2e.yml) | Kubernetes (TokenReview, NetworkPolicy), TLS, backups |
 | The web pages in a real browser engine, at desktop and phone size | `make e2e-browser` (headless Chrome), advisory `browser-e2e` job | https, other browsers, screen readers, real devices |
-| On k3d: `make up` phases, module install through can-core, routing, backup and restore | `make-up-e2e`, `dev-cluster`, `modules-k3d`, `module-routing`, `module-backup`, `restore-e2e`, `wrapped-modules`, `wrapped-backup` workflows | using each module there ([status](docs/status.md#modules)) |
+| On k3d: `make up` phases, module install through can-core, routing, backup and restore | `make-up-e2e`, `dev-cluster`, `modules-k3d`, `module-routing`, `module-backup`, `restore-e2e`, `wrapped-modules`, `wrapped-backup`, `lead-adapters`, `support-mail` workflows | using each module there ([status](docs/status.md#modules)) |
+| `can upgrade` | unit tests with fakes; its in-cluster steps in `make-up-e2e` with the images already installed | an upgrade between two versions (no release exists), a real server, recovery afterwards ([upgrading.md](docs/upgrading.md)) |
 | A real server, DNS, ACME certificates, backups to object storage, restore on new hardware | built offline against fakes | **all of it**: needs a provider account; [the runbook](docs/real-server-verification.md) and `can verify --server` are ready for it |
 
 ## Footprint: measured against claimed
@@ -92,7 +93,7 @@ The module-by-module table and what each CI workflow proves are in [docs/status.
 | Item | Claimed | Measured | Source |
 |---|---|---|---|
 | k3s + Traefik + CoreDNS + local-path, idle | at most about 600 MB | 510 to 563 MiB node total, on a 16 GB CI runner (not a 2 GB VPS); the pods are 50 to 55 MiB of it | [phase0-ci.md](docs/measurements/phase0-ci.md) |
-| can-core, idle | 48 MB declared, 96 MiB limit | 31 MiB RSS (14 MiB anonymous) idle, 33 MiB after the end-to-end suite, 51 to 53 MiB peak with admin logins, in Compose; the cluster figure (49 MiB) is older than the 2026-11-26 reductions and was not repeated | [footprint.md](docs/measurements/footprint.md) |
+| can-core, idle | 48 MB declared, 96 MiB limit | 31 MiB RSS (14 MiB anonymous) idle, 33 MiB after the end-to-end suite, 51 to 53 MiB peak with admin logins, in Compose (after a later change CI's budget check read 54.5 to 55.3 MiB peak); the cluster figure (49 MiB) is older than the 2026-11-26 reductions and was not repeated | [footprint.md](docs/measurements/footprint.md) |
 | In-house services, idle | 15 to 30 MB declared each | 14 to 19 MiB RSS each idle (4 to 6 MiB anonymous), 16 to 24 MiB after the end-to-end suite (5 to 10 MiB anonymous), in Compose (forms 3.2 MiB cgroup working set in CI) | [footprint.md](docs/measurements/footprint.md), phase0-ci.md |
 | Whole compose stack (9 services, Caddy and two development stubs) | "under 100 MiB" | **met idle; under load it depends on the machine.** cgroup on a 32-thread development machine: 73 MiB idle (110 before), 120 MiB after the end-to-end suite and 112 a minute later (163 and 153 before). One run on the 4-vCPU CI runner: 68 idle, 92 after the suite (no "before" there). This **leaves out most of the binaries' file pages**, already cached by the image build: resident sets add up to about 208 MiB idle and 242 MiB loaded, nearer what a freshly booted server needs. Rootless Podman locally | [footprint.md](docs/measurements/footprint.md) |
 | "Starter stack fits a 2 GB server" | aim | **not established**: the full default bundle has never run together or on a 2 GB machine; the wrapped apps (support, newsletter, analytics) were only started one at a time on k3d. Use 4 GB | [footprint.md](docs/measurements/footprint.md#2-gb-server-are-the-spec-targets-met-by-the-full-default-bundle) |
@@ -104,7 +105,8 @@ duties on approvals, and one policy layer per sensitive module. Known open issue
 [docs/security-model.md](docs/security-model.md): the host rules that keep pods off the server (NetworkPolicy
 cannot on k3s, [node-isolation.md](docs/node-isolation.md)) have never run on a real server; someone who has the
 admin password can keep guessing authentication codes; equity quantities are stored in plaintext; what is erased in
-`finance`, `work`, `provisioning` or a wrapped app comes back with a restore of an older backup; and the compose stack is not safe to expose. Report
+`provisioning` or a wrapped app comes back with a restore of an older backup (nor does a restore re-apply anything to
+`finance`'s staff records or to texts in `work` that mention a person); and the compose stack is not safe to expose. Report
 vulnerabilities as described in [SECURITY.md](SECURITY.md).
 
 ## Observability

@@ -80,8 +80,9 @@ Operators are told these on the page ("Not checked by this list"):
   figures.
 
 Also not covered: update-available badges and a restore button (SPEC §6.3); failures of erasure collection,
-webhook channels and Web Push; approvals that a module decides itself (equity grants and exercises; leave,
-timesheets, expenses and purchase orders are engine approvals since `specs/070` and counted here); expiring
+webhook channels and Web Push; approvals that a module decides itself (leave, timesheets, expenses and
+purchase orders are engine approvals since `specs/070`, and equity grants and exercises in directory mode since
+`specs/076`, and counted here); expiring
 personal access tokens; email or push digests of this list. An operator with no right in a module is not told that
 its summary does not answer.
 

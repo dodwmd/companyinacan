@@ -103,7 +103,8 @@ sequenceDiagram
 The event carries no personal data; the admin UI reads the lead itself from forms. forms has no durable
 outbox: if can-core is down for the four delivery attempts, the lead is kept but its event is lost
 ([module-wiring.md](module-wiring.md), "What is not done"). In compose the form post, the stored lead, the notification email and a direct read of the leads API are
-exercised; the admin UI's Leads page has no credential there.
+exercised; the admin UI's Leads page has no credential there. On an install can-core reads the forms token from the
+cluster (unit tests with a fake cluster API only).
 
 ## Hire handoff (jobs to people)
 

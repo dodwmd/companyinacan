@@ -55,5 +55,5 @@ replayed into a dump made between the two. Retention sweeps of people, equity an
 
 ## Out of scope
 
-Erasure feeds for `finance`, `work`, `provisioning` and the wrapped apps; module-to-module network
+Erasure feeds for `finance` and `work` (**later:** built, specs/056), `provisioning` and the wrapped apps; module-to-module network
 policies (provisioning still cannot reach the people module); serving `board` and `entity` from one instance.
