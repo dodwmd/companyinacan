@@ -29,6 +29,8 @@ person ids, tokens in clear, or downstream responses.
 `pending` -> `running` -> `succeeded` | `failed` | `compensating` -> `compensated` | `failed`;
 `scheduled` (waiting for an effective date), `awaiting_approval`, `cancelled`.
 
+A run with a step in `comp_pending`, `compensated` or `comp_failed` cannot be retried (FR-5a).
+
 ### Step states
 
 `pending`, `running`, `awaiting_approval`, `done`, `skipped` (nothing to do, dry run, or an optional
