@@ -704,7 +704,8 @@ of the success criteria in §10 is met yet. Detail: [docs/status.md](docs/status
 | §3.1 | Postgres and MariaDB on demand | Postgres only |
 | §3.5 | `local` and `static` providers | `make up` rejects both as not implemented (`make dev` is the local path) |
 | §3.7 | Approvals, notifications, RBAC, audit | Built. Only jobs requisitions and finance invoices use the approval engine |
-| §3.7 | Portals, unified search, outbound webhooks, workflow module, central retention engine | Not built. Retention and erasure are per module |
+| §3.7 | Portals, unified search, workflow module, central retention engine | Not built. Retention and erasure are per module |
+| §3.7 | Automation and webhooks: outbound for every event type, and inbound | Outbound only, for an allow-list of event types and fields (`specs/081-outbound-webhooks`). No inbound webhooks |
 | §3.7 | Reporting and import | Business overview (totals only) and CSV import of people, parties and issues |
 | §3.7, §6.5 | Erasure ledger written by can-core | Built for people, equity, board, entity, files, finance, forms, jobs and work; not for provisioning or wrapped apps |
 | §5 | Work tracking (manager needs) | Built: projects in the UI, workload by person, P0/P1 ageing, stale work, saved filters, a priority-changed event. Not built: components, team views from reporting lines, logged time, source-control adapters, MCP server |

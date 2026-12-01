@@ -109,6 +109,8 @@ type Bus struct {
 	// Extra adds delivery targets the subscriptions do not list (an adapter that holds a copy of
 	// what an erasure is about); optional. A module already subscribed is not added twice.
 	Extra func(ctx context.Context, eventType string, data json.RawMessage) []store.DeliveryTarget
+	// External adds the delivery targets outside the cluster (outbound webhooks); optional.
+	External func(ctx context.Context, source, eventType string) []store.DeliveryTarget
 }
 
 // AdapterURL prefixes the URL of a delivery an adapter inside can-core takes (webhook.Dispatcher).
@@ -220,6 +222,9 @@ func (b *Bus) publish(ctx context.Context, source, eventType string, data json.R
 				targets = append(targets, t)
 			}
 		}
+	}
+	if b.External != nil && onlyModule == "" {
+		targets = append(targets, b.External(ctx, source, eventType)...)
 	}
 	id, dup, err := b.db.InsertEventOnce(ctx, store.Event{ID: env.ID, Type: env.Type, Time: env.Time, Source: source, DataJSON: string(env.Data)}, sourceID, targets)
 	if err != nil {

@@ -124,6 +124,9 @@ type Dispatcher struct {
 	// removed. It returns an HTTP-like status and an error description ("" for success) that is
 	// recorded and shown to operators, so it must hold nothing personal.
 	Adapter func(ctx context.Context, del store.Delivery, url string) (int, string)
+	// Send, when set, replaces the HTTP delivery altogether: outbound webhooks keep this package's
+	// retry, dead-letter and delivery log and send in their own way.
+	Send func(ctx context.Context, del store.Delivery, attempt int, at time.Time) (int, string)
 }
 
 // NewDispatcher returns a dispatcher with default policy: 8 attempts over roughly 10 minutes of
@@ -139,7 +142,7 @@ func (d *Dispatcher) RunOnce(ctx context.Context) (int, error) {
 		return 0, err
 	}
 	for _, del := range due {
-		if err := d.attempt(ctx, del); err != nil {
+		if _, err := d.Attempt(ctx, del); err != nil {
 			return 0, err
 		}
 	}
@@ -149,6 +152,9 @@ func (d *Dispatcher) RunOnce(ctx context.Context) (int, error) {
 // send performs one signed POST and returns the HTTP status (0 if none) and an error description
 // ("" on a 2xx).
 func (d *Dispatcher) send(ctx context.Context, del store.Delivery, n int, start time.Time) (int, string) {
+	if d.Send != nil {
+		return d.Send(ctx, del, n, start)
+	}
 	if url, ok := strings.CutPrefix(del.URL, events.AdapterURL); ok {
 		if d.Adapter == nil {
 			return 0, "this can-core has no adapter for the delivery"
@@ -186,7 +192,9 @@ func (d *Dispatcher) send(ctx context.Context, del store.Delivery, n int, start 
 // event ids, module ids and URLs never reach a metric.
 var deliveries = obs.Default.Counter("can_webhook_deliveries_total", "Webhook delivery attempts by result.", "result")
 
-func (d *Dispatcher) attempt(ctx context.Context, del store.Delivery) error {
+// Attempt tries one delivery once and records the outcome: delivered, to be retried, or dead. It
+// returns what went wrong with the delivery ("" for success).
+func (d *Dispatcher) Attempt(ctx context.Context, del store.Delivery) (string, error) {
 	start := d.Now()
 	n := del.Attempts + 1
 	rec := store.Attempt{At: start}
@@ -207,7 +215,7 @@ func (d *Dispatcher) attempt(ctx context.Context, del store.Delivery) error {
 	if err == nil {
 		deliveries.With(result).Inc()
 	}
-	return err
+	return rec.Error, err
 }
 
 // Run processes deliveries until ctx ends: on every wake signal and at least every interval (to

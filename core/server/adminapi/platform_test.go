@@ -33,6 +33,7 @@ type pHarness struct {
 	ntf     *notify.Service
 	pats    *pat.Service
 	tickets *ticket.Service
+	api     *Server
 	now     *time.Time
 	secrets map[string]string
 	pw      string
@@ -86,6 +87,7 @@ func newPHarness(t *testing.T) *pHarness {
 		DB:   db, Audit: al, Registry: registry.New(db, "http://can-core"), Log: slog.New(slog.NewJSONHandler(io.Discard, nil)), Secure: true, Now: clock,
 		RBAC: h.rb, Approvals: h.eng, Notify: h.ntf, PATs: h.pats, Tickets: h.tickets,
 	}
+	h.api = s
 	h.srv = httptest.NewServer(s.Handler())
 	t.Cleanup(h.srv.Close)
 	return h

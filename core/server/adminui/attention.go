@@ -78,6 +78,8 @@ type viewer struct {
 	// view is platform.view; operate is view and platform.operate (what the pages behind the
 	// platform's items need); mail is notifications.admin and platform.operate (see and resend).
 	view, operate, mail bool
+	// hooks is platform.webhooks.
+	hooks bool
 }
 
 // check is one source of the list that can-core reads itself.
@@ -202,15 +204,15 @@ func (s *Server) rights(r *http.Request, sc *sessionCtx, v *viewer) error {
 	ctx, cancel := context.WithTimeout(r.Context(), attentionTimeout)
 	defer cancel()
 	r = r.WithContext(ctx)
-	var held [3]bool
-	for i, p := range []string{rbac.PermView, rbac.PermOperate, rbac.PermNotifyAdmin} {
+	var held [4]bool
+	for i, p := range []string{rbac.PermView, rbac.PermOperate, rbac.PermNotifyAdmin, rbac.PermWebhooks} {
 		ok, err := s.allowed(r, sc, p)
 		if err != nil {
 			return err
 		}
 		held[i] = ok
 	}
-	v.view, v.operate, v.mail = held[0], held[0] && held[1], held[1] && held[2]
+	v.view, v.operate, v.mail, v.hooks = held[0], held[0] && held[1], held[1] && held[2], held[3]
 	return nil
 }
 
@@ -252,6 +254,9 @@ func (s *Server) checks(v viewer, dump *dumpRead) []check {
 				check{source: "upgrades", area: s.msg("att.upgrades"), link: &overviewLink{Href: "/catalogue", Name: s.msg("att.upgrades")}, run: s.heldUpgrades})
 		}
 		out = append(out, health, check{source: "events", area: s.msg("att.events"), link: &overviewLink{Href: "/events", Name: s.msg("nav.events")}, run: s.deadEvents})
+	}
+	if v.hooks && s.Webhooks != nil {
+		out = append(out, check{source: "webhooks", area: s.msg("att.webhooks"), link: &overviewLink{Href: webhooksPath, Name: s.msg("att.webhooks")}, run: s.disabledWebhooks})
 	}
 	if v.mail && s.Email != nil {
 		out = append(out, check{source: "email", area: s.msg("att.email"), link: &overviewLink{Href: "/email", Name: s.msg("att.email")}, run: s.stuckEmail})

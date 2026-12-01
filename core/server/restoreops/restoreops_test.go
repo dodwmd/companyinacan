@@ -349,6 +349,8 @@ func TestComplete(t *testing.T) {
 		`INSERT INTO sessions(id_hash,user_id,csrf_token,ip,created_at,expires_at) SELECT 'x', id, 'c', 'ip', 1, 9999999999 FROM admin_users`,
 		`INSERT INTO user_invites(user_id,token_hash,totp_secret,purpose,created_by,created_at,expires_at) SELECT id,'h','s','reset','user:a',1,9999999999 FROM admin_users`,
 		`INSERT INTO email_outbox(id,source,recipient,recipient_mask,subject,body,status,next_attempt_at,created_at,queued_at) VALUES ('m1','@core','a@b.example','a','s','b','pending',0,1,1)`,
+		`INSERT INTO events(id,type,time,source,data_json) VALUES ('evt_1','lead.created.v1',1,'forms','{}')`,
+		`INSERT INTO deliveries(event_id,module_id,url,status,attempts,next_attempt_at) VALUES ('evt_1','webhook:wh_1','can-hook:wh_1','pending',0,1), ('evt_1','people','http://x','pending',0,1)`,
 	} {
 		if _, err := o.DB.ExecContext(ctx, q); err != nil {
 			t.Fatal(q, err)
@@ -366,6 +368,9 @@ func TestComplete(t *testing.T) {
 	}
 	if count(`SELECT COUNT(*) FROM email_outbox WHERE status='pending'`) != 0 || count(`SELECT COUNT(*) FROM sessions`) != 0 || count(`SELECT COUNT(*) FROM user_invites`) != 0 {
 		t.Error("queued mail or sessions survived")
+	}
+	if count(`SELECT COUNT(*) FROM deliveries WHERE status='dead' AND module_id='webhook:wh_1'`) != 1 || count(`SELECT COUNT(*) FROM deliveries WHERE status='pending'`) != 1 {
+		t.Error("only the notices to outside webhooks are given up")
 	}
 	if count(`SELECT COUNT(*) FROM modules WHERE settings_hash='' AND state='enabled'`) != 1 || count(`SELECT COUNT(*) FROM modules WHERE settings_hash='h'`) != 1 {
 		t.Error("only the enabled modules are re-applied")

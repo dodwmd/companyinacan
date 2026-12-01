@@ -122,7 +122,7 @@ func (s *Server) platformNav(r *http.Request, sc *sessionCtx, active string) []n
 			out = append(out, navItem{Href: "/access", Label: s.msg("nav.access"), Current: active == "access"})
 		}
 	}
-	return append(out, s.exportNav(r, sc, active)...)
+	return append(append(out, s.exportNav(r, sc, active)...), s.webhookNav(r, sc, active)...)
 }
 
 // --- approvals --------------------------------------------------------------------------------

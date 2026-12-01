@@ -41,6 +41,7 @@ import (
 	"github.com/dodwmd/companyinacan/core/server/modmgr"
 	"github.com/dodwmd/companyinacan/core/server/moduleapi"
 	"github.com/dodwmd/companyinacan/core/server/notify"
+	"github.com/dodwmd/companyinacan/core/server/outhook"
 	"github.com/dodwmd/companyinacan/core/server/pat"
 	"github.com/dodwmd/companyinacan/core/server/rbac"
 	"github.com/dodwmd/companyinacan/core/server/reconcile"
@@ -321,8 +322,18 @@ func Run(ctx context.Context, cfg Config, log *slog.Logger) error {
 
 	// Single sign-on (epic E11b): configured by the sso: block of company.yaml; absent means off.
 	ssoSvc := &sso.Service{DB: db, RBAC: rb, Audit: al, Log: log, Secure: cfg.SecureCookies, HardLock: cfg.TrustProxy, Source: sso.FileSource(cfg.CompanyFile), Secrets: cfg.ssoSecrets(log)}
+	// Outbound webhooks (specs/081-outbound-webhooks): their own workers, so that a slow receiver
+	// outside never holds up a delivery to a module.
+	keyFile := ""
+	if cfg.DBPath != ":memory:" {
+		keyFile = dirOf(cfg.DBPath) + "/webhook-seal.key"
+	}
+	hooks := outhook.New(db, al, outhook.Options{KeyFile: keyFile, OwnAddresses: append(slices.Clone(cfg.PublicIPs), cfg.NodeIP), Log: log})
+	bus.External = hooks.Targets
+	bus.SubscribeAll(hooks.HandleEvent)
 	adminSrv := &adminapi.Server{
-		RBAC: rb, Approvals: eng, Notify: ntf, PATs: pats, SSO: ssoSvc,
+		Webhooks: hooks,
+		RBAC:     rb, Approvals: eng, Notify: ntf, PATs: pats, SSO: ssoSvc,
 		Auth: auth.NewService(db, al, auth.Options{Log: log, Policy: loginPolicy(cfg), LocalPolicy: ssoSvc.AllowLocalLogin}), DB: db, Audit: al, Registry: reg,
 		Log: log, Secure: cfg.SecureCookies, TrustProxy: cfg.TrustProxy,
 	}
@@ -352,6 +363,7 @@ func Run(ctx context.Context, cfg Config, log *slog.Logger) error {
 		Leads:   leads,
 		Company: adminui.Company{Name: cfg.CompanyName, Domain: cfg.CompanyDomain},
 		Log:     log, Secure: cfg.SecureCookies, TrustProxy: cfg.TrustProxy,
+		Webhooks: hooks,
 	}
 	idSvc := &identity.Service{DB: db, Audit: al, Log: log, Providers: func(ctx context.Context, name string) ([]string, error) {
 		res, err := reg.Resolve(ctx, name)
@@ -481,6 +493,8 @@ func Run(ctx context.Context, cfg Config, log *slog.Logger) error {
 	}
 	wg.Add(1)
 	go func() { defer wg.Done(); disp.Run(workCtx, bus.Wake(), 30*time.Second) }()
+	wg.Add(1)
+	go func() { defer wg.Done(); hooks.Run(workCtx, 15*time.Second) }()
 	if dumper != nil {
 		wg.Add(1)
 		go func() {
@@ -616,6 +630,9 @@ func housekeeping(ctx context.Context, db *store.DB, log *slog.Logger) {
 			}
 			if _, err := db.PruneEvents(ctx, time.Now().Add(-30*24*time.Hour)); err != nil {
 				log.Error("outbox pruning failed", "error", err)
+			}
+			if _, err := db.PruneOutboundDeliveries(ctx, time.Now().Add(-outhook.Retention)); err != nil {
+				log.Error("webhook delivery log pruning failed", "error", err)
 			}
 			if _, err := db.PruneEventDedupe(ctx, time.Now().Add(-7*24*time.Hour)); err != nil {
 				log.Error("publish de-duplication pruning failed", "error", err)

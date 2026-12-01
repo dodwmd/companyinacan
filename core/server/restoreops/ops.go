@@ -750,6 +750,8 @@ func (o *Ops) Complete(ctx context.Context) (backup.CompleteReport, error) {
 		// Mail queued before the backup may have been sent since; it is not sent a second time.
 		{`UPDATE email_outbox SET status='dead', last_error='discarded by restore', finished_at=?, recipient='', reply_to='', subject='', body='' WHERE status='pending'`, []any{now}},
 		{`UPDATE notify_deliveries SET status='suppressed', detail='discarded by restore' WHERE status='queued'`, nil},
+		// Nor is a notice to an outside webhook. It stays in the delivery log, to be requeued by hand.
+		{`UPDATE deliveries SET status='dead' WHERE status='pending' AND module_id LIKE 'webhook:%'`, nil},
 		{`DELETE FROM sessions`, nil},
 		// A one-time set-up link in the snapshot may have been used or withdrawn since.
 		{`DELETE FROM user_invites`, nil},
