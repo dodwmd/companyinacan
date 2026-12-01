@@ -1,0 +1,25 @@
+{{define "content"}}
+<h1>{{t "bodies.title"}}</h1>
+{{if .Data.List}}<ul class="list">
+{{range .Data.List}}<li><a href="/bodies/{{.ID}}">{{.Name}}</a> <span class="badge">{{label "bkind" .Kind}}</span></li>
+{{end}}</ul>{{else}}<p class="muted">{{t "bodies.none"}}</p>{{end}}
+{{if .Data.Caps.CreateBody}}
+<h2>{{t "bodies.new"}}</h2>
+<form method="post" action="/bodies" class="card">
+{{template "csrf" .}}
+<p><label for="name">{{t "common.name"}}</label><input id="name" name="name" required maxlength="120" autocomplete="off"></p>
+<p><label for="kind">{{t "common.kind"}}</label><select id="kind" name="kind">{{range opts "board" "committee"}}<option value="{{.}}">{{label "bkind" .}}</option>{{end}}</select></p>
+<p><label for="entity_ref">{{t "body.entity_ref"}}</label><input id="entity_ref" name="entity_ref" maxlength="128" autocomplete="off"></p>
+<p><label for="notice_days">{{t "body.notice_days"}}</label><input id="notice_days" type="number" name="notice_days" min="0" max="366" value="0"></p>
+<p><label for="notice_basis">{{t "body.notice_basis"}}</label><input id="notice_basis" name="notice_basis" maxlength="200" autocomplete="off"></p>
+<p><label for="quorum_num">{{t "body.quorum_num"}}</label><input id="quorum_num" type="number" name="quorum_num" min="0" max="1000" value="1"></p>
+<p><label for="quorum_den">{{t "body.quorum_den"}}</label><input id="quorum_den" type="number" name="quorum_den" min="1" max="1000" value="2"></p>
+<p><label for="quorum_min">{{t "body.quorum_min"}}</label><input id="quorum_min" type="number" name="quorum_min" min="0" max="1000" value="0"></p>
+<p><input id="quorum_excludes_recused" type="checkbox" name="quorum_excludes_recused" value="yes" checked> <label for="quorum_excludes_recused" class="check">{{t "body.excludes_recused"}}</label></p>
+<p><label for="pass_num">{{t "body.pass_num"}}</label><input id="pass_num" type="number" name="pass_num" min="0" max="1000" value="1"></p>
+<p><label for="pass_den">{{t "body.pass_den"}}</label><input id="pass_den" type="number" name="pass_den" min="1" max="1000" value="2"></p>
+<p><input id="pass_inclusive" type="checkbox" name="pass_inclusive" value="yes"> <label for="pass_inclusive" class="check">{{t "body.pass_inclusive"}}</label></p>
+<p><button type="submit">{{t "bodies.create"}}</button></p>
+</form>
+{{end}}
+{{end}}

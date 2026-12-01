@@ -1,0 +1,11 @@
+{{define "content"}}
+<h1>{{t "home.title"}}</h1>
+<p>{{t "home.intro"}}</p>
+{{if .Data.Unlinked}}<p class="notice">{{t "home.unlinked"}}</p>{{end}}
+<ul class="list">
+{{if .Data.Entity}}<li><a href="/entities">{{t "nav.entities"}}</a> <span class="muted">{{t "home.entities"}}</span></li>
+<li><a href="/filings">{{t "nav.filings"}}</a> <span class="muted">{{t "home.filings"}}</span></li>{{end}}
+{{if .Data.Board}}<li><a href="/bodies">{{t "nav.bodies"}}</a> <span class="muted">{{t "home.bodies"}}</span></li>
+<li><a href="/actions">{{t "nav.actions"}}</a> <span class="muted">{{t "home.actions"}}</span></li>{{end}}
+</ul>
+{{end}}

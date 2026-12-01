@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/dodwmd/companyinacan/core/board"
 	"github.com/dodwmd/companyinacan/core/config"
 	"github.com/dodwmd/companyinacan/core/routing"
 )
@@ -70,6 +71,39 @@ func TestPublicUIPathsMatchTheWebUIs(t *testing.T) {
 		}
 		if len(served) == 0 {
 			t.Fatalf("%s: no UI routes found in the source", id)
+		}
+		for s := range served {
+			if !slices.Contains(p.Exact, s) && !slices.Contains(p.Prefixes, s) {
+				t.Errorf("%s: the UI serves %s, which runtime.public_ui does not route", id, s)
+			}
+		}
+		for _, s := range p.Prefixes {
+			if !served[s] {
+				t.Errorf("%s: runtime.public_ui routes %s, which the UI does not serve", id, s)
+			}
+		}
+	}
+}
+
+// board and entity are one binary with one UI source: each instance serves its own module's routes.
+func TestPublicUIPathsMatchTheBoardAndEntityUIs(t *testing.T) {
+	ms := routingManifests(t)
+	for _, id := range []string{board.ModuleBoard, board.ModuleEntity} {
+		p := ms[id].Runtime.PublicUI
+		if p == nil || ms[id].Runtime.WebLogin == nil {
+			t.Fatalf("%s: a web UI with launch tickets needs runtime.public_ui", id)
+		}
+		if err := routing.CheckUIPaths(p.Exact, p.Prefixes); err != nil {
+			t.Errorf("%s: %v", id, err)
+		}
+		served := map[string]bool{}
+		for _, r := range board.UIRoutes(id) {
+			_, path, _ := strings.Cut(r, " ")
+			first, _, _ := strings.Cut(strings.TrimPrefix(path, "/"), "/")
+			if first == "{$}" {
+				first = ""
+			}
+			served["/"+first] = true
 		}
 		for s := range served {
 			if !slices.Contains(p.Exact, s) && !slices.Contains(p.Prefixes, s) {

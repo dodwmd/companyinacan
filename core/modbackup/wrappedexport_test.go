@@ -140,3 +140,69 @@ func TestWrappedExportNeedsRules(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// Conversations refer to mailboxes, whose table is left out: their id, name and address are
+// exported, and nothing else of them, whatever the file holds.
+func TestWrappedExportOfMailboxNames(t *testing.T) {
+	work := t.TempDir()
+	dump := filepath.Join(work, "database.sql")
+	check(t, os.WriteFile(dump, []byte("--\n-- PostgreSQL database dump\n--\n"), 0o600))
+	check(t, os.WriteFile(filepath.Join(work, "reference-mailboxes.jsonl"), []byte(
+		`{"id":1,"name":"=Help","email":"help@acme.example","in_password":"MAILSECRET"}`+"\n"+`{"id":2,"name":"Sales, \"EU\"","email":null}`+"\n"), 0o600))
+	data := t.TempDir()
+	out := wrappedExport(t, "support", modbackup.Wrapped{DataDir: data, Files: true, PGDump: dump})
+	if got, want := out["records/mailboxes.jsonl"], `{"id":1,"name":"=Help","email":"help@acme.example"}`+"\n"+`{"id":2,"name":"Sales, \"EU\"","email":null}`+"\n"; got != want {
+		t.Errorf("%q", got)
+	}
+	if got, want := out["records/mailboxes.csv"], "id,name,email\n1,'=Help,help@acme.example\n2,\"Sales, \"\"EU\"\"\",\n"; got != want {
+		t.Errorf("%q", got)
+	}
+	for name, body := range out {
+		if strings.Contains(body, "MAILSECRET") {
+			t.Errorf("%s holds the mailbox password", name)
+		}
+	}
+	if m := moduleManifest(t, out); m.Tables["mailboxes"] != 2 {
+		t.Errorf("%+v", m)
+	}
+
+	// Without the file, the export says that the names are not there.
+	check(t, os.Remove(filepath.Join(work, "reference-mailboxes.jsonl")))
+	m := moduleManifest(t, wrappedExport(t, "support", modbackup.Wrapped{DataDir: data, Files: true, PGDump: dump}))
+	if !strings.Contains(strings.Join(m.Warnings, " "), "table mailboxes was not found") {
+		t.Errorf("%+v", m.Warnings)
+	}
+}
+
+// A missing uploads directory is not silent: a wrong path looks the same as no uploads.
+func TestWrappedExportWarnsOfAMissingUploadsDirectory(t *testing.T) {
+	data := t.TempDir()
+	check(t, os.MkdirAll(filepath.Join(data, "storage/elsewhere"), 0o700))
+	dump := filepath.Join(t.TempDir(), "database.sql")
+	check(t, os.WriteFile(dump, []byte("--\n"), 0o600))
+	warned := func() bool {
+		m := moduleManifest(t, wrappedExport(t, "support", modbackup.Wrapped{DataDir: data, Files: true, PGDump: dump}))
+		return strings.Contains(strings.Join(m.Warnings, " "), "uploads directory storage/app is not on the volume")
+	}
+	if !warned() {
+		t.Error("no warning")
+	}
+	check(t, os.MkdirAll(filepath.Join(data, "storage/app"), 0o700))
+	if warned() {
+		t.Error("an empty uploads directory is warned about")
+	}
+}
+
+// A table of which nothing can be exported is named in the warnings, not only in schema.json.
+func TestWrappedExportWarnsOfATableWithNothingExportable(t *testing.T) {
+	data := t.TempDir()
+	db := sqlDB(t, filepath.Join(data, "goatcounter.sqlite3"))
+	sqlExec(t, db, `CREATE TABLE keys_only (api_token TEXT, session_secret TEXT)`)
+	sqlExec(t, db, `CREATE TABLE users (id INTEGER PRIMARY KEY)`)
+	check(t, db.Close())
+	m := moduleManifest(t, wrappedExport(t, "analytics", modbackup.Wrapped{DataDir: data, SQLite: "goatcounter.sqlite3"}))
+	// users is left out by rule, which the note says; it is not a surprise to warn about.
+	if len(m.Warnings) != 1 || !strings.Contains(m.Warnings[0], "table keys_only is NOT in this export") {
+		t.Errorf("%+v", m.Warnings)
+	}
+}

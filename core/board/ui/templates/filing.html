@@ -1,0 +1,23 @@
+{{define "content"}}
+{{$d := .Data}}{{$f := .Data.Filing}}
+<h1>{{$f.Name}}</h1>
+<p><a href="/entities/{{$d.Entity.ID}}/filings">{{$d.Entity.Name}}</a></p>
+<dl class="facts">
+<dt>{{t "filings.due"}}</dt><dd>{{date $f.DueOn}}</dd>
+<dt>{{t "common.status"}}</dt><dd><span class="badge">{{label "fstatus" $f.Status}}</span>{{if $f.Overdue}} <span class="badge error">{{t "filings.overdue"}}</span>{{end}}</dd>
+{{if $f.FiledOn}}<dt>{{t "filing.filed_on"}}</dt><dd>{{date $f.FiledOn}}</dd>
+<dt>{{t "filing.receipt"}}</dt><dd>{{$f.DocRef}}</dd>{{end}}
+</dl>
+{{if and $d.Caps.FilingMark (eq $f.Status "pending")}}
+<h2>{{t "filing.mark"}}</h2>
+<form method="post" action="/entities/{{$d.Entity.ID}}/filings/{{$f.ID}}" class="card">
+{{template "csrf" .}}
+<p>{{t "filing.mark_what"}}</p>
+<p><label for="status">{{t "common.status"}}</label><select id="status" name="status">{{range opts "filed" "waived"}}<option value="{{.}}">{{label "fstatus" .}}</option>{{end}}</select></p>
+<p><label for="filed_on">{{t "filing.filed_on"}}</label><input id="filed_on" type="date" name="filed_on" required value="{{$d.Today}}" max="{{$d.Today}}"></p>
+<p><label for="doc_ref">{{t "filing.receipt"}}</label><input id="doc_ref" name="doc_ref" maxlength="128" autocomplete="off"></p>
+{{template "stepup" (su . "mark")}}
+<p><button type="submit">{{t "filing.mark"}}</button></p>
+</form>
+{{end}}
+{{end}}

@@ -1,0 +1,59 @@
+{{define "content"}}
+{{$d := .Data}}{{$e := .Data.Entity}}{{$v := .Data.View}}
+<h1>{{label "register" $v.Register}}</h1>
+<p><a href="/entities/{{$e.ID}}">{{$e.Name}}</a></p>
+<form method="get" action="/entities/{{$e.ID}}/registers/{{$v.Register}}" class="card">
+<p><label for="as_of">{{t "register.as_of"}}</label><input id="as_of" type="date" name="as_of" value="{{$v.AsOf}}"></p>
+<p><label for="known_at">{{t "register.known_at"}}</label><input id="known_at" type="date" name="known_at" value="{{$v.KnownAt}}"></p>
+<p><button type="submit">{{t "common.show"}}</button></p>
+</form>
+<h2>{{t "register.state"}} {{date $v.AsOf}}</h2>
+{{if $v.State}}<div class="scroll" role="region" aria-label="{{t "register.state"}}" tabindex="0">
+<table>
+<caption>{{label "register" $v.Register}}</caption>
+<thead><tr><th scope="col">{{t "register.party"}}</th><th scope="col">{{t "common.name"}}</th>{{if $d.Directors}}<th scope="col">{{t "register.office"}}</th>{{end}}{{if $d.Members}}<th scope="col">{{t "register.class"}}</th><th scope="col" class="num">{{t "register.quantity"}}</th>{{end}}<th scope="col">{{t "register.since"}}</th><th scope="col">{{t "register.attested"}}</th></tr></thead>
+<tbody>{{range $v.State}}<tr><td><code>{{.PartyRef}}</code></td><td>{{.Name}}</td>{{if $d.Directors}}<td>{{label "office" .Office}} {{.Title}}</td>{{end}}{{if $d.Members}}<td><code>{{.ClassRef}}</code></td><td class="num">{{.Quantity}}</td>{{end}}<td>{{date .Since}}</td><td>{{if .Attested}}{{t "common.yes"}}{{else}}{{t "common.no"}}{{end}}</td></tr>{{end}}</tbody>
+</table></div>{{else}}<p class="muted">{{t "register.empty"}}</p>{{end}}
+<h2>{{t "register.ledger"}}</h2>
+{{if $v.Entries}}<ul class="list">
+{{range $v.Entries}}<li><span>{{date .EffectiveOn}}</span> <strong>{{label "entry" .Kind}}</strong> <code>{{.PartyRef}}</code>{{if .Office}} <span>{{label "office" .Office}}</span>{{end}}{{if .Quantity}} <span class="num">{{.Quantity}}</span>{{end}}
+{{if .DetailWithheld}}<span class="muted">{{t "common.withheld"}}</span>{{else}}{{range $k, $val := .Detail}} <span>{{label "detail" $k}}: {{$val}}</span>{{end}}{{end}}
+<span class="muted">{{t "register.recorded"}} {{date .RecordedOn}}{{if .ResolutionRef}} · {{.ResolutionRef}}{{end}}{{if .CorrectsID}} · {{t "register.corrects"}} <code>{{.CorrectsID}}</code>{{end}}</span>
+<span class="badge">{{if .Attested}}{{t "register.attested"}} {{date .AttestedOn}}{{else}}{{t "register.unattested"}}{{end}}</span>
+<code>{{.ID}}</code></li>
+{{end}}</ul>{{else}}<p class="muted">{{t "register.empty"}}</p>{{end}}
+{{if and $d.Unlinked $d.Unattested (not $d.Caps.Attest)}}<p class="notice">{{t "limit.attest"}}</p>{{end}}
+{{if and $d.Caps.Attest $d.Unattested}}
+<h2>{{t "register.attest"}}</h2>
+<form method="post" action="/entities/{{$e.ID}}/registers/{{$v.Register}}/attest" class="card">
+{{template "csrf" .}}
+<p>{{t "register.attest_what"}}</p>
+<p><label for="entry_id">{{t "register.entry"}}</label>
+<select id="entry_id" name="entry_id">{{range $d.Unattested}}<option value="{{.ID}}">{{date .EffectiveOn}} {{label "entry" .Kind}} {{.PartyRef}}</option>{{end}}</select></p>
+{{template "stepup" (su . "attest")}}
+<p><button type="submit">{{t "register.attest"}}</button></p>
+</form>
+{{end}}
+{{if and $d.Caps.Write (ne $e.Status "dissolved")}}
+<h2>{{t "register.record"}}</h2>
+<form method="post" action="/entities/{{$e.ID}}/registers/{{$v.Register}}" class="card">
+{{template "csrf" .}}
+<p><label for="kind">{{t "common.kind"}}</label><select id="kind" name="kind">{{range $d.Kinds}}<option value="{{.}}">{{label "entry" .}}</option>{{end}}</select></p>
+<p><label for="party_ref">{{t "register.party_hint"}}</label><input id="party_ref" name="party_ref" required maxlength="128" autocomplete="off"></p>
+{{if $d.Directors}}<p><label for="office">{{t "register.office"}}</label><select id="office" name="office">{{range opts "director" "officer" "secretary" "auditor"}}<option value="{{.}}">{{label "office" .}}</option>{{end}}</select></p>
+<p><label for="title">{{t "common.title"}}</label><input id="title" name="title" maxlength="100" autocomplete="off"></p>{{end}}
+{{if $d.Members}}<p><label for="class_ref">{{t "register.class_hint"}}</label><input id="class_ref" name="class_ref" maxlength="128" autocomplete="off"></p>
+<p><label for="quantity">{{t "register.quantity_hint"}}</label><input id="quantity" type="number" step="1" name="quantity"></p>{{end}}
+<p><label for="effective_on">{{t "register.effective_on"}}</label><input id="effective_on" type="date" name="effective_on" required max="{{$d.Today}}"></p>
+<p><label for="detail_name">{{t "common.name"}}</label><input id="detail_name" name="detail_name" maxlength="1000" autocomplete="off"></p>
+<p><label for="detail_address">{{t "common.address"}}</label><textarea id="detail_address" name="detail_address" rows="3" maxlength="1000"></textarea></p>
+<p><label for="detail_date_of_birth">{{t "detail.date_of_birth"}}</label><input id="detail_date_of_birth" type="date" name="detail_date_of_birth"></p>
+<p><label for="detail_email">{{t "detail.email"}}</label><input id="detail_email" type="email" name="detail_email" maxlength="1000" autocomplete="off"></p>
+<p><label for="detail_description">{{t "detail.description"}}</label><textarea id="detail_description" name="detail_description" rows="2" maxlength="1000"></textarea></p>
+<p><label for="resolution_ref">{{t "register.resolution_ref"}}</label><input id="resolution_ref" name="resolution_ref" maxlength="128" autocomplete="off"></p>
+<p><label for="corrects_id">{{t "register.corrects_hint"}}</label><select id="corrects_id" name="corrects_id"><option value="">{{t "common.none"}}</option>{{range $d.Correctable}}<option value="{{.ID}}">{{date .EffectiveOn}} {{label "entry" .Kind}} {{.PartyRef}}</option>{{end}}</select></p>
+{{template "stepup" (su . "record")}}
+<p><button type="submit">{{t "register.record"}}</button></p>
+</form>
+{{end}}
+{{end}}

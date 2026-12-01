@@ -4,7 +4,8 @@ Helm-compatible templates for the in-house board module, rendered by can-core's 
 (not Helm) and applied by its installer. Same templates as the other in-house charts; see
 `modules/work/chart/README.md` for the object table.
 
-- Port 8082 only, Service `board-api`, ClusterIP, no route.
+- Port 8082 only, Service `board-api`, ClusterIP. No route of its own; can-core routes the web UI's paths with
+  `modules.<id>.expose.ui`.
 - The sealed-field keyring is the `keyring` key of the `can-module` Secret, mounted `0440` with
   `fsGroup: 65532` as one file with `subPath`.
 - Events stay in the service's outbox: this service has no can-core client yet.

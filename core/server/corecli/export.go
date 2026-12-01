@@ -32,7 +32,7 @@ func exportCmd(getenv func(string) string, stdout, stderr io.Writer) *cobra.Comm
 		if o.IncludeSealed {
 			fmt.Fprintln(stderr, "warning: this export holds the sealed fields in clear")
 		}
-		if err := companyexport.Fetch(ctx, runtime.ExportSocket(*db), o, stdout); err != nil {
+		if err := companyexport.Fetch(ctx, runtime.ExportSocket(*db), o, stdout, stderr); err != nil {
 			return fail("%v", err)
 		}
 		return nil

@@ -12,7 +12,7 @@ what directors owe the company depend on the company's constitution and on local
 implemented. Each body carries its own rules as data and the operator is responsible for entering what applies.
 Compliance with company law and data-protection law is the operator's responsibility.
 
-**Status: experimental** (offline-tested; can-core installs the chart and CI waits for Ready on k3d; no admin UI; see the gaps).
+**Status: experimental** (offline-tested; can-core installs the chart and CI waits for Ready on k3d; a web UI that is off by default; see the gaps).
 
 ## Why one binary, two modules
 
@@ -246,6 +246,64 @@ against spreadsheet formula injection (a leading `=`, `+`, `-`, `@`, tab or newl
 whole export is audited per record before a byte is written, and titles appear only for callers allowed to read
 the text.
 
+## Web UI
+
+Off by default. [`specs/075-board-entity-ui`](../specs/075-board-entity-ui/spec.md) has the requirements and the
+[route table](../specs/075-board-entity-ui/contracts/ui-routes.md). Server-rendered pages, no JavaScript, served on
+the service's listener beside `/v1`. It does what the API does, under the same policy, and nothing more.
+
+```yaml
+ui:
+  enabled: true
+  # module: board             # board, entity or empty (both, standalone); under can-core the module id decides
+  # insecure_cookies: true    # plain-HTTP development only (drops Secure and the __Host- prefix)
+  # trust_proxy: true         # behind your ingress: take the client address from X-Forwarded-For
+  # idle_minutes: 30
+  # absolute_hours: 8
+  # token_login: false        # only launch tickets from the admin UI's Apps page
+```
+
+Under can-core, `modules.board.expose.ui: true` and `modules.entity.expose.ui: true` turn it on and route
+`https://board.<domain>` and `https://entity.<domain>` ([`module-routing.md`](module-routing.md)); **Open** on the
+Apps page signs a person in. The upgrade to 0.3.0 adds web paths and a sign-in to the module, so it is held for the
+operator's approval.
+
+- **board** pages: boards, members and terms, meetings, agenda, attendance and quorum, board pack references,
+  resolutions (draft, amend, propose, interests, open, vote or sign, close, withdraw), minutes, action items.
+- **entity** pages: companies, status, registered agent and addresses, documents, share class links,
+  identifiers (on request), the three registers with as-of views, entries and attestation, filing obligations,
+  due and overdue filings with mark done.
+- Before something that cannot be undone (casting, closing or withdrawing a vote, approving minutes, a register
+  entry or attestation, dissolving a company, marking a filing) the person ticks a box and types the token again,
+  or, from Apps, must have signed in to the admin UI in the last 5 minutes. The API has no such step.
+
+**Who can sign in, and what they can do.** This is the main limit. A can-core credential (an Apps sign-in or a
+personal access token) carries permissions, not role names. A role is recognised only when the credential holds all of
+that role's permissions, including one no other role declares. Nothing is inferred from a missing permission, so
+narrowing a token, or revoking permissions from a role, only ever takes access away.
+
+| Sign-in | What works |
+|---|---|
+| can-core, platform `owner` | holds every permission, so is treated as **board and entity secretary**: reads and records everything a secretary does, sealed fields included. (On board also as a director, which adds nothing without a person) |
+| can-core, `board:secretary` | everything a secretary does; the secretary never votes or approves minutes |
+| can-core, `board:director` | signs in and sees **nothing of the board**: can-core names no directory person, and membership needs one |
+| can-core, `entity:secretary` | everything a secretary does |
+| can-core, `board:audit-viewer`, `entity:audit-viewer` | **refused**: the role has no permission of its own, its two are part of the director's and the secretary's |
+| can-core, `board:officer`, `observer`, `employee` | refused: no permission of their own, and all they may see needs a directory person |
+| can-core, `entity:officer`, `entity:director` | **refused**: the two roles carry identical permissions, and an officer sees every entity |
+| can-core, `board:admin`, `entity:admin` | refused: the `admin` role is never granted to a person (it comes from the service token) |
+| a token narrowed below a recognised role | refused |
+| a token your introspection endpoint answers with `person_id` | everything the policy allows that person, voting and approval included |
+
+**`expose.ui` switches token sign-in off.** Routing the UI sets `ui.token_login` from
+`modules.<id>.expose.token_login`, which is false unless you set it: the way in is then **Open** on the Apps page, and
+pasted tokens are refused.
+
+can-core does not wire token introspection to this module, so **on a stock `can` installation nobody can vote,
+approve minutes or attest a register entry through the web pages** (or through the API). The pages say so where it
+matters. Closing that needs a directory link as `equity` has (specs/057) and permissions that tell the entity
+officer, director and audit viewer apart.
+
 ## Limits and gaps
 
 - **Not implemented, by design:** quorum, notice and voting law; who may call a meeting; proxies; casting votes;
@@ -263,8 +321,8 @@ the text.
   is possible; it is not equalised.
 - Member terms are effective-dated but the service uses the term in force today for access; a director whose
   term ended loses access to old materials (their past votes stay in the record).
-- No attachments upload (document references only), no calendar invitations or e-mail, no PDF minutes, no admin
-  UI or director portal, no investor portal.
+- No attachments upload (document references only), no calendar invitations or e-mail, no PDF minutes, no
+  investor portal. The web UI shows people as directory person ids, not names.
 - Verified on a cluster only as far as "installs and becomes Ready" (k3d, CI). can-core generates the keyring and
   tokens, but does not route token introspection, deliver the events, or wire the equity approval adapter to
   `resolutions`. `board` and `entity` are installed as **two instances with separate databases**, so rules that

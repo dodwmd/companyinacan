@@ -64,6 +64,19 @@ left.
   recorded-disabled account.
 - FR-5c A leaver (urgent or not) plans a disable for every account record that is not `deleted`,
   including recorded-disabled ones; deletion is planned only for active ones.
+- FR-5d Every create, update and add-group call, compensation included, checks the person's directory
+  status when it runs and grants nothing to someone offboarding or no longer employed. An update never
+  sends `active`, and is skipped for a recorded-disabled account. A refusal for someone offboarding does
+  not compensate the run.
+- FR-5e An old leaver never stands in for a new one, and a later trigger never delays or drops removal:
+  a live leaver is first released, then given the removal steps it lacks (after a status change into
+  `offboarding`, all it has finished with; otherwise those for access on record it will not remove). Its
+  steps are not cancelled or moved later, appended ones are not dated after the run's date, and a
+  waiting step does not hold back another removal. Only a call-off the directory confirms, an
+  administrator, or a real run replacing a dry one cancels a leaver. A finished leaver does not stand
+  for a new offboarding. A leaver's deletion does not run for a person the directory says stayed, or on
+  an account another record has `active` or came to hold later (`accounts.held_since`, which a change of
+  state does not move).
 - FR-6 Effective-dated leaver (disable on the last day, not before); urgent terminations act at once.
 - FR-7 Approvals gate for sensitive steps via the approvals engine; a privileged leaver needs a second
   person.

@@ -10,9 +10,12 @@ name: Entity and legal calendar
 description: Legal entities with sealed registration numbers, the registered agent and addresses with history, officers and directors with effective dates, statutory registers (members, directors, charges) as append-only ledgers viewable as of any date, a filings calendar with reminder events, document references and links to equity share classes. Record-keeping only.
 category: governance
 # 0.2.0: filing reminders reach can-core and notify (specs/060-reminders).
-version: 0.2.0
+# 0.3.0: the web UI (specs/075-board-entity-ui).
+version: 0.3.0
 # experimental: see the `board` module (same binary). can-core installs `entity` as its own instance
-# with its own database, so rules that need board membership find nothing there. No admin UI.
+# with its own database, so rules that need board membership find nothing there. A server-rendered web UI
+# (specs/075-board-entity-ui), off by default, routed only with expose.ui, not run on a cluster. can-core
+# permissions cannot tell an officer, director or audit viewer apart safely, so only the secretary signs in that way.
 # See modules/entity/README.md.
 status: experimental
 provider:
@@ -21,6 +24,17 @@ provider:
 runtime:
   chart: ./chart
   values: ./chart/values.yaml
+  # The web UI accepts can-core launch tickets (specs/036-module-ui-sso).
+  web_login: {}
+  # Routed on entity.<domain> only when company.yaml sets modules.entity.expose.ui (specs/040-module-routing).
+  # An allowlist of the web UI's own paths (/v1 is not one); test/contract checks it covers every UI route.
+  public_ui:
+    service: board-api
+    port: 8082
+    exact: [/, /manifest.webmanifest]
+    prefixes: [/entities, /filings, /login, /logout, /static]
+    config:
+      ui: { enabled: true, trust_proxy: true }
 requires:
   database: sqlite
   sso: none

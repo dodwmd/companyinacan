@@ -12,11 +12,14 @@ name: Board and governance
 description: Boards and committees, meetings, agendas, board packs, quorum and recusal, resolutions by roll call, written consent or secret ballot, minutes with versions, action items. Directors see only the bodies they sit on; board materials are sealed and every read is audited. Exposes a `resolutions` capability so other modules (equity grants) can ask for a resolution and read its outcome. Record-keeping only.
 category: governance
 # 0.2.0: the shared can-board image publishes events through can-core (specs/060-reminders).
-version: 0.2.0
+# 0.3.0: the web UI (specs/075-board-entity-ui).
+version: 0.3.0
 # experimental: unit-, contract- and race-tested offline. The chart installs through can-core, which
-# generates the keyring and tokens (CI only waits for Ready on k3d). No admin UI; token introspection,
-# events and the equity approval seam are not wired, and `entity` runs as a separate instance. See
-# modules/board/README.md.
+# generates the keyring and tokens (CI only waits for Ready on k3d). A server-rendered web UI
+# (specs/075-board-entity-ui) ships in the same binary, off by default (ui.enabled), routed only with
+# expose.ui, tested in-process and not on a cluster. A can-core sign-in names no directory person, so voting
+# and approving minutes are not reachable with it; audit viewers cannot sign in. Token introspection, events and the equity approval seam
+# are not wired, and `entity` runs as a separate instance. See modules/board/README.md.
 status: experimental
 provider:
   type: inhouse
@@ -24,6 +27,17 @@ provider:
 runtime:
   chart: ./chart
   values: ./chart/values.yaml
+  # The web UI accepts can-core launch tickets (specs/036-module-ui-sso).
+  web_login: {}
+  # Routed on board.<domain> only when company.yaml sets modules.board.expose.ui (specs/040-module-routing).
+  # An allowlist of the web UI's own paths (/v1 is not one); test/contract checks it covers every UI route.
+  public_ui:
+    service: board-api
+    port: 8082
+    exact: [/, /manifest.webmanifest]
+    prefixes: [/bodies, /meetings, /resolutions, /minutes, /actions, /login, /logout, /static]
+    config:
+      ui: { enabled: true, trust_proxy: true }
 requires:
   database: sqlite
   sso: none

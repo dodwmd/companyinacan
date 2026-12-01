@@ -24,6 +24,10 @@ const FormatVersion = 1
 // export is incomplete.
 const ManifestName = "manifest.json"
 
+// NotIncludedPrefix starts each line `can-core export` writes to standard error, before the data,
+// for a part of the company that will not be in the export. `can export` shows them at once.
+const NotIncludedPrefix = "NOT INCLUDED: "
+
 // maxNameLen bounds an entry name.
 const maxNameLen = 255
 

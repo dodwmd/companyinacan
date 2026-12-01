@@ -30,6 +30,12 @@ type exportData struct {
 	Error       string
 	Sealed      bool
 	MinPassword int
+	// Missing is what a download would not include; Unchecked: some part could not be checked.
+	Missing   []companyexport.NotIncluded
+	Unchecked bool
+	// Last is the last export since can-core started; LastAt its time.
+	Last   *companyexport.Result
+	LastAt string
 }
 
 func (s *Server) exportNav(r *http.Request, sc *sessionCtx, active string) []navItem {
@@ -44,6 +50,14 @@ func (s *Server) exportNav(r *http.Request, sc *sessionCtx, active string) []nav
 
 func (s *Server) renderExport(w http.ResponseWriter, r *http.Request, sc *sessionCtx, status int, errKey string, sealed bool) {
 	d := exportData{Recent: s.users().Recent(actorOf(sc)), StepUpURL: "/reauth?next=" + url.QueryEscape("/export"), Sealed: sealed, MinPassword: exportcrypt.MinPassphrase}
+	missing, err := s.Export.Preview(r.Context())
+	if err != nil {
+		s.Log.Warn("export: what will be included cannot be checked", "request_id", httpx.RequestID(r.Context()), "error", err)
+	}
+	d.Missing, d.Unchecked = missing, err != nil
+	if last := s.Export.Last(); last != nil {
+		d.Last, d.LastAt = last, last.At.UTC().Format("2006-01-02 15:04 MST")
+	}
 	if errKey != "" {
 		d.Error = s.msg(errKey)
 	}

@@ -86,9 +86,12 @@ func (c *WebhookConnector) CreateAccount(ctx context.Context, key string, id Ide
 	return id.PartyID, nil
 }
 
-// UpdateAccount implements Connector.
+// UpdateAccount implements Connector. The account carries no "active": an update must not enable
+// an account that was disabled.
 func (c *WebhookConnector) UpdateAccount(ctx context.Context, key, ext string, id Identity) error {
-	_, err := c.send(ctx, key, opUpdateAccount, map[string]any{"external_id": ext, "account": identityPayload(id)})
+	account := identityPayload(id)
+	delete(account, "active")
+	_, err := c.send(ctx, key, opUpdateAccount, map[string]any{"external_id": ext, "account": account})
 	return err
 }
 

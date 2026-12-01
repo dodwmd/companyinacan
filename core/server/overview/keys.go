@@ -48,8 +48,8 @@ var Figures = []Figure{
 	{Key: "storage.company", Module: "files", Unit: "MiB", Path: "/admin/files"},
 	{Key: "storage.managed", Module: "files", Unit: "MiB", Path: "/"},
 	{Key: "files.retention_ending", Module: "files", Attention: true, Path: "/", Act: []string{"files.write", "files.admin"}, ReportedTo: []string{"files.admin"}},
-	{Key: "filings.overdue", Module: "entity", Attention: true, Act: filingAct, With: filingWith},
-	{Key: "filings.upcoming", Module: "entity", Attention: true, Act: filingAct, With: filingWith},
+	{Key: "filings.overdue", Module: "entity", Attention: true, Path: "/filings", Act: filingAct, With: filingWith},
+	{Key: "filings.upcoming", Module: "entity", Attention: true, Path: "/filings", Act: filingAct, With: filingWith},
 }
 
 var (

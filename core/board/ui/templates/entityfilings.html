@@ -1,0 +1,24 @@
+{{define "content"}}
+{{$d := .Data}}{{$e := .Data.Entity}}
+<h1>{{t "filings.title"}}</h1>
+<p><a href="/entities/{{$e.ID}}">{{$e.Name}}</a></p>
+<form method="get" action="/entities/{{$e.ID}}/filings" class="card">
+<p><label for="status">{{t "common.status"}}</label><select id="status" name="status"><option value="">{{t "common.all"}}</option>{{range opts "pending" "filed" "waived"}}<option value="{{.}}"{{if eq . $d.Status}} selected{{end}}>{{label "fstatus" .}}</option>{{end}}</select></p>
+<p><button type="submit">{{t "common.show"}}</button></p>
+</form>
+{{if $d.List}}<ul class="list">
+{{range $d.List}}<li><a href="/entities/{{$e.ID}}/filings/{{.ID}}">{{.Name}}</a> <span>{{t "filings.due"}} {{date .DueOn}}</span> <span class="badge">{{label "fstatus" .Status}}</span>{{if .Overdue}} <span class="badge error">{{t "filings.overdue"}}</span>{{end}}{{if .FiledOn}} <span class="muted">{{date .FiledOn}} {{.DocRef}}</span>{{end}}</li>
+{{end}}</ul>{{else}}<p class="muted">{{t "filings.none"}}</p>{{end}}
+{{if $d.Caps.FilingManage}}
+<h2>{{t "obligation.add"}}</h2>
+<form method="post" action="/entities/{{$e.ID}}/obligations" class="card">
+{{template "csrf" .}}
+<p><label for="name">{{t "common.name"}}</label><input id="name" name="name" required maxlength="200" autocomplete="off"></p>
+<p><label for="authority">{{t "obligation.authority"}}</label><input id="authority" name="authority" maxlength="200" autocomplete="off"></p>
+<p><label for="first_due_on">{{t "obligation.first_due"}}</label><input id="first_due_on" type="date" name="first_due_on" required></p>
+<p><label for="recurrence">{{t "obligation.recurrence"}}</label><select id="recurrence" name="recurrence">{{range opts "annual" "quarterly" "monthly" "once"}}<option value="{{.}}">{{label "recur" .}}</option>{{end}}</select></p>
+<p><label for="lead_days">{{t "obligation.leads"}}</label><input id="lead_days" name="lead_days" value="30, 7, 0" maxlength="64" autocomplete="off"></p>
+<p><button type="submit">{{t "obligation.add"}}</button></p>
+</form>
+{{end}}
+{{end}}

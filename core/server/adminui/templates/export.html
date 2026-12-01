@@ -2,6 +2,11 @@
 <h1>{{t "ex.title"}}</h1>
 <p>{{t "ex.help"}}</p>
 <p>{{t "ex.slow"}}</p>
+{{if .Data.Missing}}<div class="alert warn"><p>{{t "ex.missing"}}</p>
+<ul>{{range .Data.Missing}}<li>{{.ID}}: {{.Reason}}</li>{{end}}</ul></div>{{end}}
+{{if .Data.Unchecked}}<p class="alert warn">{{t "ex.unchecked"}}</p>{{end}}
+{{if .Data.Last}}{{if .Data.Last.NotIncluded}}<div class="alert warn"><p>{{t "ex.last_missing" .Data.LastAt .Data.Last.Actor}}</p>
+<ul>{{range .Data.Last.NotIncluded}}<li>{{.ID}}: {{.Reason}}</li>{{end}}</ul></div>{{else}}<p>{{t "ex.last_all" .Data.LastAt .Data.Last.Actor}}</p>{{end}}{{end}}
 {{if .Data.Error}}<p class="alert err" role="alert">{{.Data.Error}}</p>{{end}}
 {{if .Data.Recent}}<form method="post" action="/export" class="stack">
 <input type="hidden" name="csrf" value="{{.CSRF}}">
