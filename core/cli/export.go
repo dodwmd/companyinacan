@@ -51,7 +51,11 @@ type exportFlags struct {
 
 // exportReport is what the archive's manifest says that the operator must hear.
 type exportReport struct {
-	Complete bool     `json:"complete"`
+	Complete    bool `json:"complete"`
+	NotIncluded []struct {
+		ID     string `json:"id"`
+		Reason string `json:"reason"`
+	} `json:"not_included"`
 	Warnings []string `json:"warnings"`
 	Modules  []struct {
 		ID     string `json:"id"`
@@ -63,11 +67,12 @@ func newExportCmd(g *globalOpts) *cobra.Command {
 	f := &exportFlags{}
 	cmd := &cobra.Command{
 		Use:   "export [company-dir]",
-		Short: "Export all company data in open formats to a file on this machine",
-		Long: "Writes a tar.gz of everything the company holds: company.yaml, the published website, each module's\n" +
+		Short: "Export company data in open formats to a file on this machine",
+		Long: "Writes a tar.gz of the company's data: company.yaml, the published website, each module's\n" +
 			"records as CSV and JSON Lines with a schema, files, audit logs, and the SQL dumps of wrapped\n" +
 			"applications (docs/export.md). Passwords, tokens and keys are never included; erased data is not\n" +
-			"there. The data is streamed from the server and nothing is stored on it.\n\n" +
+			"there. Some applications have no export (wiki, status, crm): they are named before and after, and\n" +
+			"are NOT in the file. The data is streamed from the server and nothing is stored on it.\n\n" +
 			"Encrypted fields show as [sealed] unless --include-sealed is given. A passphrase encrypts the file:\n" +
 			"--passphrase-file, $" + exportPassphraseEnv + " or --encrypt (asks on the terminal). There is no flag for the\n" +
 			"passphrase itself. Without --context the server recorded for the company directory is asked over ssh.",
@@ -176,7 +181,8 @@ func (f *exportFlags) stream(cmd *cobra.Command, g *globalOpts, dir string, args
 }
 
 // checkExport reads a whole archive from r and returns its manifest. It fails unless the archive
-// is complete.
+// was written to its end: its last entry is a manifest that either says it is complete or names
+// what is not included.
 func checkExport(r io.Reader) (exportReport, error) {
 	var rep exportReport
 	zr, err := gzip.NewReader(r)
@@ -205,7 +211,7 @@ func checkExport(r io.Reader) (exportReport, error) {
 	if _, err := io.Copy(io.Discard, zr); err != nil { //nolint:gosec // discarded
 		return rep, fmt.Errorf("the archive is incomplete or damaged: %w", err)
 	}
-	if last != exportfmt.ManifestName || json.Unmarshal(manifest, &rep) != nil || !rep.Complete {
+	if last != exportfmt.ManifestName || json.Unmarshal(manifest, &rep) != nil || (!rep.Complete && len(rep.NotIncluded) == 0) {
 		return rep, errors.New("the archive does not end with a complete manifest: it is incomplete")
 	}
 	return rep, nil
@@ -232,6 +238,37 @@ func (t *tail) Write(p []byte) (int, error) {
 	}
 	return len(p), nil
 }
+
+// remoteOutput takes the remote command's standard error: lines that name what will not be in
+// the export are shown as they arrive, the rest is kept for an error message.
+type remoteOutput struct {
+	warn io.Writer
+	line []byte
+	rest tail
+}
+
+func (r *remoteOutput) Write(p []byte) (int, error) {
+	r.line = append(r.line, p...)
+	for {
+		i := bytes.IndexByte(r.line, '\n')
+		if i < 0 {
+			break
+		}
+		if what, ok := strings.CutPrefix(string(r.line[:i]), exportfmt.NotIncludedPrefix); ok {
+			fmt.Fprintln(r.warn, "WARNING: will not be in this export:", what)
+		} else {
+			_, _ = r.rest.Write(r.line[:i+1])
+		}
+		r.line = r.line[i+1:]
+	}
+	if len(r.line) > 4096 {
+		_, _ = r.rest.Write(r.line)
+		r.line = nil
+	}
+	return len(p), nil
+}
+
+func (r *remoteOutput) String() string { return r.rest.b.String() + string(r.line) }
 
 func runExport(cmd *cobra.Command, g *globalOpts, f *exportFlags, dir string) error {
 	args, err := f.remoteArgs()
@@ -302,10 +339,10 @@ func runExport(cmd *cobra.Command, g *globalOpts, f *exportFlags, dir string) er
 	}
 
 	pr, pw := io.Pipe()
-	var remoteErrs tail
+	remoteErrs := &remoteOutput{warn: warn}
 	ran := make(chan error, 1)
 	go func() {
-		err := stream(ctx, pw, &remoteErrs)
+		err := stream(ctx, pw, remoteErrs)
 		_ = pw.CloseWithError(err)
 		ran <- err
 	}()
@@ -320,7 +357,7 @@ func runExport(cmd *cobra.Command, g *globalOpts, f *exportFlags, dir string) er
 	}
 	runErr := <-ran
 	if runErr != nil || checkErr != nil {
-		why := strings.TrimSpace(remoteErrs.b.String())
+		why := strings.TrimSpace(remoteErrs.String())
 		if why == "" {
 			why = errors.Join(runErr, checkErr).Error()
 		}
@@ -339,7 +376,7 @@ func runExport(cmd *cobra.Command, g *globalOpts, f *exportFlags, dir string) er
 	}
 	w := cmd.OutOrStdout()
 	if g.json() {
-		return printJSON(w, map[string]any{"file": out, "bytes": size.n, "encrypted": pass != nil, "sealed_fields_decrypted": f.includeSealed, "warnings": rep.Warnings, "modules": rep.Modules})
+		return printJSON(w, map[string]any{"file": out, "bytes": size.n, "encrypted": pass != nil, "sealed_fields_decrypted": f.includeSealed, "complete": rep.Complete, "not_included": rep.NotIncluded, "warnings": rep.Warnings, "modules": rep.Modules})
 	}
 	fmt.Fprintf(w, "wrote %s (%d bytes, %s)\n", out, size.n, map[bool]string{true: "encrypted: open it with `can export decrypt`", false: "not encrypted"}[pass != nil])
 	for _, m := range rep.Modules {
@@ -347,6 +384,14 @@ func runExport(cmd *cobra.Command, g *globalOpts, f *exportFlags, dir string) er
 	}
 	for _, x := range rep.Warnings {
 		fmt.Fprintln(warn, "WARNING:", x)
+	}
+	// Last, so that it is not scrolled away.
+	if len(rep.NotIncluded) > 0 {
+		fmt.Fprintln(warn, "WARNING: THIS FILE DOES NOT HOLD EVERYTHING. Not included:")
+		for _, p := range rep.NotIncluded {
+			fmt.Fprintf(warn, "WARNING:   %s: %s\n", p.ID, p.Reason)
+		}
+		fmt.Fprintln(warn, "WARNING: do not delete the server or its data on the strength of this file.")
 	}
 	return nil
 }

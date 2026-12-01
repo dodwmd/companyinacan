@@ -131,3 +131,5 @@ func TestExportThroughTheModuleAPI(t *testing.T) {
 		t.Fatalf("leads: %q", leads)
 	}
 }
+
+func (jobFunc) Exportable(context.Context, string) error { return nil }
