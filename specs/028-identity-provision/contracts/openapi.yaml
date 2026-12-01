@@ -104,13 +104,14 @@ paths:
     post:
       operationId: retryRun
       summary: Re-queue dead-lettered steps with fresh attempts
-      description: Refused (409) for a compensated joiner or mover run, one whose completed steps were undone, in full or in part. Start a new run with a new Idempotency-Key instead. A leaver run is never compensated.
+      description: Refused (409) for a compensated joiner or mover run, one whose completed steps were undone, in full or in part. Start a new run with a new Idempotency-Key instead. A leaver run is never compensated. A joiner or mover retry is also refused (409) for a person who is offboarding or no longer employed, and answers 503 when the directory cannot say.
       x-permission: provision.write
       parameters: [{ $ref: "#/components/parameters/RunID" }]
       responses:
         "202": { description: queued }
         "404": { $ref: "#/components/responses/Problem" }
         "409": { $ref: "#/components/responses/Problem" }
+        "503": { $ref: "#/components/responses/Problem" }
         "401": { $ref: "#/components/responses/Problem" }
         "403": { $ref: "#/components/responses/Problem" }
   /v1/provision/runs/{id}/cancel:

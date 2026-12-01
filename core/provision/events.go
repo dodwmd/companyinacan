@@ -290,6 +290,13 @@ func (e *Engine) RetryRun(ctx context.Context, actor, id string) error {
 	if dead == 0 {
 		return fmt.Errorf("%w: no dead-lettered step to retry", ErrConflict)
 	}
+	// A retry that grants needs what a new run needs: nobody leaving or gone gets access back.
+	// A leaver is not checked, so removing access is never held up.
+	if run.Kind != KindLeaver {
+		if _, err := e.verify(ctx, run.Kind, run.PartyID); err != nil {
+			return err
+		}
+	}
 	err = e.Store.tx(ctx, func(ctx context.Context, tx *sql.Tx) error {
 		// checked inside the transaction: a live run can start compensating after it was read
 		var undone int

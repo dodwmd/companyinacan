@@ -59,7 +59,11 @@ left.
   these grounds.
 - FR-5b No step enables a disabled account. A create or add-group step for an account recorded as
   disabled calls nothing, is dead-lettered (`enable_account_manually`) without compensating the run, and
-  the run does not succeed until a person has enabled the account, linked it and retried.
+  the run does not succeed until a person has enabled the account, linked it and retried. Retrying a
+  joiner or mover is refused for a person who is offboarding or no longer employed. A mover skips a
+  recorded-disabled account.
+- FR-5c A leaver (urgent or not) plans a disable for every account record that is not `deleted`,
+  including recorded-disabled ones; deletion is planned only for active ones.
 - FR-6 Effective-dated leaver (disable on the last day, not before); urgent terminations act at once.
 - FR-7 Approvals gate for sensitive steps via the approvals engine; a privileged leaver needs a second
   person.

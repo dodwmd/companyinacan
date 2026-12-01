@@ -151,6 +151,10 @@ func (e *Engine) buildPlan(ctx context.Context, req StartRequest) (Person, planI
 	if err != nil {
 		return p, planInput{}, nil, "", err
 	}
+	disabled, err := e.Store.disabledAccounts(ctx, p.ID)
+	if err != nil {
+		return p, planInput{}, nil, "", err
+	}
 	applied, err := e.Store.appliedGroups(ctx, p.ID)
 	if err != nil {
 		return p, planInput{}, nil, "", err
@@ -161,7 +165,7 @@ func (e *Engine) buildPlan(ctx context.Context, req StartRequest) (Person, planI
 			return p, planInput{}, nil, "", err
 		}
 	}
-	in := planInput{Kind: req.Kind, Person: p, Urgent: urgent, Privileged: e.Policy.anyPrivileged(groups), Accounts: accts, Recorded: recorded, Applied: applied, Groups: groups}
+	in := planInput{Kind: req.Kind, Person: p, Urgent: urgent, Privileged: e.Policy.anyPrivileged(groups), Accounts: accts, Disabled: disabled, Recorded: recorded, Applied: applied, Groups: groups}
 	eff := ""
 	if req.Kind == KindLeaver {
 		eff = firstNonEmpty(req.EffectiveDate, p.EndDate)

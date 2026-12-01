@@ -235,6 +235,26 @@ func (s *Store) activeAccounts(ctx context.Context, party string) (map[string]st
 	return out, rows.Err()
 }
 
+// disabledAccounts are the connectors where a person's account is recorded as disabled.
+func (s *Store) disabledAccounts(ctx context.Context, party string) (map[string]bool, error) {
+	ctx, cancel := s.read(ctx)
+	defer cancel()
+	rows, err := s.db.QueryContext(ctx, `SELECT connector FROM accounts WHERE party_id=? AND state='disabled'`, party)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	out := map[string]bool{}
+	for rows.Next() {
+		var c string
+		if err := rows.Scan(&c); err != nil {
+			return nil, err
+		}
+		out[c] = true
+	}
+	return out, rows.Err()
+}
+
 // recordedConnectors are the connectors a person has an account record at, in any state.
 func (s *Store) recordedConnectors(ctx context.Context, party string) (map[string]bool, error) {
 	ctx, cancel := s.read(ctx)
