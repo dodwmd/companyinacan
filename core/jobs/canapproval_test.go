@@ -85,6 +85,22 @@ func TestSeparationOfDutiesHoldsEvenIfTheEngineWereWrong(t *testing.T) {
 	}
 }
 
+// The requester delegating does not get round separation of duties either.
+func TestSeparationOfDutiesCoversWhomADelegateApprovedFor(t *testing.T) {
+	e, core, id, apr := requisition(t)
+	ev, _ := core.Decide(apr, "approved")
+	var d map[string]any
+	_ = json.Unmarshal(ev.Data, &d)
+	d["approvers"], d["on_behalf_of"] = []string{"user:friend"}, []string{"user:alice"}
+	ev.Data, _ = json.Marshal(d)
+	if code := deliver(t, e, ev); code != 204 {
+		t.Fatalf("%d", code)
+	}
+	if got := e.want(e.do(jobsPAT, "GET", "/v1/jobs/"+id, nil), 200).m(t)["approval"]; got != "rejected" {
+		t.Fatalf("approved for the requester by a delegate: %v", got)
+	}
+}
+
 func TestOnlySignedDeliveriesAreAccepted(t *testing.T) {
 	e, core, id, apr := requisition(t)
 	ev, _ := core.Decide(apr, "approved")

@@ -106,9 +106,20 @@ account on a `privileged: true` connector, or **deletes** the account of a leave
 whose connector is). A sensitive step opens a can-core approval (`privileged-access`, or
 `privileged-leaver` for a deletion) whose requester is the person the run is about, so can-core's
 separation of duties keeps them from approving their own access or removal. The module checks again on
-the signed `approval.decided.v1`: it rejects the decision if any approver is the person, their linked
-account, or whoever started the run. Without an approvals engine a sensitive step is rejected (fail
+the signed `approval.decided.v1`: it rejects the decision if any approver, **or anyone a delegate
+approved for** (`on_behalf_of`), is the person, their linked account, or whoever started the run
+(compared without regard to case). Without an approvals engine a sensitive step is rejected (fail
 closed).
+
+**Limitation: the refused vote still ends the request.** can-core does not know which accounts belong to
+the person or the initiator, so their own `user:` account, or a delegate of it, can be offered the
+request and cast the vote. The module then refuses the decision: the step is `rejected`
+(`separation_of_duties`), the privileged action is not run, and the run fails as for any rejected
+approval. Nobody else can vote on that request any more. For a leaver's deletion, `POST .../retry`
+opens a new request. A joiner or mover has been compensated by then, and retry redoes only `dead` and
+`rejected` steps, not compensated ones: check the accounts afterwards. A person with no linked account,
+or with a second account that is not linked, is not recognised, and a run started with the module's
+static API token names no initiator account.
 
 **Access removal is never gated.** A leaver's group removals, account disables and the can-core kill
 switch run on the last day whatever the state of any approval: a pending, refused or expired approval can

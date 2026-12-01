@@ -106,6 +106,24 @@ func TestRequesterCannotApproveEvenWithFinanceAdmin(t *testing.T) {
 	}
 }
 
+// The requester delegating does not get round separation of duties either.
+func TestAnApprovalOnBehalfOfTheRequesterIsRejected(t *testing.T) {
+	e, core := approvalEnv(t)
+	inv := draft(t, e)
+	out := requestApproval(t, e, writerPAT, inv.ID) // alice requests
+	ev, _ := core.Decide(out.ApprovalID, "approved")
+	var d map[string]any
+	_ = json.Unmarshal(ev.Data, &d)
+	d["approvers"], d["on_behalf_of"] = []string{"user:friend"}, []string{"user:alice"}
+	ev.Data, _ = json.Marshal(d)
+	if code := e.deliver(t, ev); code != 204 {
+		t.Fatalf("delivery = %d", code)
+	}
+	if code := e.do(approverPAT, "POST", fmt.Sprintf("/v1/invoices/%d/approve", inv.ID), nil, nil); code != 403 {
+		t.Fatalf("a delegate's approval for the requester was accepted: %d", code)
+	}
+}
+
 func TestRejectedAndEditedInvoicesAreNotApproved(t *testing.T) {
 	e, core := approvalEnv(t)
 	inv := draft(t, e)
