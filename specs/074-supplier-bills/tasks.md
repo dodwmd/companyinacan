@@ -6,7 +6,7 @@
 - [x] REST API, OpenAPI, web UI, route contract
 - [x] Erasure, retention, audit, manifest
 - [x] Tests; `docs/finance.md`, `docs/status.md`
-- [ ] After `specs/070` merges: chain `approver|owner`, consider the approval queue
+- [x] Use the approval queue and chain of `specs/070`
 - [ ] After `specs/071` (`can export`) merges: classify the `bills` table in `core/modbackup/exportspec.go`
 - [ ] Ledger posting for bills and their payments
 - [ ] Compose end-to-end and browser coverage

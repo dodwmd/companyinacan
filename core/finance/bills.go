@@ -4,7 +4,7 @@ package finance
 // to a purchase order where there is one, approved, and then recorded as paid. Nothing here moves money.
 //
 // Approval. Standalone, a finance.approve holder who neither created nor edited the bill approves it.
-// With can-core, only can-core's approval engine does (billapprovals.go).
+// With can-core, can-core's approval engine decides (billapprovals.go).
 
 import (
 	"context"
@@ -13,9 +13,12 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 	"unicode"
+
+	"github.com/dodwmd/companyinacan/core/modapproval"
 )
 
 // Bill statuses.
@@ -71,7 +74,8 @@ type Bill struct {
 	// SimilarBills are other live bills of the vendor with the same date, currency and total under
 	// another number: worth a look before approving.
 	SimilarBills []int64 `json:"similar_bills,omitempty"`
-	// Approval is where the current version stands with can-core: "", pending, approved or rejected.
+	// Approval is where a draft stands with can-core: "" or a modapproval status (queued, pending, refused,
+	// and approved or rejected for a decision not applied).
 	Approval string `json:"approval,omitempty"`
 	editors  []string
 }
@@ -268,9 +272,12 @@ func (s *Store) billDetail(ctx context.Context, q dbq, a *Principal, b *Bill) er
 		}
 	}
 	if b.Status == BillDraft {
-		err := q.QueryRowContext(ctx, `SELECT status FROM core_approvals WHERE ref = ? AND version = ?`, billRef(b.ID), b.Version).Scan(&b.Approval)
-		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		row, found, err := modapproval.Get(ctx, q, apBill, strconv.FormatInt(b.ID, 10))
+		if err != nil {
 			return err
+		}
+		if found && row.Version == b.Version {
+			b.Approval = row.Status
 		}
 	}
 	return nil
@@ -610,12 +617,15 @@ func (s *Store) UpdateBill(ctx context.Context, a *Principal, id int64, ifMatch 
 	if !a.Can(PermWrite) {
 		return nil, ErrForbidden
 	}
-	out, err := s.withBill(ctx, a, id, ifMatch, func(tx *sql.Tx, b *Bill) error {
+	return s.withBill(ctx, a, id, ifMatch, func(tx *sql.Tx, b *Bill) error {
 		if b.Status != BillDraft {
 			return fmt.Errorf("%w: only a draft bill can be edited (it is %s)", ErrConflict, b.Status)
 		}
 		p, err := s.priceBill(ctx, tx, a, in, id)
 		if err != nil {
+			return err
+		}
+		if err := s.withdrawDecision(ctx, tx, apBill, id); err != nil { // asked about the old content
 			return err
 		}
 		editors := b.editors
@@ -633,10 +643,6 @@ func (s *Store) UpdateBill(ctx context.Context, a *Principal, id int64, ifMatch 
 		}
 		return s.audit(ctx, tx, a.Subject, "bill.update", fmt.Sprint(id), map[string]any{"total_minor": p.total, "currency": p.currency})
 	})
-	if err == nil {
-		s.withdrawBillApproval(ctx, id)
-	}
-	return out, err
 }
 
 // applyBillApproval approves a draft. The caller has authorised it.
@@ -666,21 +672,23 @@ func (s *Store) applyBillApproval(ctx context.Context, tx dbq, b *Bill, by strin
 	return s.audit(ctx, tx, by, "bill.approve", fmt.Sprint(b.ID), map[string]any{"total_minor": b.TotalMinor, "currency": b.Currency})
 }
 
-// ApproveBill approves a draft on an installation without can-core: finance.approve, and nobody who
-// created or edited the bill. With can-core the decision belongs to the approval engine.
+// ApproveBill approves a draft: finance.approve, and nobody who created or edited the bill. With can-core
+// it works only for a bill the engine has approved and finance could not apply then.
 func (s *Store) ApproveBill(ctx context.Context, a *Principal, id int64, ifMatch *int64) (*Bill, error) {
 	return s.withBill(ctx, a, id, ifMatch, func(tx *sql.Tx, b *Bill) error {
-		req := ApprovalRequest{Kind: "bill", Ref: billRef(b.ID), Version: b.Version}
-		if err := s.authorizeApproval(withTx(ctx, tx), a, req, append([]string{b.CreatedBy}, b.editors...)...); err != nil {
+		if err := s.authorizeApproval(withTx(ctx, tx), a, ApprovalRequest{Kind: apBill}, b.involved()...); err != nil {
 			return err
-		}
-		if s.core != nil {
-			return ErrBillDecidedInCore
 		}
 		if b.Status != BillDraft {
 			return fmt.Errorf("%w: the bill is %s", ErrConflict, b.Status)
 		}
-		return s.applyBillApproval(ctx, tx, b, a.Subject)
+		if err := s.engineAllows(ctx, tx, apBill, id, b.Version, a, true); err != nil {
+			return err
+		}
+		if err := s.applyBillApproval(ctx, tx, b, a.Subject); err != nil {
+			return err
+		}
+		return s.withdrawDecision(ctx, tx, apBill, id)
 	})
 }
 
@@ -724,6 +732,9 @@ func (s *Store) cancelBill(ctx context.Context, a *Principal, id int64, ifMatch 
 		if b.Status != from {
 			return fmt.Errorf("%w: the bill is %s", ErrConflict, b.Status)
 		}
+		if err := s.withdrawDecision(ctx, tx, apBill, id); err != nil {
+			return err
+		}
 		now := ts(s.now())
 		if _, err := tx.ExecContext(ctx, `UPDATE bills SET status='cancelled', cancelled_by=?, cancelled_at=?, cancel_reason=?, version=version+1, updated_at=? WHERE id=?`,
 			a.Subject, now, reason, now, id); err != nil {
@@ -739,11 +750,7 @@ func (s *Store) CancelBill(ctx context.Context, a *Principal, id int64, ifMatch 
 	if !a.Can(PermWrite) {
 		return nil, ErrForbidden
 	}
-	out, err := s.cancelBill(ctx, a, id, ifMatch, reason, BillDraft, "bill.cancel")
-	if err == nil {
-		s.withdrawBillApproval(ctx, id)
-	}
-	return out, err
+	return s.cancelBill(ctx, a, id, ifMatch, reason, BillDraft, "bill.cancel")
 }
 
 // VoidBill withdraws an approved, unpaid bill (finance.approve).

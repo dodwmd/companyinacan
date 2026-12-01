@@ -268,14 +268,28 @@ A bill is what a supplier asks to be paid ([specs/074](../specs/074-supplier-bil
 * **Purchase order**: only an approved or received order of the same vendor and currency. The bill shows
   ordered, billed and what is left; billing more is flagged, not refused.
 * **Approve**: with can-core, `POST /v1/bills/{id}/request-approval`, then the decision in the admin UI's
-  approvals inbox approves it (`/approve` answers 409). The default approvers are `finance:approver`;
-  give someone other than the people who record bills that role, or set `approvals:` for `bill` in
-  `company.yaml`. Without can-core, `/approve` with `finance.approve`. Either way, nobody who asked,
-  created or edited the bill approves it.
+  approvals inbox approves it ([Approvals with can-core](#approvals-with-can-core)). Without can-core,
+  `/approve` with `finance.approve`. Either way, nobody who asked, created or edited the bill approves it.
 * **Paid** (`/pay`): a record of a payment made elsewhere. No money is moved.
 * **Due and overdue**: `GET /v1/reports/payables`, or Bills, "Due and overdue".
 
 Bills are **not posted to the ledger**: with automatic posting on, enter them as manual journals.
+
+## Approvals with can-core
+
+Installed with can-core, timesheets, expenses, purchase orders and supplier bills are decided in the
+approvals inbox of the admin UI, not by `finance.approve` here (specs/070-approvals-inbox; standalone nothing changes).
+
+* Submitting a timesheet or expense sends it; a draft purchase order needs **Request approval**
+  (`POST /v1/purchase-orders/{id}/request-approval`). The default approvers are `finance:approver`, else
+  the owners; `company.yaml` `approvals:` replaces that.
+* The decision is applied here: approved or sent back (a purchase order is approved and numbered).
+  Whoever created, edited, submitted or owns the record cannot be the approver.
+* `/approve` answers 409 until can-core has approved; `/reject` answers 409 while the record is in the inbox.
+* **can-core unreachable**: nothing is approved. Submissions are accepted and sent later; a purchase
+  order request answers 503 (and is queued).
+* An approval that cannot be applied (locked period, closed ledger) is kept: after fixing the cause,
+  approve here.
 
 ## Access
 

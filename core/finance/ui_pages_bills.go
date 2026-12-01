@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/dodwmd/companyinacan/core/modapproval"
 	"github.com/dodwmd/companyinacan/core/uikit/session"
 )
 
@@ -254,7 +255,7 @@ func (u *UI) billUpdate(c *uiCtx) error {
 type billData struct {
 	B                        Bill
 	Vendor                   string
-	Engine                   bool // can-core's approval engine decides
+	Engine                   engineView
 	CanEdit, CanRequest      bool
 	CanApprove, ApproveBlock bool
 	CanPay, CanCancel        bool
@@ -277,13 +278,16 @@ func (u *UI) bill(c *uiCtx) error {
 		return err
 	}
 	cp := capsOf(c.p)
-	d := billData{B: *b, Vendor: names[b.VendorID], Engine: u.Store.ApprovalsByCore(), Today: c.today(), Version: b.Version}
+	d := billData{B: *b, Vendor: names[b.VendorID], Today: c.today(), Version: b.Version}
+	if d.Engine, err = u.Store.engineView(c.ctx(), apBill, id, false); err != nil {
+		return err
+	}
 	draft := b.Status == BillDraft
 	d.CanEdit = cp.Write && draft
 	d.CanCancel = cp.Write && draft
-	d.CanRequest = d.Engine && cp.Write && draft && b.Approval != "pending"
-	d.CanApprove = !d.Engine && cp.Approve && draft
-	d.ApproveBlock = d.CanApprove && c.selfMade(append([]string{b.CreatedBy}, b.editors...)...)
+	d.CanRequest = d.Engine.On && cp.Write && draft && (d.Engine.State == "" || d.Engine.State == modapproval.Rejected)
+	d.CanApprove = cp.Approve && draft && d.Engine.MayApprove()
+	d.ApproveBlock = d.CanApprove && c.selfMade(b.involved()...)
 	d.CanPay = cp.Write && b.Status == BillApproved
 	d.CanVoid = cp.Approve && b.Status == BillApproved
 	u.render(c.w, c.r, c, http.StatusOK, "bill.html", "bill.title", d)

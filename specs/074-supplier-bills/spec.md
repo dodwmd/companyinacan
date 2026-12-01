@@ -1,10 +1,10 @@
 # Spec 074: supplier bills (accounts payable) in finance
 
-Status: built. Unit tests with the fake can-core and contract tests. Not run against a real can-core's
-approval engine end to end, not in the compose or browser suites, not on a cluster.
+Status: built. Unit tests with the fake can-core and contract tests. Bill approval is not run against a real
+can-core's approval engine end to end, not in the compose or browser suites, not on a cluster.
 
-**Depends on**: finance basics (`specs/014`), finance web UI (`specs/031`), approvals (`specs/015`),
-module wiring (`specs/016`), finance erasure (`specs/056`). Implements part of `SPEC.md` section 5
+**Depends on**: finance basics (`specs/014`), finance web UI (`specs/031`), approvals (`specs/015`,
+`specs/070`), module wiring (`specs/016`), finance erasure (`specs/056`). Implements part of `SPEC.md` section 5
 ("Receivable and payable (bills) in one module", accounts payable) and the supplier flow of section 4
 (`bill received → approval → paid`).
 
@@ -64,14 +64,16 @@ cover everything.
 
 ## Approval
 
-Follows the shape `specs/070-approvals-inbox` gives purchase orders.
+Bills go the way purchase orders do in `specs/070-approvals-inbox`.
 
-* **With can-core**: `POST /v1/bills/{id}/request-approval` (a signed-in person) opens a request of type
-  `bill`, default chain `approver` (the `finance:approver` role; `company.yaml` `approvals:` replaces
-  it). The signed `approval.decided.v1` event approves the bill. `/approve` always answers 409. A
-  decision is applied only if the bill is still the draft version asked about and names approvers none of
-  whom asked for, created or edited it; otherwise the draft stays, marked rejected, and can be asked
-  again. Editing or cancelling a bill withdraws its pending request (best effort). While can-core cannot be reached the request answers 503 and nothing is approved.
+* **With can-core**: `POST /v1/bills/{id}/request-approval` (`finance.write`) queues a request of type
+  `bill` (`core/modapproval`), default chain `approver|owner` (`company.yaml` `approvals:` replaces it).
+  Everyone who created or edited the bill is sent as `exclude`. The signed `approval.decided.v1` event
+  approves it. finance refuses the decision if any approver, or anyone they decided for, asked for,
+  created or edited the bill, or if none is named; the draft stays, marked rejected. `/approve` answers
+  409 unless the engine approved and finance could not apply it then. Editing or cancelling the bill
+  withdraws the request. While can-core cannot be reached the request answers 503, stays queued and
+  nothing is approved.
 * **Without can-core**: `POST /v1/bills/{id}/approve` by a `finance.approve` holder who neither created
   nor edited the bill. This compares token subjects: it cannot know that two subjects are one person.
 
@@ -88,9 +90,7 @@ ones are kept. Data class `finance-bill`.
 
 ## Migrations
 
-`core/finance/migrations/011_supplier_bills.sql`. Number 010 belongs to `specs/070-approvals-inbox`.
-finance now applies every migration not yet recorded (it compared with the highest number before), so the
-two can merge in either order.
+`core/finance/migrations/011_supplier_bills.sql` (010 is the approval queue of `specs/070-approvals-inbox`).
 
 ## Not built
 
@@ -103,14 +103,6 @@ two can merge in either order.
 * Events (`bill.received.v1` and others in SPEC.md), reminders for due bills, CSV export and import,
   dashboard and business overview figures.
 * Reversing a mistaken "paid" record.
-
-## Follow-ups when `specs/070` is merged
-
-* Give `bill` the default chain `approver|owner`, as purchase orders have (today: with nobody else holding
-  `finance:approver`, the request is refused with 422).
-* Optionally send bill requests through `core/modapproval`'s queue, so that asking while can-core is down
-  queues instead of answering 503, and a lost decision is recovered. Today a decision that is never
-  delivered is requeued from the admin UI, or the bill is edited and asked again.
 
 ## Verification
 

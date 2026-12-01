@@ -112,9 +112,27 @@ func (s *Store) scrubErasures(ctx context.Context) error {
 // eraseBills removes the vendor's bills that were never approved (as drafts of other documents are) and
 // the free text of those that stay as accounting records. Approved and paid bills keep the supplier's
 // number, the lines, the attachment's name and hash, and the name, address and tax id frozen at approval.
-func (s *Store) eraseBills(ctx context.Context, tx dbq, vendorID int64) (int64, error) {
-	if _, err := tx.ExecContext(ctx, `DELETE FROM core_approvals WHERE ref IN (SELECT 'bill:' || id FROM bills WHERE vendor_id = ? AND approved_at IS NULL)`, vendorID); err != nil {
+func (s *Store) eraseBills(ctx context.Context, tx *sql.Tx, vendorID int64) (int64, error) {
+	ids, err := tx.QueryContext(ctx, `SELECT id FROM bills WHERE vendor_id = ? AND approved_at IS NULL`, vendorID)
+	if err != nil {
 		return 0, err
+	}
+	var gone []int64
+	for ids.Next() {
+		var id int64
+		if err := ids.Scan(&id); err != nil {
+			_ = ids.Close()
+			return 0, err
+		}
+		gone = append(gone, id)
+	}
+	if err := errors.Join(ids.Err(), ids.Close()); err != nil {
+		return 0, err
+	}
+	for _, id := range gone {
+		if err := s.withdrawDecision(ctx, tx, apBill, id); err != nil {
+			return 0, err
+		}
 	}
 	res, err := tx.ExecContext(ctx, `DELETE FROM bills WHERE vendor_id = ? AND approved_at IS NULL`, vendorID)
 	if err != nil {

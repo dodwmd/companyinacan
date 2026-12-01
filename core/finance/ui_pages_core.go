@@ -91,6 +91,7 @@ type approvalQueue struct {
 	More        bool
 	Total       int
 	OwnerHidden bool
+	Engine      bool // timesheets, expenses and purchase orders are decided in can-core's inbox
 }
 
 // approvalQueue lists what waits for a decision and that the caller could decide: records the
@@ -98,7 +99,7 @@ type approvalQueue struct {
 // caller's actual work. Each list is bounded.
 func (c *uiCtx) approvalQueue() (*approvalQueue, error) {
 	st, ctx, p := c.u.Store, c.ctx(), c.p
-	q := &approvalQueue{}
+	q := &approvalQueue{Engine: st.pump != nil}
 	invs, next, err := st.ListInvoices(ctx, p, InvoiceFilter{Status: StDraft}, 0, uiPageSize)
 	if err != nil {
 		return nil, err
@@ -139,17 +140,14 @@ func (c *uiCtx) approvalQueue() (*approvalQueue, error) {
 			q.Orders = append(q.Orders, o)
 		}
 	}
-	// With can-core, bills are decided in its approvals inbox, not here.
-	if !st.ApprovalsByCore() {
-		bills, next, err := st.ListBills(ctx, p, BillFilter{Status: BillDraft}, 0, uiPageSize)
-		if err != nil {
-			return nil, err
-		}
-		q.More = q.More || next > 0
-		for _, b := range bills {
-			if !c.selfMade(append([]string{b.CreatedBy}, b.editors...)...) {
-				q.Bills = append(q.Bills, b)
-			}
+	bills, next, err := st.ListBills(ctx, p, BillFilter{Status: BillDraft}, 0, uiPageSize)
+	if err != nil {
+		return nil, err
+	}
+	q.More = q.More || next > 0
+	for _, b := range bills {
+		if !c.selfMade(b.involved()...) {
+			q.Bills = append(q.Bills, b)
 		}
 	}
 	q.Total = len(q.Invoices) + len(q.Timesheets) + len(q.Expenses) + len(q.Orders) + len(q.Bills)

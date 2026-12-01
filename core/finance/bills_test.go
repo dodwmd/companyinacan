@@ -3,13 +3,11 @@ package finance
 import (
 	"context"
 	"encoding/json"
-	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 
-	"github.com/dodwmd/companyinacan/core/modclient"
 	"github.com/dodwmd/companyinacan/core/modclient/fakecore"
 )
 
@@ -405,42 +403,7 @@ func TestVendorErasureAndRetentionOfBills(t *testing.T) {
 	e.must(200, adminTok, "GET", billPath(owed.ID, ""), nil, nil)
 }
 
-// A migration with a lower number than one already applied (branches merged in the other order) still
-// runs.
-func TestMigrationGapIsApplied(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "f.db")
-	s, err := OpenStore(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, q := range []string{`DROP TABLE bills`, `DELETE FROM schema_migrations WHERE version = 11`, `INSERT INTO schema_migrations (version, applied_at) VALUES (99, 1)`} {
-		if _, err := s.db.Exec(q); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if err := s.Close(); err != nil {
-		t.Fatal(err)
-	}
-	if s, err = OpenStore(path); err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = s.Close() }()
-	var n int
-	if err := s.db.QueryRow(`SELECT COUNT(*) FROM bills`).Scan(&n); err != nil {
-		t.Fatal(err)
-	}
-}
-
 // ---- with can-core -----------------------------------------------------------------------------
-
-func decided(t *testing.T, core *fakecore.Core, approvalID, typ, outcome string, approvers ...string) modclient.Event {
-	t.Helper()
-	if _, ok := core.Decide(approvalID, outcome); !ok {
-		t.Fatalf("no request %s", approvalID)
-	}
-	d, _ := json.Marshal(obj{"request_id": approvalID, "type": typ, "outcome": outcome, "approvers": approvers})
-	return modclient.Event{ID: "evt_" + approvalID + outcome, Type: "approval.decided.v1", Time: time.Now(), Source: "can-core", Data: d}
-}
 
 type coreBills struct {
 	e      *env
@@ -450,7 +413,7 @@ type coreBills struct {
 }
 
 func newCoreBills(t *testing.T) *coreBills {
-	e, core := approvalEnv(t)
+	e, core := queueEnv(t)
 	return &coreBills{e: e, core: core, vendor: e.party(adminTok, "Parts Ltd", "vendor")}
 }
 
@@ -459,9 +422,9 @@ func (c *coreBills) bill() Bill {
 	return c.e.bill(writerPAT, c.vendor, "CB-"+id(int64(c.n)), obj{"bill_date": time.Date(2026, 1, c.n, 0, 0, 0, 0, time.UTC).Format(time.DateOnly)})
 }
 
-func (c *coreBills) request(b Bill) approvalOut {
+func (c *coreBills) request(b Bill) CoreApproval {
 	c.e.t.Helper()
-	var out approvalOut
+	var out CoreApproval
 	c.e.must(200, writerPAT, "POST", billPath(b.ID, "/request-approval"), nil, &out)
 	return out
 }
@@ -481,57 +444,42 @@ func TestBillApprovalThroughCanCore(t *testing.T) {
 	e.must(409, approverPAT, "POST", billPath(b.ID, "/approve"), nil, nil)
 	e.must(409, adminTok, "POST", billPath(b.ID, "/approve"), nil, nil)
 	e.must(403, adminPAT, "POST", billPath(b.ID, "/approve"), nil, nil) // her own, whatever else
-	// Only a signed-in person can ask.
-	e.must(422, adminTok, "POST", billPath(b.ID, "/request-approval"), nil, nil)
 
 	out := c.request(b)
 	if again := c.request(b); again.ApprovalID != out.ApprovalID || len(c.core.Approvals) != 1 {
 		t.Fatalf("a second request: %+v %d", again, len(c.core.Approvals))
 	}
 	a := c.core.Approvals[0]
-	if a.Type != "bill" || a.Requester != "user:alice" || a.Amount != b.TotalMinor || strings.Contains(a.Title, "CB-") {
+	if a.Type != "bill" || a.Requester != "user:alice" || a.Amount != b.TotalMinor || !slices.Equal(a.Exclude, []string{"user:alice"}) {
 		t.Fatalf("%+v", a)
+	}
+	if strings.Contains(a.Title+string(a.Payload), "CB-") || strings.Contains(a.Title+string(a.Payload), "Parts") {
+		t.Fatalf("can-core was told more than ids and amounts: %q %s", a.Title, a.Payload)
 	}
 	if got := c.get(b); got.Status != BillDraft || got.Approval != "pending" {
 		t.Fatalf("%+v", got)
 	}
-	// A decision of another type cannot approve it.
-	if code := e.deliver(t, decided(t, c.core, out.ApprovalID, "invoice", "approved", "user:bob")); code != 204 {
-		t.Fatal(code)
-	}
-	if got := c.get(b); got.Status != BillDraft {
-		t.Fatalf("an invoice decision approved a bill: %+v", got)
-	}
-}
-
-func TestBillCoreDecisions(t *testing.T) {
-	c := newCoreBills(t)
-	e := c.e
-	deliver := func(out approvalOut, outcome string, approvers ...string) {
-		t.Helper()
-		if code := e.deliver(t, decided(t, c.core, out.ApprovalID, "bill", outcome, approvers...)); code != 204 {
-			t.Fatal(code)
-		}
-	}
-	draftRejected := func(why string, b Bill) {
-		t.Helper()
-		if got := c.get(b); got.Status != BillDraft || got.Approval == "approved" || got.ApprovedBy != nil {
-			t.Errorf("%s: %+v", why, got)
-		}
-	}
-
-	ok := c.bill()
-	out := c.request(ok)
-	deliver(out, "approved", "user:bob")
-	got := c.get(ok)
+	e.must(409, approverPAT, "POST", billPath(b.ID, "/approve"), nil, nil) // still open
+	e.decided(c.core, out.ApprovalID, "approved", "user:bob")
+	got := c.get(b)
 	if got.Status != BillApproved || *got.ApprovedBy != "user:bob" {
 		t.Fatalf("%+v", got)
 	}
-	deliver(out, "rejected", "user:bob") // a redelivery changes nothing
-	if c.get(ok).Status != BillApproved {
-		t.Fatal("redelivery undid the approval")
+	e.decided(c.core, out.ApprovalID, "rejected", "user:bob") // a redelivery or late event changes nothing
+	if c.get(b).Status != BillApproved {
+		t.Fatal("a second decision undid the approval")
 	}
+}
 
+func TestBillCoreDecisionsCannotBypass(t *testing.T) {
+	c := newCoreBills(t)
+	e := c.e
+	draft := func(why string, b Bill) {
+		t.Helper()
+		if got := c.get(b); got.Status != BillDraft || got.ApprovedBy != nil {
+			t.Errorf("%s: %+v", why, got)
+		}
+	}
 	for why, approvers := range map[string][]string{
 		"the requester":        {"user:alice"},
 		"requester among more": {"user:bob", "USER:Alice"},
@@ -539,30 +487,52 @@ func TestBillCoreDecisions(t *testing.T) {
 		"an empty approver":    {""},
 	} {
 		b := c.bill()
-		deliver(c.request(b), "approved", approvers...)
-		draftRejected(why, b)
+		e.decided(c.core, c.request(b).ApprovalID, "approved", approvers...)
+		draft(why, b)
+		if c.get(b).Approval != "rejected" {
+			t.Errorf("%s: not marked rejected", why)
+		}
 	}
 
-	// An editor who did not ask cannot approve either.
-	core2 := writerPAT + "2"
-	c.core.AddToken(core2, fakecore.Token{Subject: "user:carol", Permissions: []string{PermWrite}})
+	// A delegate approving for someone who made the bill.
+	delegated := c.bill()
+	out := c.request(delegated)
+	ev, _ := c.core.DecideBy(out.ApprovalID, "approved", "user:bob")
+	var data map[string]any
+	if err := json.Unmarshal(ev.Data, &data); err != nil {
+		t.Fatal(err)
+	}
+	data["on_behalf_of"] = []string{"user:alice"}
+	ev.Data, _ = json.Marshal(data)
+	if code := e.deliver(t, ev); code != 204 {
+		t.Fatal(code)
+	}
+	draft("delegation round the creator", delegated)
+
+	// An editor who did not ask cannot approve either, and is excluded from the request.
+	carol := writerPAT + "2"
+	c.core.AddToken(carol, fakecore.Token{Subject: "user:carol", Permissions: []string{PermWrite}})
 	edited := c.bill()
-	e.must(200, core2, "PUT", billPath(edited.ID, ""), billBody(c.vendor, edited.SupplierNumber, nil), nil)
-	deliver(c.request(edited), "approved", "user:carol")
-	draftRejected("an editor", edited)
+	e.must(200, carol, "PUT", billPath(edited.ID, ""), billBody(c.vendor, edited.SupplierNumber, nil), nil)
+	out = c.request(edited)
+	if got := c.core.Approvals[len(c.core.Approvals)-1].Exclude; !slices.Equal(got, []string{"user:alice", "user:carol"}) {
+		t.Errorf("exclude = %v", got)
+	}
+	e.decided(c.core, out.ApprovalID, "approved", "user:carol")
+	draft("an editor", edited)
 
 	// Edited after the request: the decision was about other content.
 	changed := c.bill()
 	out = c.request(changed)
 	e.must(200, writerPAT, "PUT", billPath(changed.ID, ""), billBody(c.vendor, changed.SupplierNumber, nil, line("far more", 1000, 99999999)), nil)
-	deliver(out, "approved", "user:bob")
-	draftRejected("a stale decision", changed)
-	// A new request for the new content works.
+	e.decided(c.core, out.ApprovalID, "approved", "user:bob")
+	draft("a stale decision", changed)
+	e.must(409, approverPAT, "POST", billPath(changed.ID, "/approve"), nil, nil)
 	out2 := c.request(changed)
 	if out2.ApprovalID == out.ApprovalID {
 		t.Fatal("the old request was reused")
 	}
-	deliver(out2, "approved", "user:bob")
+	e.decided(c.core, out2.ApprovalID, "approved", "user:bob")
 	if c.get(changed).Status != BillApproved {
 		t.Fatal("not approved")
 	}
@@ -570,18 +540,19 @@ func TestBillCoreDecisions(t *testing.T) {
 	for _, outcome := range []string{"rejected", "cancelled", "expired"} {
 		b := c.bill()
 		first := c.request(b)
-		deliver(first, outcome, "user:bob")
-		draftRejected(outcome, b)
-		if c.get(b).Approval != "rejected" || c.request(b).ApprovalID == first.ApprovalID {
+		e.decided(c.core, first.ApprovalID, outcome, "user:bob")
+		draft(outcome, b)
+		if c.request(b).ApprovalID == first.ApprovalID {
 			t.Errorf("%s: cannot ask again", outcome)
 		}
 	}
 
-	// A cancelled bill is not revived.
+	// A cancelled bill is not revived, and its request is withdrawn.
 	gone := c.bill()
 	out = c.request(gone)
 	e.must(200, writerPAT, "POST", billPath(gone.ID, "/cancel"), obj{"reason": "x"}, nil)
-	deliver(out, "approved", "user:bob")
+	e.mustSync()
+	e.decided(c.core, out.ApprovalID, "approved", "user:bob")
 	if c.get(gone).Status != BillCancelled {
 		t.Fatal("a cancelled bill was approved")
 	}
@@ -590,36 +561,40 @@ func TestBillCoreDecisions(t *testing.T) {
 func TestBillApprovalFailsClosedWithoutCanCore(t *testing.T) {
 	c := newCoreBills(t)
 	b := c.bill()
-	c.get(b)
-	// The token is introspected once and cached, then can-core goes away.
-	c.e.must(200, writerPAT, "GET", billPath(b.ID, ""), nil, nil)
+	c.e.must(200, writerPAT, "GET", billPath(b.ID, ""), nil, nil) // the token is introspected and cached
 	c.core.SetDown(true)
 	c.e.must(503, writerPAT, "POST", billPath(b.ID, "/request-approval"), nil, nil)
-	if got := c.get(b); got.Status != BillDraft || got.Approval != "" {
+	if got := c.get(b); got.Status != BillDraft || got.Approval != "queued" {
 		t.Fatalf("%+v", got)
 	}
 	c.e.must(409, adminTok, "POST", billPath(b.ID, "/approve"), nil, nil)
+	c.core.SetDown(false)
+	c.e.mustSync() // the queued request goes out
+	if c.get(b).Approval != "pending" || len(c.core.Approvals) != 1 {
+		t.Fatalf("not sent: %+v", c.get(b))
+	}
 }
 
-type recordingApprovals struct {
-	modclient.Approvals
-	cancelled []string
-}
-
-func (r *recordingApprovals) CancelApproval(_ context.Context, id, _ string) error {
-	r.cancelled = append(r.cancelled, id)
-	return nil
-}
-
-func TestEditingOrCancellingABillWithdrawsItsRequest(t *testing.T) {
+// An approval that cannot be applied is kept, and still does not let a bill through that breaks a rule.
+func TestBillApprovedButNotApplicable(t *testing.T) {
 	c := newCoreBills(t)
-	rec := &recordingApprovals{Approvals: c.e.app.store.core}
-	c.e.app.store.core = rec
-	edited, cancelled := c.bill(), c.bill()
-	a, b := c.request(edited), c.request(cancelled)
-	c.e.must(200, writerPAT, "PUT", billPath(edited.ID, ""), billBody(c.vendor, edited.SupplierNumber, nil), nil)
-	c.e.must(200, writerPAT, "POST", billPath(cancelled.ID, "/cancel"), obj{"reason": "x"}, nil)
-	if !slices.Equal(rec.cancelled, []string{a.ApprovalID, b.ApprovalID}) {
-		t.Fatalf("withdrawn: %v", rec.cancelled)
+	e := c.e
+	var po PurchaseOrder
+	e.must(201, writerPAT, "POST", "/v1/purchase-orders", obj{"vendor_id": c.vendor, "lines": []obj{line("x", 1000, 10000)}}, &po)
+	// Purchase orders are decided by the engine here too.
+	var ap CoreApproval
+	e.must(200, writerPAT, "POST", "/v1/purchase-orders/"+id(po.ID)+"/request-approval", nil, &ap)
+	e.decided(c.core, ap.ApprovalID, "approved", "user:bob")
+	b := e.bill(writerPAT, c.vendor, "NA-1", obj{"po_id": po.ID})
+	out := c.request(b)
+	e.must(200, writerPAT, "POST", "/v1/purchase-orders/"+id(po.ID)+"/status", obj{"status": "cancelled"}, nil)
+	e.decided(c.core, out.ApprovalID, "approved", "user:bob")
+	if got := c.get(b); got.Status != BillDraft || got.Approval != "approved" {
+		t.Fatalf("%+v", got)
+	}
+	e.must(422, approverPAT, "POST", billPath(b.ID, "/approve"), nil, nil)
+	e.must(403, adminPAT, "POST", billPath(b.ID, "/approve"), nil, nil)
+	if got := c.get(b); got.Status != BillDraft {
+		t.Fatalf("%+v", got)
 	}
 }

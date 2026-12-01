@@ -75,6 +75,14 @@
             "pattern": "^(user|party|channel):[A-Za-z0-9_.@-]{1,64}$"
           }
         },
+        "on_behalf_of": {
+          "type": "array",
+          "maxItems": 50,
+          "items": {
+            "type": "string",
+            "pattern": "^(user|party|channel):[A-Za-z0-9_.@-]{1,64}$"
+          }
+        },
         "decided_at": {
           "type": "string",
           "format": "date-time"

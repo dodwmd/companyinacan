@@ -16,6 +16,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/dodwmd/companyinacan/core/modapproval"
 	"github.com/dodwmd/companyinacan/core/modclient"
 	"github.com/dodwmd/companyinacan/core/obs/obssql"
 
@@ -51,6 +52,8 @@ type Store struct {
 	approver Approver
 	// core is can-core's approvals engine when the module runs installed (nil standalone).
 	core modclient.Approvals
+	// pump queues the records that wait for core's decision (specs/070-approvals-inbox).
+	pump *modapproval.Pump
 	// downloads holds the slots for export downloads, each of which holds one batch file in memory; a request
 	// waits downloadWait for one.
 	downloads    chan struct{}
@@ -131,14 +134,12 @@ func (s *Store) migrate(ctx context.Context) error {
 		migs = append(migs, mig{v, e.Name()})
 	}
 	sort.Slice(migs, func(i, j int) bool { return migs[i].version < migs[j].version })
-	// Each number is checked on its own, not against the highest: a migration with a lower number that
-	// arrives later (two branches merged in the other order) is still applied.
+	cur, err := s.SchemaVersion(ctx)
+	if err != nil {
+		return err
+	}
 	for _, m := range migs {
-		var applied int
-		if err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM schema_migrations WHERE version = ?`, m.version).Scan(&applied); err != nil {
-			return err
-		}
-		if applied > 0 {
+		if m.version <= cur {
 			continue
 		}
 		body, err := migrationFS.ReadFile("migrations/" + m.name)

@@ -130,9 +130,6 @@ func (s *Store) Purge(ctx context.Context, retentionYears, auditDays int) (Purge
 			if err := exec(&rep.Bills, `DELETE FROM bills WHERE status IN ('paid', 'cancelled') AND bill_date < ?`, cutoff); err != nil {
 				return err
 			}
-			if err := exec(&ignore, `DELETE FROM core_approvals WHERE ref LIKE 'bill:%' AND NOT EXISTS (SELECT 1 FROM bills b WHERE core_approvals.ref = 'bill:' || b.id)`); err != nil {
-				return err
-			}
 			if err := exec(&rep.PurchaseOrders, `DELETE FROM purchase_orders WHERE status IN ('received', 'cancelled') AND date(created_at, 'unixepoch') < ?
 				AND NOT EXISTS (SELECT 1 FROM bills b WHERE b.po_id = purchase_orders.id)`, cutoff); err != nil {
 				return err

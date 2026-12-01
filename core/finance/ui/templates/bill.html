@@ -1,8 +1,7 @@
 {{define "content"}}
 <h1>{{t "bill.title"}} {{.Data.B.SupplierNumber}}</h1>
 <p><span class="badge">{{template "billstatus" .Data.B.Status}}</span></p>
-{{if eq .Data.B.Approval "pending"}}<p class="notice" role="status">{{t "bill.approval_pending"}}</p>{{end}}
-{{if eq .Data.B.Approval "rejected"}}<p class="notice" role="status">{{t "bill.approval_rejected"}}</p>{{end}}
+{{if and .Data.Engine.On .Data.Engine.State}}<p class="notice" role="status">{{t (printf "engine.%s" .Data.Engine.State)}}{{if ne .Data.Engine.State "pending"}}{{with .Data.Engine.Note}} ({{.}}){{end}}{{end}}</p>{{end}}
 {{if .Data.B.SimilarBills}}<p class="notice">{{t "bill.similar"}}{{range .Data.B.SimilarBills}} <a href="/bills/{{.}}">{{t "bill.id" .}}</a>{{end}}</p>{{end}}
 {{$cur := .Data.B.Currency}}
 <dl class="facts">
@@ -48,7 +47,7 @@
 </section>
 {{end}}
 {{if .Data.CanEdit}}<p class="actions"><a href="/bills/{{.Data.B.ID}}/edit">{{t "common.edit"}}</a></p>{{end}}
-{{if and .Data.Engine (eq .Data.B.Status "draft")}}<p class="hint">{{t "bill.approval_engine"}}</p>{{end}}
+{{if and .Data.Engine.On (not .Data.Engine.State) (eq .Data.B.Status "draft")}}<p class="hint">{{t "bill.approval_engine"}}</p>{{end}}
 {{if .Data.CanRequest}}
 <form method="post" action="/bills/{{.Data.B.ID}}/request-approval" class="inline">
 {{template "csrf" .}}
