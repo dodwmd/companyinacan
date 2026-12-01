@@ -120,6 +120,12 @@ page twenty times, and peak RSS rose from 16.0 to 17.8 MiB idle.
 adapters alone, and 21.02 MiB with both (locally, same flags: the adapters add 72 KB to 20.95), over the budget of
 21. Its binary budget went from 21 to 22. Memory budgets are unchanged.
 
+**Later: the board and entity web UI** ([specs/075](../../specs/075-board-entity-ui/spec.md)). `can-board`
+went from 12.90 to 15.65 MiB with the same flags (`html/template`, as for equity, and the pages); its binary
+budget went from 14 to 17. Run alone on a developer machine with an empty database, idle `RssAnon` was 4.4 MiB
+before and 4.6 with the UI on (`VmRSS` 15.2 and 17.3), 5.0 after the sign-in page and stylesheet. Not measured
+in a container or with signed-in use; the manifests still declare 20 MB.
+
 ## Tried and not adopted
 
 | Idea | Result |

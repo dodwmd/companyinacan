@@ -1,0 +1,9 @@
+{{define "content"}}
+<h1>{{t "actions.mine"}}</h1>
+{{if .Data.Unlinked}}<p class="notice">{{t "home.unlinked"}}</p>{{end}}
+{{if .Data.List}}<ul class="list">
+{{range .Data.List}}<li><span class="prose">{{.Text}}</span> <a href="/meetings/{{.MeetingID}}">{{t "meeting.title"}}</a> <span class="muted">{{date .DueOn}}</span> <span class="badge">{{label "action" .Status}}</span>
+{{if eq .Status "open"}}<form method="post" action="/actions/{{.ID}}" class="inline">{{template "csrf" $}}<input type="hidden" name="status" value="done"><button type="submit">{{t "actions.done"}}</button></form>
+<form method="post" action="/actions/{{.ID}}" class="inline">{{template "csrf" $}}<input type="hidden" name="status" value="cancelled"><button type="submit">{{t "actions.cancelled"}}</button></form>{{end}}</li>
+{{end}}</ul>{{else}}<p class="muted">{{t "common.none"}}</p>{{end}}
+{{end}}

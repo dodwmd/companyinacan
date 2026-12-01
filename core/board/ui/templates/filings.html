@@ -1,0 +1,8 @@
+{{define "content"}}
+<h1>{{t "filings.title"}}</h1>
+<p>{{t "filings.overdue_count"}} <strong>{{.Data.Overdue}}</strong></p>
+{{if .Data.Rows}}<ul class="list">
+{{range .Data.Rows}}<li><a href="/entities/{{.Filing.EntityID}}/filings/{{.Filing.ID}}">{{.Filing.Name}}</a> <span>{{.Entity}}</span> <span>{{t "filings.due"}} {{date .Filing.DueOn}}</span>{{if .Filing.Overdue}} <span class="badge error">{{t "filings.overdue"}}</span>{{else}} <span class="muted">{{t "filings.in_days"}} {{.Filing.DaysUntil}}</span>{{end}}</li>
+{{end}}</ul>{{else}}<p class="muted">{{t "filings.none"}}</p>{{end}}
+<p class="hint">{{t "filings.advice"}}</p>
+{{end}}

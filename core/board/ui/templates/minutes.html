@@ -1,0 +1,29 @@
+{{define "content"}}
+{{$d := .Data}}{{$m := .Data.Minutes}}
+<h1>{{t "minutes.title"}}</h1>
+<p><a href="/meetings/{{$d.Meeting.ID}}">{{$d.Meeting.Title}}</a></p>
+<dl class="facts">
+<dt>{{t "minutes.version"}}</dt><dd>{{$m.Version}}</dd>
+<dt>{{t "common.status"}}</dt><dd><span class="badge">{{label "minstatus" $m.Status}}</span></dd>
+{{if $m.ApprovedOn}}<dt>{{t "minutes.approved_on"}}</dt><dd>{{date $m.ApprovedOn}}</dd>{{end}}
+</dl>
+{{if $m.ContentHidden}}<p class="muted">{{t "common.withheld"}}</p>{{else}}<div class="prose card">{{$m.Content}}</div>{{end}}
+{{if $d.Caps.Edit}}
+<h2>{{t "minutes.edit"}}</h2>
+<form method="post" action="/minutes/{{$m.ID}}" class="card">
+{{template "csrf" .}}
+<p><label for="content">{{t "minutes.content"}}</label><textarea id="content" name="content" rows="14" required maxlength="200000">{{$m.Content}}</textarea></p>
+<p><button type="submit">{{t "common.save"}}</button></p>
+</form>
+{{end}}
+{{if $d.Caps.Approve}}
+<h2>{{t "minutes.approve"}}</h2>
+<form method="post" action="/minutes/{{$m.ID}}/approve" class="card">
+{{template "csrf" .}}
+<input type="hidden" name="shown" value="{{$d.Shown}}">
+<p>{{t "minutes.approve_what"}}</p>
+{{template "stepup" (su . "approve")}}
+<p><button type="submit">{{t "minutes.approve"}}</button></p>
+</form>
+{{end}}
+{{end}}

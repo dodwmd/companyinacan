@@ -1,0 +1,69 @@
+{{define "content"}}
+{{$d := .Data}}{{$r := .Data.R}}
+<h1>{{if $r.Title}}{{$r.Title}}{{else}}{{t "res.title"}}{{end}}</h1>
+<p><a href="/bodies/{{$d.Body.ID}}">{{$d.Body.Name}}</a>{{if $r.MeetingID}} · <a href="/meetings/{{$r.MeetingID}}">{{t "meeting.title"}}</a>{{end}}</p>
+<dl class="facts">
+<dt>{{t "common.status"}}</dt><dd><span class="badge">{{label "rstatus" $r.Status}}</span></dd>
+<dt>{{t "common.kind"}}</dt><dd>{{label "rkind" $r.Kind}}{{if $r.SecretBallot}}, {{t "res.secret"}}{{end}}</dd>
+<dt>{{t "body.pass"}}</dt><dd>{{$r.PassNum}}/{{$r.PassDen}} {{if $r.PassInclusive}}{{t "body.inclusive"}}{{else}}{{t "body.strict"}}{{end}}</dd>
+{{if $r.ConsentDeadline}}<dt>{{t "res.deadline"}}</dt><dd>{{date $r.ConsentDeadline}}</dd>{{end}}
+{{if $r.ExternalType}}<dt>{{t "res.external"}}</dt><dd>{{$r.ExternalType}} <code>{{$r.ExternalRef}}</code></dd>{{end}}
+{{if $r.Eligible}}<dt>{{t "res.eligible"}}</dt><dd>{{$r.Eligible}}</dd>{{end}}
+{{if $r.QuorumRequired}}<dt>{{t "body.quorum"}}</dt><dd>{{t "quorum.present"}} {{$r.QuorumPresent}}, {{t "quorum.required"}} {{$r.QuorumRequired}}</dd>{{end}}
+{{with $r.Result}}<dt>{{t "res.result"}}</dt><dd>{{t "vote.for"}} {{.For}}, {{t "vote.against"}} {{.Against}}, {{t "vote.abstain"}} {{.Abstain}} ({{label "reason" .Reason}})</dd>{{end}}
+{{if $r.WithdrawReason}}<dt>{{t "res.withdraw_reason"}}</dt><dd>{{$r.WithdrawReason}}</dd>{{end}}
+<dt>{{t "common.id"}}</dt><dd><code>{{$r.ID}}</code></dd>
+</dl>
+{{if $r.TextWithheld}}<p class="muted">{{t "common.withheld"}}</p>{{else}}<div class="prose card">{{$r.Text}}</div>{{end}}
+{{if $r.Voted}}<p class="notice">{{t "res.you_voted"}}</p>{{end}}
+{{if $r.Conflicts}}<h2>{{t "conflicts.title"}}</h2>
+<ul class="list">{{range $r.Conflicts}}<li><code>{{.PersonID}}</code> <span class="badge">{{label "treatment" .Treatment}}</span> <span class="prose">{{.Nature}}</span></li>{{end}}</ul>{{end}}
+{{if $d.ShowVotes}}<h2>{{t "votes.title"}}</h2>
+{{if $d.Votes}}<ul class="list">{{range $d.Votes}}<li><code>{{.PersonID}}</code> <span class="badge">{{label "vote" .Choice}}</span> <span class="muted">{{date .CastOn}} {{.SignatureRef}}</span></li>{{end}}</ul>{{else}}<p class="muted">{{t "common.none"}}</p>{{end}}{{end}}
+{{if and $d.Caps.Vote (not $r.Voted)}}
+<h2>{{if $d.Consent}}{{t "vote.sign"}}{{else}}{{t "vote.cast"}}{{end}}</h2>
+<form method="post" action="/resolutions/{{$r.ID}}/vote" class="card">
+{{template "csrf" .}}
+<fieldset><legend>{{t "vote.choice"}}</legend>
+<p><input id="v_for" type="radio" name="choice" value="for" required> <label for="v_for" class="check">{{t "vote.for"}}</label></p>
+<p><input id="v_against" type="radio" name="choice" value="against"> <label for="v_against" class="check">{{t "vote.against"}}</label></p>
+{{if not $d.Consent}}<p><input id="v_abstain" type="radio" name="choice" value="abstain"> <label for="v_abstain" class="check">{{t "vote.abstain"}}</label></p>{{end}}
+</fieldset>
+{{if $d.Consent}}<p><label for="signature_ref">{{t "vote.signature"}}</label><input id="signature_ref" name="signature_ref" required maxlength="128" autocomplete="off"></p>{{end}}
+{{template "stepup" (su . "vote")}}
+<p><button type="submit">{{t "vote.send"}}</button></p>
+</form>
+{{end}}
+{{if $d.Caps.Edit}}
+<h2>{{t "res.amend"}}</h2>
+<form method="post" action="/resolutions/{{$r.ID}}/amend" class="card">
+{{template "csrf" .}}
+<p><label for="title">{{t "common.title"}}</label><input id="title" name="title" required maxlength="200" value="{{$r.Title}}" autocomplete="off"></p>
+<p><label for="text">{{t "res.text"}}</label><textarea id="text" name="text" rows="8" required maxlength="20000">{{$r.Text}}</textarea></p>
+{{if not $d.Consent}}<p><label for="meeting_id">{{t "res.meeting"}}</label><select id="meeting_id" name="meeting_id"><option value="">{{t "res.keep_meeting"}}</option>{{range $d.Meetings}}{{if eq .Status "scheduled"}}<option value="{{.ID}}">{{.Title}} {{date .StartsOn}}</option>{{end}}{{end}}</select></p>{{end}}
+<p><button type="submit">{{t "res.amend"}}</button></p>
+</form>
+{{if eq $r.Status "draft"}}<form method="post" action="/resolutions/{{$r.ID}}/propose" class="card">{{template "csrf" .}}<p><button type="submit">{{t "res.propose"}}</button></p></form>{{end}}
+{{end}}
+{{if $d.Caps.Declare}}
+<h2>{{t "conflicts.declare"}}</h2>
+<form method="post" action="/resolutions/{{$r.ID}}/conflicts" class="card">
+{{template "csrf" .}}
+{{if $d.Caps.DeclareForOthers}}<p><label for="person_id">{{t "common.person_id"}}</label><select id="person_id" name="person_id">{{range $d.Members}}<option value="{{.PersonID}}">{{.PersonID}} {{label "role" .Role}}</option>{{end}}</select></p>{{end}}
+<p><label for="treatment">{{t "conflicts.treatment"}}</label><select id="treatment" name="treatment">{{range opts "recuse" "abstain" "disclosed"}}<option value="{{.}}">{{label "treatment" .}}</option>{{end}}</select></p>
+<p><label for="nature">{{t "conflicts.nature"}}</label><textarea id="nature" name="nature" rows="3" maxlength="1000"></textarea></p>
+<p><button type="submit">{{t "conflicts.declare"}}</button></p>
+</form>
+{{end}}
+{{if $d.Caps.Open}}<h2>{{t "res.open"}}</h2>
+<form method="post" action="/resolutions/{{$r.ID}}/open-vote" class="card">{{template "csrf" .}}<p>{{t "res.open_what"}}</p><p><button type="submit">{{t "res.open"}}</button></p></form>{{end}}
+{{if $d.Caps.Close}}<h2>{{t "res.close"}}</h2>
+<form method="post" action="/resolutions/{{$r.ID}}/close" class="card">{{template "csrf" .}}<p>{{t "res.close_what"}}</p>
+{{template "stepup" (su . "close")}}
+<p><button type="submit">{{t "res.close"}}</button></p></form>{{end}}
+{{if $d.Caps.Withdraw}}<h2>{{t "res.withdraw"}}</h2>
+<form method="post" action="/resolutions/{{$r.ID}}/withdraw" class="card">{{template "csrf" .}}
+<p><label for="reason">{{t "res.withdraw_reason"}}</label><textarea id="reason" name="reason" rows="2" maxlength="1000"{{if $d.Voting}} required{{end}}></textarea></p>
+{{template "stepup" (su . "withdraw")}}
+<p><button type="submit">{{t "res.withdraw"}}</button></p></form>{{end}}
+{{end}}

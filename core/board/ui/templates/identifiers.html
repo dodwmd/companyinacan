@@ -1,0 +1,9 @@
+{{define "content"}}
+<h1>{{t "ids.title"}}</h1>
+<p><a href="/entities/{{.Data.Entity.ID}}">{{.Data.Entity.Name}}</a></p>
+<dl class="facts">
+<dt>{{t "ids.registration"}}</dt><dd>{{.Data.IDs.RegNumber}}</dd>
+<dt>{{t "ids.tax"}}</dt><dd>{{.Data.IDs.TaxID}}</dd>
+</dl>
+<p class="hint">{{t "ids.audited"}}</p>
+{{end}}

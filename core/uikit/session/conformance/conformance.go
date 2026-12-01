@@ -62,6 +62,8 @@ type Module struct {
 	// StepUp is set for a module with irreversible actions: it prepares one as the signed-in
 	// administrator and returns where to post it and with what (without the token).
 	StepUp func(t *testing.T, e *Env, b *Browser) (path string, form url.Values)
+	// StepUpStatus is the answer to a confirmed one: 200 (0) or a redirect.
+	StepUpStatus int
 }
 
 const (
@@ -696,6 +698,10 @@ func Run(t *testing.T, m Module) {
 	if m.StepUp == nil {
 		return
 	}
+	confirmed := m.StepUpStatus
+	if confirmed == 0 {
+		confirmed = http.StatusOK
+	}
 
 	t.Run("step-up with a revoked token", func(t *testing.T) {
 		s := start(t, &m, false)
@@ -718,7 +724,7 @@ func Run(t *testing.T, m Module) {
 		b.MustLogin(fresh)
 		form.Set("csrf", b.CSRF("/"))
 		form.Set("token", fresh)
-		want(t, "with a valid token", b.Do("POST", path, form), http.StatusOK)
+		want(t, "with a valid token", b.Do("POST", path, form), confirmed)
 	})
 
 	t.Run("step-up of a ticket session", func(t *testing.T) {
@@ -747,7 +753,7 @@ func Run(t *testing.T, m Module) {
 					tc.after(s)
 				}
 				w := b.Do("POST", path, form)
-				if tc.ok != (w.Code == http.StatusOK) || (!tc.ok && w.Code < 300) {
+				if tc.ok != (w.Code == confirmed) || (!tc.ok && w.Code < 400) {
 					t.Errorf("status %d: %.300s", w.Code, w.Body)
 				}
 			})

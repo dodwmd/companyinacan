@@ -13,8 +13,8 @@ that is implemented. An obligation is a name, an authority label, a first due da
 points that the operator enters. Compliance with company law and data-protection law is the operator's
 responsibility.
 
-**Status: experimental** (offline-tested; can-core installs the chart and CI waits for Ready on k3d; no admin
-UI). can-core runs `entity` as its own instance of the binary, with its own database and keyring: rules that
+**Status: experimental** (offline-tested; can-core installs the chart and CI waits for Ready on k3d; a web UI
+that is off by default, [board.md](board.md#web-ui)). can-core runs `entity` as its own instance of the binary, with its own database and keyring: rules that
 need board membership (a director or officer of a body tied to the entity) find no bodies there and deny.
 
 ## What it holds
@@ -136,7 +136,9 @@ than the configured period ago (`entity-person`, default 7y), except for people 
 - Register entries cannot be edited, removed or have their dates changed: that is the point; corrections are new
   entries.
 - Attestation is not required for an entry to take effect in a view.
-- No admin UI, no document storage (references only), no import of existing registers, no PDF output.
+- A web UI that is off by default ([board.md](board.md#web-ui) has it and its sign-in limits). It has no CSV
+  export, no search and no pages for erasure or legal hold; those stay API-only.
+- No document storage (references only), no import of existing registers, no PDF output.
 - The `entity` manifest shares a release with `board`; can-core cannot deploy two manifests as one release yet.
 - Not verified on a cluster.
 
