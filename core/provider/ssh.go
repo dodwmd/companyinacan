@@ -138,7 +138,8 @@ func (p *SSH) Create(ctx context.Context, spec Spec, st *Store, out io.Writer) e
 		log, err := r.Run(ctx, "bash "+bootstrapPath)
 		fmt.Fprint(out, indent(p.deps.Redactor.Redact(log)))
 		if err != nil {
-			return p.deps.Redactor.Err(fmt.Errorf("bootstrap failed: %w", err))
+			// Redacted before a line is picked and cut, so no part of a secret survives the cut.
+			return p.deps.Redactor.Err(bootstrapError(p.deps.Redactor.Redact(log), err))
 		}
 	}
 	return st.Mutate(func(s *State) error {
@@ -146,6 +147,47 @@ func (p *SSH) Create(ctx context.Context, spec Spec, st *Store, out io.Writer) e
 		s.Mark("ssh.bootstrap", st.Time())
 		return nil
 	})
+}
+
+// maxCause bounds the remote output line repeated in a bootstrap error.
+const maxCause = 300
+
+// bootstrapError names the step the bootstrap script stopped in and what it said about why. The
+// exit status alone ("ssh host: exit status 1") says neither, and the error line is often all
+// that reaches a report or a bug report. The cause is the last line marked as an error (by the
+// script or the k3s installer), else the last line of output (apt, ufw, systemctl, ssh).
+func bootstrapError(log string, err error) error {
+	var step, marked, last string
+	for _, l := range strings.Split(log, "\n") {
+		l = strings.TrimSpace(l)
+		if l == "" {
+			continue
+		}
+		if s, ok := strings.CutPrefix(l, "CAN_STEP: "); ok {
+			step = s
+			continue
+		}
+		last = l
+		// The installer's own message says more than the script's summary of it, which follows.
+		if strings.HasPrefix(l, "[ERROR]") || (strings.HasPrefix(l, "CAN_ERROR:") && !strings.HasPrefix(marked, "[ERROR]")) {
+			marked = l
+		}
+	}
+	cause := marked
+	if cause == "" {
+		cause = last
+	}
+	if len(cause) > maxCause {
+		cause = strings.ToValidUTF8(cause[:maxCause], "") + "..."
+	}
+	where := ""
+	if step != "" {
+		where = " at step " + step
+	}
+	if cause != "" {
+		cause = ": " + cause
+	}
+	return fmt.Errorf("bootstrap failed%s (bash %s): %w%s", where, bootstrapPath, err, cause)
 }
 
 // Destroy implements Provider: uninstall k3s and can state, leave the box.
