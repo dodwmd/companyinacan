@@ -60,6 +60,8 @@ POST /v1/approvals            Idempotency-Key: <your key>
 | `grant` | equity (directory mode) | `board\|owner` | on submit | recorded; a board member then approves in equity |
 | `exercise` | equity (directory mode) | `finance\|owner` | on request | applied in equity |
 | `requisition` | jobs | `admin` | "request approval" | applied in jobs |
+| `privileged-access` | provisioning | `admin` | a run reaches a step that grants a privileged group or creates an account on a privileged connector | applied in provisioning |
+| `privileged-leaver` | provisioning | `admin` | a run reaches the deletion of the account of a privileged leaver, or of one on a privileged connector (removing access is never held back) | applied in provisioning |
 
 A default chain entry `a|b|c` is a step for `a`; `b` and `c` are its fallback, used when nobody but the
 requester could act for `a`. `owner` names the built-in role. The provider of `directory` (and nobody

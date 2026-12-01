@@ -14,7 +14,8 @@ category: governance
 # 0.2.0: the shared can-board image publishes events through can-core (specs/060-reminders).
 # 0.3.0: the web UI (specs/075-board-entity-ui).
 # 0.4.0: the directory link (specs/077-board-directory-link).
-version: 0.4.0
+# 0.5.0: canpat_ tokens never go to external introspection.
+version: 0.5.0
 # experimental: unit-, contract- and race-tested offline. The chart installs through can-core, which
 # generates the keyring and tokens (CI only waits for Ready on k3d). A server-rendered web UI
 # (specs/075-board-entity-ui) ships in the same binary, off by default (ui.enabled), routed only with

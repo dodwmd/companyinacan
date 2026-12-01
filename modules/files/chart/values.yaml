@@ -6,7 +6,7 @@
 # environment and are NOT generated: see modules/files/chart/README.md.
 image:
   repository: ghcr.io/dodwmd/can-files
-  tag: 0.1.0
+  tag: 0.2.0
   # Pinned by digest at release time; `make release-check` fails while this placeholder remains.
   digest: sha256:REPLACE_WITH_DIGEST
   pullPolicy: IfNotPresent

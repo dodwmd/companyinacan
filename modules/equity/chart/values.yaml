@@ -5,7 +5,7 @@
 # company.yaml modules.equity.expose.ui.
 image:
   repository: ghcr.io/dodwmd/can-equity
-  tag: 0.5.0
+  tag: 0.6.0
   # Set to a sha256 digest at release time; empty = the tag.
   digest: ""
   pullPolicy: IfNotPresent
