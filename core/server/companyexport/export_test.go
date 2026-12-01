@@ -173,11 +173,13 @@ func TestExportOfTheWholeCompany(t *testing.T) {
 	if status["forms"] != StatusExported || status["work"] != StatusNoData || status["wiki"] != StatusNotExported {
 		t.Fatalf("%v", status)
 	}
-	if len(m.Warnings) != 1 || !strings.Contains(m.Warnings[0], "wiki is NOT in this export") || m.Partial {
+	// "work" found no data: that is said too, since a wrong database path looks the same.
+	if len(m.Warnings) != 2 || !strings.Contains(m.Warnings[0], "wiki is NOT in this export") ||
+		!strings.Contains(m.Warnings[1], "module work: nothing of it is in this export") || m.Partial {
 		t.Fatalf("%+v", m)
 	}
 	// A module without an export does not fail the export, but the export is not complete and
-	// says what it lacks, in the manifest and in the first file.
+	// says what it lacks, in the manifest and in the README.
 	var inFile Manifest
 	must(t, json.Unmarshal([]byte(files["manifest.json"]), &inFile))
 	if inFile.Complete || inFile.IncludeSealed || len(inFile.NotIncluded) != 1 || inFile.NotIncluded[0].ID != "wiki" ||
@@ -214,6 +216,21 @@ func TestExportWithNothingMissing(t *testing.T) {
 type allExportable struct{ *runner }
 
 func (allExportable) Exportable(context.Context, string) error { return nil }
+
+// What only the export itself finds out to be missing is in the README as well as the manifest.
+func TestReadmeAgreesWithTheManifest(t *testing.T) {
+	f := newFixture(t)
+	f.s.Hooks = allExportable{f.r} // the check beforehand does not see that wiki has no export
+	archive, m, err := f.export(t, Options{})
+	must(t, err)
+	files, order := read(t, archive)
+	if m.Complete || !strings.HasPrefix(files["README.txt"], "THIS EXPORT DOES NOT HOLD EVERYTHING") || !strings.Contains(files["README.txt"], "  wiki: ") {
+		t.Fatalf("complete=%v\n%s", m.Complete, files["README.txt"])
+	}
+	if order[len(order)-2] != "README.txt" || order[len(order)-1] != "manifest.json" {
+		t.Error(order)
+	}
+}
 
 func TestPreviewNamesWhatWouldBeMissing(t *testing.T) {
 	f := newFixture(t)

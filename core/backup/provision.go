@@ -18,7 +18,7 @@ var ResticSHA256 = map[string]string{
 // the pinned release when missing or older. It exits non-zero (CAN_NO_RESTIC) if it cannot.
 // A failed download is tried again a bounded number of times: GitHub release downloads fail now
 // and then with statuses (618 for one) that `curl --retry` does not treat as transient. A wrong
-// checksum is never retried.
+// checksum is never retried, nor is a client error (4xx) other than 408 and 429.
 func HostToolsScript(dest string) string {
 	return fmt.Sprintf(`set -eu
 if ! command -v sqlite3 >/dev/null 2>&1 || ! command -v bzip2 >/dev/null 2>&1; then
@@ -39,7 +39,11 @@ esac
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 n=1
-until curl -fsSL -o "$tmp/restic.bz2" "https://github.com/restic/restic/releases/download/v%[2]s/restic_%[2]s_linux_$arch.bz2"; do
+until status=$(curl -fsSL -o "$tmp/restic.bz2" -w '%%{http_code}' "https://github.com/restic/restic/releases/download/v%[2]s/restic_%[2]s_linux_$arch.bz2"); do
+  case "$status" in
+    408|429) ;;
+    4[0-9][0-9]) echo "CAN_NO_RESTIC: download of restic %[2]s failed with HTTP status $status" >&2; exit 4 ;;
+  esac
   [ "$n" -lt 5 ] || { echo "CAN_NO_RESTIC: download of restic %[2]s failed $n times" >&2; exit 4; }
   echo "restic download failed (attempt $n of 5), retrying in $((n * n * 5))s" >&2
   sleep $((n * n * 5))

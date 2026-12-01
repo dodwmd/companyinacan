@@ -132,7 +132,7 @@ func runPod(ns, name string, args ...string) (string, error) {
 		return out, err
 	}
 	defer func() { _, _ = kubectl("-n", ns, "delete", "pod", name, "--now", "--ignore-not-found") }()
-	for deadline := time.Now().Add(2 * time.Minute); ; time.Sleep(time.Second) {
+	for deadline := time.Now().Add(probeDeadline); ; time.Sleep(time.Second) {
 		phase, err := kubectl("-n", ns, "get", "pod", name, "-o", "jsonpath={.status.phase}")
 		if err == nil && (phase == "Succeeded" || phase == "Failed") {
 			out, err := kubectl("-n", ns, "logs", name)

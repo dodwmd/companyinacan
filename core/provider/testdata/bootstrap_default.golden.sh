@@ -19,7 +19,8 @@ step() { echo "CAN_STEP: $1"; }
 warn() { echo "CAN_WARN: $1"; }
 
 # Release downloads fail now and then, also with statuses (618 for one) that "curl --retry" does
-# not treat as transient, so each download gets a few attempts, with growing pauses.
+# not treat as transient, so each download gets a few attempts, with growing pauses. A client
+# error (4xx) will not change by asking again, except a request timeout (408) or a rate limit (429).
 DOWNLOAD_ATTEMPTS=5
 backoff() { # backoff ATTEMPT WHAT
   local pause=$(($1 * $1 * 5))
@@ -27,8 +28,15 @@ backoff() { # backoff ATTEMPT WHAT
   sleep "$pause"
 }
 download() { # download DEST URL WHAT
-  local n=1
-  until curl -fsSL -o "$1" "$2"; do
+  local n=1 status
+  until status=$(curl -fsSL -o "$1" -w '%{http_code}' "$2"); do
+    case "$status" in
+      408 | 429) ;;
+      4[0-9][0-9])
+        echo "CAN_ERROR: download of $3 failed with HTTP status ${status}" >&2
+        return 1
+        ;;
+    esac
     if [ "$n" -ge "$DOWNLOAD_ATTEMPTS" ]; then
       echo "CAN_ERROR: download of $3 failed ${n} times" >&2
       return 1

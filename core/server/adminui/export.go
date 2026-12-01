@@ -36,6 +36,8 @@ type exportData struct {
 	// Last is the last export since can-core started; LastAt its time.
 	Last   *companyexport.Result
 	LastAt string
+	// Since are the modules installed after Last.
+	Since []string
 }
 
 func (s *Server) exportNav(r *http.Request, sc *sessionCtx, active string) []navItem {
@@ -57,6 +59,9 @@ func (s *Server) renderExport(w http.ResponseWriter, r *http.Request, sc *sessio
 	d.Missing, d.Unchecked = missing, err != nil
 	if last := s.Export.Last(); last != nil {
 		d.Last, d.LastAt = last, last.At.UTC().Format("2006-01-02 15:04 MST")
+		if d.Since, err = s.Export.InstalledSince(r.Context(), last); err != nil {
+			s.Log.Warn("export: what was installed since the last export cannot be checked", "request_id", httpx.RequestID(r.Context()), "error", err)
+		}
 	}
 	if errKey != "" {
 		d.Error = s.msg(errKey)

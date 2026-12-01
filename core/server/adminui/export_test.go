@@ -203,6 +203,37 @@ func (r wikiHasNoExport) RunExport(ctx context.Context, module string, _ bool) e
 	return dumps.ErrNoData
 }
 
+// A module installed after an export is not among what that export "included".
+func TestExportPageNamesWhatWasInstalledSince(t *testing.T) {
+	h := newHarness(t)
+	withExport(t, h)
+	h.ui.Export.Hooks = wikiHasNoExport{}
+	ids := []string{"forms"}
+	h.ui.Export.Modules = func(context.Context) ([]store.Module, error) {
+		var out []store.Module
+		for _, id := range ids {
+			out = append(out, store.Module{ID: id})
+		}
+		return out, nil
+	}
+	s := h.login()
+	if r := h.do("POST", "/export", url.Values{"csrf": {s.csrf}}, s.with()...); r.StatusCode != 200 {
+		t.Fatal(r.StatusCode, r.body)
+	}
+	const since = "Installed after the last finished export"
+	if page := h.do("GET", "/export", nil, s.with()...); !strings.Contains(page.body, "included every application installed at that time") || strings.Contains(page.body, since) {
+		t.Fatal(page.body)
+	}
+	ids = []string{"forms", "work"}
+	page := h.do("GET", "/export", nil, s.with()...)
+	if !strings.Contains(page.body, since) || !strings.Contains(page.body, "<li>work</li>") || strings.Contains(page.body, "<li>forms</li>") {
+		t.Fatal(page.body)
+	}
+	if probs := a11yProblems(page.body); len(probs) > 0 {
+		t.Error(probs)
+	}
+}
+
 // The page names what a download will not hold, before it and after it.
 func TestExportPageNamesWhatIsMissing(t *testing.T) {
 	h := newHarness(t)
