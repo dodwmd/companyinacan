@@ -206,13 +206,13 @@ func (c *SCIMClient) patchUser(ctx context.Context, ext string, ops ...map[strin
 	return classify(st)
 }
 
-// UpdateAccount implements Connector.
+// UpdateAccount implements Connector. It never sends "active": an update must not enable an
+// account that was disabled.
 func (c *SCIMClient) UpdateAccount(ctx context.Context, _, ext string, id Identity) error {
 	return c.patchUser(ctx, ext,
 		map[string]any{"op": "replace", "path": "displayName", "value": id.DisplayName},
 		map[string]any{"op": "replace", "path": "name.givenName", "value": id.GivenName},
-		map[string]any{"op": "replace", "path": "name.familyName", "value": id.FamilyName},
-		map[string]any{"op": "replace", "path": "active", "value": id.Active})
+		map[string]any{"op": "replace", "path": "name.familyName", "value": id.FamilyName})
 }
 
 // DisableAccount implements Connector. A missing account is already disabled.
