@@ -269,7 +269,7 @@ equity 0.5.0 (specs/080-equity-leavers). Say this in the release notes:
 
 ## Upgrade note: paid exercises
 
-equity, migration `008_exercise_refund.sql` (specs/082-equity-paid-exercise). Say this in the release notes:
+equity 0.6.0, migration `008_exercise_refund.sql` (specs/082-equity-paid-exercise). Say this in the release notes:
 
 - Termination for cause, grant cancellation and amendment approval are now refused while an exercise is paid and
   not issued: issue the shares or record the refund first.
@@ -289,6 +289,15 @@ These versions deliver source changes that were merged without a new module or i
 - The new version by itself asks for no approval. A module whose earlier upgrade still waits (for example `finance`
   from the approvals inbox) gets none of this until it is approved.
 - Source-built installations: build and ship the new images (`make images`, then `can upgrade` or `can up`).
+
+## Upgrade note: can-core tokens and external introspection
+
+people 0.8.0 (image 0.6.0), equity 0.6.0, board 0.5.0 and entity 0.5.0. Say this in the release notes:
+
+- These modules no longer send a token with can-core's `canpat_` prefix to a configured external introspection URL,
+  from the API or the web UI. An endpoint of your own that issues tokens with that prefix stops working.
+- The new version by itself asks for no approval. A module whose earlier upgrade still waits gets none of this until
+  it is approved.
 
 ## Cutting a release
 

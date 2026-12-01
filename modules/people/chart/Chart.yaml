@@ -3,4 +3,4 @@ name: people
 description: People and performance (can-people) for companyinacan
 type: application
 version: 0.1.0
-appVersion: "0.5.0"
+appVersion: "0.6.0"

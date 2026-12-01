@@ -17,7 +17,8 @@ category: finance
 # default chains need different people).
 # 0.3.0: the equity.board permission (specs/068-equity-board-role); the upgrade is held for the operator's
 # approval because the board role gains it. 0.2.0: the web UI (specs/066-equity-ui).
-version: 0.5.0
+# 0.6.0: paid exercises can be refunded (specs/082-equity-paid-exercise); canpat_ tokens never go to external introspection.
+version: 0.6.0
 # experimental: unit-, contract- and race-tested offline. The chart installs through can-core, which
 # generates the keyring and tokens (CI only waits for Ready on k3d). A server-rendered web UI (E17g,
 # specs/066-equity-ui) ships in the same binary, off by default (ui.enabled), routed only with expose.ui, checked

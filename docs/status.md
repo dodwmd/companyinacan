@@ -134,9 +134,6 @@ not one of the `ci` checks.
 
 ### Known defects recorded by pull requests and not fixed
 
-- The `equity` fix for paid exercises ([PR 119](https://github.com/dodwmd/companyinacan/pull/119), migration 008) was
-  merged without a new `equity` module or image version (still 0.5.0): a source-built installation that already runs
-  0.5.0 may keep the old pods.
 - Nothing detects a source change merged without a new image version. can-core upgrades a module when its manifest,
   chart, settings or the platform around it changes ([`content.go`](../core/server/reconcile/content.go)), and an image
   rebuilt under the same tag does not restart pods, so a source-built installation can keep running the old code
