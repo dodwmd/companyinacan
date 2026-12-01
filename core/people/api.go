@@ -12,6 +12,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/dodwmd/companyinacan/core/worklink"
 )
 
 const maxBody = 64 << 10
@@ -105,6 +107,9 @@ func (a *API) fail(w http.ResponseWriter, err error) {
 		writeJSON(w, http.StatusNotFound, apiError{"not_found", "not found"})
 	case errors.Is(err, ErrForbidden):
 		writeJSON(w, http.StatusForbidden, apiError{"forbidden", "not permitted"})
+	case errors.Is(err, worklink.ErrUnavailable):
+		w.Header().Set("Retry-After", "5")
+		writeJSON(w, http.StatusServiceUnavailable, apiError{"work_unavailable", "the work tracker could not be reached; it is safe to try again"})
 	case errors.Is(err, ErrConflict):
 		writeJSON(w, http.StatusConflict, apiError{"conflict", err.Error()})
 	default:
@@ -413,6 +418,17 @@ func (a *API) Handler() http.Handler {
 			return 0, nil, err
 		}
 		it, err := a.Svc.AddAction(ctx, ac, r.PathValue("id"), in.Text, in.AssigneeID, in.DueDate)
+		return http.StatusCreated, it, err
+	})
+	route("POST /v1/actions/{id}/work-issue", func(ctx context.Context, ac Actor, r *http.Request) (int, any, error) {
+		var in ActionIssueInput
+		if err := decode(r, &in); err != nil {
+			return 0, nil, err
+		}
+		it, created, err := a.Svc.CreateActionIssue(ctx, ac, r.PathValue("id"), in)
+		if !created {
+			return http.StatusOK, it, err
+		}
 		return http.StatusCreated, it, err
 	})
 	route("PATCH /v1/actions/{id}", func(ctx context.Context, ac Actor, r *http.Request) (int, any, error) {

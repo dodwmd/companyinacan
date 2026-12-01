@@ -26,6 +26,17 @@ type Config struct {
 	// TrustProxy reads the client address for the API's limit on failed tokens from
 	// X-Forwarded-For (the last entry). Set it only behind a proxy you control.
 	TrustProxy bool `yaml:"trust_proxy"`
+	// Work is the work tracker, for issues made from 1:1 action items. can-core sets it when it
+	// connects the two modules.
+	Work WorkTrackerConfig `yaml:"work"`
+}
+
+// WorkTrackerConfig is where the work tracker is.
+type WorkTrackerConfig struct {
+	URL string `yaml:"url"`
+	// AllowInsecureHTTP permits a plain-http, non-loopback URL (an in-cluster Service protected
+	// by NetworkPolicy).
+	AllowInsecureHTTP bool `yaml:"allow_insecure_http"`
 }
 
 // ReviewsConfig holds the review defaults.
@@ -82,13 +93,14 @@ type Secrets struct {
 	LookupToken     string // optional bearer limited to the identity lookup, for the equity module (CAN_PEOPLE_LOOKUP_TOKEN)
 	WebhookSecret   string // HMAC secret for outbox deliveries (CAN_PEOPLE_WEBHOOK_SECRET)
 	IntrospectToken string // credential for the introspection endpoint (CAN_PEOPLE_INTROSPECT_TOKEN)
+	WorkToken       string // credential for the work tracker's 1:1 action routes (CAN_PEOPLE_WORK_TOKEN); optional
 	CanSecret       string // verifies the webhooks can-core delivers to this module (CAN_WEBHOOK_SECRET)
 }
 
 // SecretsFromEnv loads and checks the secrets against cfg.
 func SecretsFromEnv(getenv func(string) string, cfg *Config) (Secrets, error) {
 	s := Secrets{APIToken: getenv("CAN_PEOPLE_API_TOKEN"), WebhookSecret: getenv("CAN_PEOPLE_WEBHOOK_SECRET"), IntrospectToken: getenv("CAN_PEOPLE_INTROSPECT_TOKEN"), CanSecret: getenv("CAN_WEBHOOK_SECRET"),
-		DirectoryToken: getenv("CAN_PEOPLE_DIRECTORY_TOKEN"), LookupToken: getenv("CAN_PEOPLE_LOOKUP_TOKEN")}
+		DirectoryToken: getenv("CAN_PEOPLE_DIRECTORY_TOKEN"), LookupToken: getenv("CAN_PEOPLE_LOOKUP_TOKEN"), WorkToken: getenv("CAN_PEOPLE_WORK_TOKEN")}
 	var errs []error
 	if len(s.APIToken) < 24 {
 		errs = append(errs, errors.New("CAN_PEOPLE_API_TOKEN is required and must be at least 24 characters"))
@@ -151,6 +163,15 @@ func ParseConfig(data []byte) (*Config, error) {
 	if u, err := url.Parse(c.Introspect.URL); c.Introspect.URL != "" && err == nil && u.Scheme == "http" && !c.Introspect.AllowInsecureHTTP {
 		if h := u.Hostname(); h != "localhost" && h != "127.0.0.1" && h != "::1" {
 			errs = append(errs, errors.New("introspect.url must be https (or loopback); set introspect.allow_insecure_http only for a protected in-cluster Service"))
+		}
+	}
+	if w := c.Work.URL; w != "" {
+		p, err := url.Parse(w)
+		switch {
+		case err != nil || (p.Scheme != "http" && p.Scheme != "https") || p.Host == "" || p.User != nil:
+			errs = append(errs, errors.New("work.url must be an http(s) URL without credentials"))
+		case p.Scheme == "http" && !c.Work.AllowInsecureHTTP && p.Hostname() != "localhost" && p.Hostname() != "127.0.0.1" && p.Hostname() != "::1":
+			errs = append(errs, errors.New("work.url must be https (or loopback); set work.allow_insecure_http only for a protected in-cluster Service"))
 		}
 	}
 	if u := c.UI.NotificationsURL; u != "" {

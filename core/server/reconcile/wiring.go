@@ -40,7 +40,7 @@ func links(d Desired, recorded map[string]store.Module, id string, planning bool
 	var out []config.Link
 	for _, g := range modsecrets.Grants() {
 		prov, ok := enabled[g.Provider]
-		if g.Consumer != id || !ok || !uses(man, g.Capability) || !g.Asked(d.Company.Modules[id].Settings) {
+		if g.Consumer != id || !ok || !uses(man, g.Capability) || !g.Asked(d.Company.Modules[id].Settings) || !g.Offered(d.Company.Modules[g.Provider].Settings) {
 			continue
 		}
 		if p := d.Company.Primary[g.Capability]; p != "" && p != g.Provider {

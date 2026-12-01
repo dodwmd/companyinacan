@@ -59,6 +59,7 @@ dated at the start date, blocking an immediate onboarding transition; one wrong 
 - [ ] Helm templates; render tests; k3d integration tests (NetworkPolicy, restricted PSA, PVC ownership)
 - [ ] CI footprint check on k3d; image build, digest pins
 - [ ] can-core: keyring Secret generation and backup, user-token introspection, event webhook route, ledger append from `GET /v1/erasures`, replay of `purge` on restore (E08/E11)
-- [ ] Approval chains from reporting lines; `identity.provision` consumer of `checklist.task_completed.v1`; `work` issue creation from action items
+- [ ] Approval chains from reporting lines; `identity.provision` consumer of `checklist.task_completed.v1`
+- [x] `work` issue creation from action items ([072](../072-oneonone-action-issues/spec.md))
 - [ ] Reviews/360, feedback, growth plans, time off, admin and portal UI, search/report exclusions test
 - [ ] SQL-side filtering for large directories; per-field audit of writes before commit

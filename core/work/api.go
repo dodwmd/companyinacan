@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/dodwmd/companyinacan/core/modclient"
+	"github.com/dodwmd/companyinacan/core/worklink"
 )
 
 // api implements the `work` capability REST API (schemas/capabilities/work.v1.json,
@@ -25,6 +26,9 @@ type api struct {
 	forceSecure bool                 // UI cookies are always Secure
 	tokenLogin  bool                 // the pasted-token sign-in is offered (ui.token_login)
 	sso         modclient.SessionAPI // launch-ticket sign-in through can-core; nil when not installed under it
+
+	linkHash      *[32]byte // the people module's credential (actionlinks.go); nil: none
+	actionProject string    // where its issues go; empty: nowhere
 }
 
 func (a *api) handler() http.Handler {
@@ -84,6 +88,10 @@ func (a *api) handler() http.Handler {
 	mux.HandleFunc("DELETE /v1/issues/{key}/watchers/{subject}", a.guard(write, a.watch(false)))
 	mux.HandleFunc("POST /v1/issues/{key}/attachments", a.guard(write, a.addAttachment))
 	mux.HandleFunc("DELETE /v1/issues/{key}/attachments/{id}", a.guard(write, a.removeAttachment))
+
+	// The people module's own credential only (specs/072-oneonone-action-issues).
+	mux.HandleFunc("POST "+worklink.PathCreate, a.linkGuard(a.createActionIssue))
+	mux.HandleFunc("POST "+worklink.PathStatus, a.linkGuard(a.actionIssueStatus))
 
 	mux.HandleFunc("POST /v1/people/erase", a.guard(admin, a.erasePerson))
 	mux.HandleFunc("GET /v1/erasures", a.guard(admin, a.erasures))

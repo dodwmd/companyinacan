@@ -5,6 +5,7 @@
   "type": "object",
   "additionalProperties": false,
   "properties": {
+    "action_items_project": {"type": "string", "pattern": "^$|^[A-Z][A-Z0-9]{1,9}$", "default": "", "description": "Key of the project that 1:1 action items of the people module become issues in; empty turns the feature off. Everyone who can read the tracker can read those issues. Setting it connects people to work (specs/072-oneonone-action-issues).", "x-can": {"config": "action_items.project"}},
     "trust_proxy": {"type": "boolean", "default": false, "description": "Use the right-most X-Forwarded-For entry (set by Traefik) as the client address for rate limiting. Enable only behind a proxy that appends the client address; never when the service is directly reachable.", "x-can": {"config": "trust_proxy", "widens": "becomes_true", "unset": false, "risk": "client addresses are taken from a request header"}},
     "max_body_bytes": {"type": "integer", "minimum": 1024, "maximum": 16777216, "default": 1048576, "description": "Largest API request accepted, in bytes.", "x-can": {"config": "max_body_bytes"}},
     "rate_limit_per_minute": {"type": "integer", "minimum": 0, "default": 600, "description": "Requests per API token per minute; 0 disables.", "x-can": {"config": "rate_limit.per_minute", "widens": "becomes:0", "unset": 600, "risk": "the request limit per API token is switched off"}},

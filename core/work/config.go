@@ -38,6 +38,8 @@ type Config struct {
 		// only way into the UI is a launch ticket (specs/036-module-ui-sso).
 		TokenLogin *bool `yaml:"token_login"`
 	} `yaml:"ui"`
+	// ActionItems is the connection of the people module (specs/072-oneonone-action-issues).
+	ActionItems ActionItemsConfig `yaml:"action_items"`
 	// RetentionDays deletes issues resolved longer ago than this (0 keeps them forever).
 	RetentionDays      int `yaml:"retention_days"`
 	AuditRetentionDays int `yaml:"audit_retention_days"`
@@ -96,6 +98,9 @@ func (c *Config) Validate() error {
 		if u, err := url.Parse(c.Webhook.URL); err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" {
 			errs = append(errs, errors.New("webhook.url must be an http(s) URL"))
 		}
+	}
+	if p := c.ActionItems.Project; p != "" && !projectKeyRE.MatchString(p) {
+		errs = append(errs, errors.New("action_items.project must be a project key"))
 	}
 	if c.RetentionDays < 0 || c.AuditRetentionDays < 0 {
 		errs = append(errs, errors.New("retention_days and audit_retention_days must be >= 0"))

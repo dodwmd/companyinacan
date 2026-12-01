@@ -261,7 +261,7 @@ spec:
   variables:
     # consumer>provider:port
     - name: pairs
-      expression: "['equity>people:8081', 'provisioning>people:8081']"
+      expression: "['equity>people:8081', 'people>work:8080', 'provisioning>people:8081']"
     - name: id
       expression: "request.namespace.startsWith('mod-') ? request.namespace.substring(4) : ''"
     - name: wiring
