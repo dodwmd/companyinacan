@@ -1,0 +1,11 @@
+{{define "csrf"}}<input type="hidden" name="csrf" value="{{.CSRF}}">{{end}}
+{{define "stepup"}}
+<p class="hint">{{t "stepup.intro"}}</p>
+<p><input id="{{.ID}}-confirm" type="checkbox" name="confirm" value="yes" required> <label for="{{.ID}}-confirm" class="check">{{t "stepup.confirm"}}</label></p>
+{{if .SSO}}<p class="hint">{{t "stepup.sso"}}</p>
+{{else}}<p><label for="{{.ID}}-token">{{t "stepup.token"}}</label>
+<input id="{{.ID}}-token" name="token" type="password" autocomplete="off" required maxlength="4096"></p>
+{{end}}{{end}}
+{{define "reslist"}}{{if .}}<ul class="list">
+{{range .}}<li><a href="/resolutions/{{.ID}}">{{if .Title}}{{.Title}}{{else}}{{.ID}}{{end}}</a> <span class="badge">{{label "rstatus" .Status}}</span> <span class="muted">{{label "rkind" .Kind}}</span></li>
+{{end}}</ul>{{else}}<p class="muted">{{t "common.none"}}</p>{{end}}{{end}}

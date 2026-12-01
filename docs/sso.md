@@ -195,7 +195,7 @@ that module's session only.
 
 | Setting | Meaning |
 |---|---|
-| module manifest `runtime.web_login {base_path, via_subdomain}` | the module's UI accepts tickets. Declared by work, people, jobs, finance and files. An app without it (wiki, CRM, ...) is never offered. With `via_subdomain: true` the address is `https://<runtime.subdomain>.<company domain><base_path>` |
+| module manifest `runtime.web_login {base_path, via_subdomain}` | the module's UI accepts tickets. Declared by work, people, jobs, finance, files, equity, board and entity. An app without it (wiki, CRM, ...) is never offered. With `via_subdomain: true` the address is `https://<runtime.subdomain>.<company domain><base_path>` |
 | `modules.<id>.expose.ui` (company.yaml) | can-core routes the UI and derives its address ([`module-routing.md`](module-routing.md)) |
 | `CAN_MODULE_UI_URLS` (can-core env) | `work=https://work.acme.example/ui,people=https://people.acme.example`: the operator's address (https, on the company domain or below, not the admin host); wins over the manifest; a bare origin gets `base_path` appended |
 | `CAN_COMPANY_DOMAIN` | module UI hosts must be this domain or below; the admin host is refused; it is also the launch cookie's `Domain`. can-core warns at start-up when it is missing or a single label, and about unacceptable `CAN_MODULE_UI_URLS` entries and entries that name a module that is not installed |

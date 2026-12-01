@@ -1,0 +1,93 @@
+{{define "content"}}
+{{$d := .Data}}{{$m := .Data.Meeting}}
+<h1>{{$m.Title}}</h1>
+<p><a href="/bodies/{{$d.Body.ID}}">{{$d.Body.Name}}</a></p>
+<dl class="facts">
+<dt>{{t "meetings.date"}}</dt><dd>{{date $m.StartsOn}} {{$m.StartsTime}}</dd>
+<dt>{{t "meetings.mode"}}</dt><dd>{{label "mode" $m.Mode}}</dd>
+<dt>{{t "common.status"}}</dt><dd><span class="badge">{{label "mstatus" $m.Status}}</span></dd>
+<dt>{{t "meetings.notice_on"}}</dt><dd>{{date $m.NoticeGivenOn}}</dd>
+{{if $m.ShortNoticeWaiverRef}}<dt>{{t "meetings.waiver"}}</dt><dd>{{$m.ShortNoticeWaiverRef}}</dd>{{end}}
+{{with $d.Quorum}}<dt>{{t "body.quorum"}}</dt><dd>{{t "quorum.present"}} {{.Present}}, {{t "quorum.required"}} {{.Required}}, {{t "quorum.eligible"}} {{.Eligible}}: <strong>{{if .Met}}{{t "quorum.met"}}{{else}}{{t "quorum.not_met"}}{{end}}</strong></dd>{{end}}
+</dl>
+{{if and $d.Caps.Status $d.Scheduled}}
+<div class="actions">
+{{if $d.Started}}<form method="post" action="/meetings/{{$m.ID}}/status" class="inline">{{template "csrf" .}}<input type="hidden" name="status" value="held"><button type="submit">{{t "meetings.held"}}</button></form>{{end}}
+</div>
+<form method="post" action="/meetings/{{$m.ID}}/status" class="card">
+{{template "csrf" .}}
+<input type="hidden" name="status" value="cancelled">
+<p><input id="cancel-confirm" type="checkbox" name="confirm" value="yes" required> <label for="cancel-confirm" class="check">{{t "meetings.cancel_confirm"}}</label></p>
+<p><button type="submit">{{t "meetings.cancel"}}</button></p>
+</form>
+{{end}}
+<h2>{{t "agenda.title"}}</h2>
+{{if $d.Agenda}}<ol>{{range $d.Agenda}}<li>{{.Title}} <span class="muted">{{label "agenda" .Kind}}</span>{{if .ResolutionID}} <a href="/resolutions/{{.ResolutionID}}">{{t "res.title"}}</a>{{end}}</li>{{end}}</ol>{{else}}<p class="muted">{{t "common.none"}}</p>{{end}}
+{{if and $d.Caps.Agenda $d.Scheduled}}
+<form method="post" action="/meetings/{{$m.ID}}/agenda" class="card">
+{{template "csrf" .}}
+<p><label for="a_title">{{t "common.title"}}</label><input id="a_title" name="title" required maxlength="200" autocomplete="off"></p>
+<p><label for="a_kind">{{t "common.kind"}}</label><select id="a_kind" name="kind">{{range opts "information" "discussion" "resolution" "closed"}}<option value="{{.}}">{{label "agenda" .}}</option>{{end}}</select></p>
+<p><label for="a_res">{{t "agenda.resolution"}}</label><select id="a_res" name="resolution_id"><option value="">{{t "common.none"}}</option>{{range $d.Resolutions}}<option value="{{.ID}}">{{if .Title}}{{.Title}}{{else}}{{.ID}}{{end}}</option>{{end}}</select></p>
+<p><button type="submit">{{t "agenda.add"}}</button></p>
+</form>
+{{end}}
+{{if $d.Caps.Attendance}}
+<h2>{{t "attendance.title"}}</h2>
+{{if $d.Attendance}}<ul class="list">{{range $d.Attendance}}<li><code>{{.PersonID}}</code> <span class="badge">{{label "att" .Status}}</span> <span class="muted">{{label "capacity" .Capacity}}</span></li>{{end}}</ul>{{else}}<p class="muted">{{t "common.none"}}</p>{{end}}
+{{end}}
+{{if and $d.Caps.RecordAttendance (ne $m.Status "cancelled")}}
+<form method="post" action="/meetings/{{$m.ID}}/attendance" class="card">
+{{template "csrf" .}}
+<p><label for="at_person">{{t "common.person_id"}}</label><input id="at_person" name="person_id" required maxlength="29" autocomplete="off" list="members"></p>
+<datalist id="members">{{range $d.Members}}<option value="{{.PersonID}}">{{label "role" .Role}}</option>{{end}}</datalist>
+<p><label for="at_status">{{t "common.status"}}</label><select id="at_status" name="status">{{range opts "present" "remote" "apology" "absent"}}<option value="{{.}}">{{label "att" .}}</option>{{end}}</select></p>
+<p><button type="submit">{{t "attendance.record"}}</button></p>
+</form>
+{{end}}
+{{with $d.Pack}}
+<h2>{{t "pack.title"}}</h2>
+{{if .IssuedOn}}<p>{{t "pack.issued"}} {{date .IssuedOn}}</p>{{end}}
+{{if .Items}}<ol>{{range .Items}}<li>{{.Title}} <code>{{.DocRef}}</code>{{if .Supplementary}} <span class="badge">{{t "pack.supplementary"}}</span>{{end}}{{if .Note}} <span class="prose">{{.Note}}</span>{{end}}</li>{{end}}</ol>{{else}}<p class="muted">{{t "common.none"}}</p>{{end}}
+{{end}}
+{{if and $d.Caps.ManagePack (ne $m.Status "cancelled")}}
+<form method="post" action="/meetings/{{$m.ID}}/pack" class="card">
+{{template "csrf" .}}
+<p><label for="p_title">{{t "common.title"}}</label><input id="p_title" name="title" required maxlength="200" autocomplete="off"></p>
+<p><label for="p_ref">{{t "docs.ref"}}</label><input id="p_ref" name="doc_ref" required maxlength="128" autocomplete="off"></p>
+<p><label for="p_note">{{t "pack.note"}}</label><textarea id="p_note" name="note" rows="2" maxlength="1000"></textarea></p>
+<p><label for="p_size">{{t "pack.size"}}</label><input id="p_size" type="number" name="size_bytes" min="0"></p>
+<p><label for="p_sha">{{t "pack.sha256"}}</label><input id="p_sha" name="sha256" maxlength="64" autocomplete="off"></p>
+<p><button type="submit">{{t "pack.add"}}</button></p>
+</form>
+{{if and $d.Scheduled $d.Pack}}{{if not $d.Pack.IssuedOn}}<form method="post" action="/meetings/{{$m.ID}}/pack/issue" class="card">{{template "csrf" .}}<p><button type="submit">{{t "pack.issue"}}</button></p></form>{{end}}{{end}}
+{{end}}
+{{if $d.BodyCaps.Resolutions}}
+<h2>{{t "res.list"}}</h2>
+{{template "reslist" $d.Resolutions}}
+{{end}}
+<h2>{{t "minutes.title"}}</h2>
+{{if $d.Minutes}}<ul class="list">{{range $d.Minutes}}<li><a href="/minutes/{{.ID}}">{{t "minutes.version"}} {{.Version}}</a> <span class="badge">{{label "minstatus" .Status}}</span>{{if .ApprovedOn}} <span class="muted">{{date .ApprovedOn}}</span>{{end}}</li>{{end}}</ul>{{else}}<p class="muted">{{t "common.none"}}</p>{{end}}
+{{if and $d.Caps.DraftMinutes $d.Started (ne $m.Status "cancelled") (not $d.HasDraft)}}
+<form method="post" action="/meetings/{{$m.ID}}/minutes" class="card">
+{{template "csrf" .}}
+<p><label for="content">{{t "minutes.content"}}</label><textarea id="content" name="content" rows="12" required maxlength="200000"></textarea></p>
+<p><button type="submit">{{t "minutes.draft"}}</button></p>
+</form>
+{{end}}
+<h2>{{t "actions.title"}}</h2>
+{{if $d.Actions}}<ul class="list">
+{{range $d.Actions}}<li><span class="prose">{{.Text}}</span> <code>{{.AssigneeID}}</code> <span class="muted">{{date .DueOn}}</span> <span class="badge">{{label "action" .Status}}</span>
+{{if and $d.Caps.ManageActions (eq .Status "open")}}<form method="post" action="/actions/{{.ID}}" class="inline">{{template "csrf" $}}<input type="hidden" name="status" value="done"><input type="hidden" name="from" value="meeting"><button type="submit">{{t "actions.done"}}</button></form>{{end}}</li>
+{{end}}</ul>{{else}}<p class="muted">{{t "common.none"}}</p>{{end}}
+{{if $d.Caps.ManageActions}}
+<form method="post" action="/meetings/{{$m.ID}}/actions" class="card">
+{{template "csrf" .}}
+<p><label for="ac_text">{{t "actions.text"}}</label><textarea id="ac_text" name="text" rows="3" required maxlength="2000"></textarea></p>
+<p><label for="ac_who">{{t "actions.assignee"}}</label><input id="ac_who" name="assignee_person_id" maxlength="29" autocomplete="off"></p>
+<p><label for="ac_due">{{t "actions.due"}}</label><input id="ac_due" type="date" name="due_on"></p>
+<p><label for="ac_issue">{{t "actions.issue"}}</label><input id="ac_issue" name="work_issue_ref" maxlength="128" autocomplete="off"></p>
+<p><button type="submit">{{t "actions.add"}}</button></p>
+</form>
+{{end}}
+{{end}}

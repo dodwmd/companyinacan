@@ -11,7 +11,7 @@ filed by when are not implemented: obligations and due dates are data the operat
 company law and data-protection law is the operator's responsibility.
 
 **Status: experimental.** Tested offline with the `board` module; can-core installs it (as its own instance) and CI
-waits for Ready on k3d; no admin UI. One process serves both modules, so enabling both does not double the footprint (measured idle RSS
+waits for Ready on k3d; a web UI that is off by default (`docs/board.md`). One process serves both modules, so enabling both does not double the footprint (measured idle RSS
 14.4 MiB for the process).
 
 | | |

@@ -1,0 +1,21 @@
+{{define "content"}}
+<h1>{{t "entities.title"}}</h1>
+{{if .Data.List}}<ul class="list">
+{{range .Data.List}}<li><a href="/entities/{{.ID}}">{{.Name}}</a> <span class="badge">{{label "estatus" .Status}}</span> <span class="muted">{{.Jurisdiction}}</span></li>
+{{end}}</ul>{{else}}<p class="muted">{{t "entities.none"}}</p>{{end}}
+{{if .Data.Caps.CreateEntity}}
+<h2>{{t "entities.new"}}</h2>
+<form method="post" action="/entities" class="card">
+{{template "csrf" .}}
+<p><label for="name">{{t "entity.name"}}</label><input id="name" name="name" required maxlength="200" autocomplete="off"></p>
+<p><label for="jurisdiction">{{t "entity.jurisdiction"}}</label><input id="jurisdiction" name="jurisdiction" maxlength="100" autocomplete="off"></p>
+<p><label for="entity_type">{{t "entity.type"}}</label><input id="entity_type" name="entity_type" maxlength="100" autocomplete="off"></p>
+<p><label for="incorporated_on">{{t "entity.incorporated"}}</label><input id="incorporated_on" type="date" name="incorporated_on"></p>
+<p><label for="fiscal_year_end">{{t "entity.fye_hint"}}</label><input id="fiscal_year_end" name="fiscal_year_end" maxlength="5" pattern="[0-9]{2}-[0-9]{2}" autocomplete="off"></p>
+{{if .Data.Caps.WriteIdentifiers}}<p><label for="registration_number">{{t "ids.registration"}}</label><input id="registration_number" name="registration_number" maxlength="64" autocomplete="off"></p>
+<p><label for="tax_id">{{t "ids.tax"}}</label><input id="tax_id" name="tax_id" maxlength="64" autocomplete="off"></p>{{end}}
+<p><label for="equity_entity_ref">{{t "entity.equity_ref"}}</label><input id="equity_entity_ref" name="equity_entity_ref" maxlength="128" autocomplete="off"></p>
+<p><button type="submit">{{t "entities.create"}}</button></p>
+</form>
+{{end}}
+{{end}}

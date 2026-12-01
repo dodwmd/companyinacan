@@ -12,7 +12,7 @@ pass threshold as data, and the operator is responsible for entering what their 
 require. Compliance with company law and data-protection law is the operator's responsibility.
 
 **Status: experimental.** Tested offline (unit, race, fuzz, contract); can-core installs the chart and CI waits
-for Ready on k3d; no admin UI. `can validate` warns accordingly.
+for Ready on k3d; a web UI that is off by default (`docs/board.md`). `can validate` warns accordingly.
 
 Why in-house: board materials are confidential (Constitution V, SPEC.md section 3.7). Wrapped third-party apps
 cannot enforce per-body visibility, recusal or audited reads, so `can validate` rejects a non-in-house module
@@ -20,7 +20,7 @@ that declares a sensitive class.
 
 | | |
 |---|---|
-| Listener | `:8082`, ClusterIP only (the capabilities); no public route |
+| Listener | `:8082`, ClusterIP (the capabilities); the web UI's paths are routed only with `expose.ui` |
 | Data | `/data/board.db` (SQLite, WAL), one persistent volume; sensitive columns sealed |
 | Secrets | `CAN_BOARD_API_TOKEN`, `CAN_BOARD_WEBHOOK_SECRET`, `CAN_BOARD_INTROSPECT_TOKEN`; encryption keyring file from a mounted Secret |
 | Footprint | 20 MB requested, 64 MB limit; measured idle RSS 14.4 MiB: see `specs/029-board-entity/measurements.md` |

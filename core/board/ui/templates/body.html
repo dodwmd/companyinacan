@@ -1,0 +1,70 @@
+{{define "content"}}
+{{$d := .Data}}{{$b := .Data.Body}}
+<h1>{{$b.Name}}</h1>
+<dl class="facts">
+<dt>{{t "common.kind"}}</dt><dd>{{label "bkind" $b.Kind}}</dd>
+<dt>{{t "body.quorum"}}</dt><dd>{{$b.QuorumNum}}/{{$b.QuorumDen}}, {{t "body.at_least"}} {{$b.QuorumMin}}</dd>
+<dt>{{t "body.pass"}}</dt><dd>{{$b.PassNum}}/{{$b.PassDen}} {{if $b.PassInclusive}}{{t "body.inclusive"}}{{else}}{{t "body.strict"}}{{end}}</dd>
+<dt>{{t "body.notice_days"}}</dt><dd>{{$b.NoticeDays}} {{$b.NoticeBasis}}</dd>
+{{if $b.EntityRef}}<dt>{{t "body.entity_ref"}}</dt><dd><code>{{$b.EntityRef}}</code></dd>{{end}}
+</dl>
+<h2>{{t "members.title"}}</h2>
+{{if $d.Members}}<ul class="list">
+{{range $d.Members}}<li><code>{{.PersonID}}</code> <span class="badge">{{label "role" .Role}}</span> <span class="muted">{{t "common.from"}} {{date .StartDate}}{{if .EndDate}} {{t "common.to"}} {{date .EndDate}}{{end}}</span></li>
+{{end}}</ul>{{else}}<p class="muted">{{t "common.none"}}</p>{{end}}
+{{if $d.Caps.Members}}
+<h3>{{t "members.add"}}</h3>
+<form method="post" action="/bodies/{{$b.ID}}/members" class="card">
+{{template "csrf" .}}
+<p><label for="person_id">{{t "common.person_id"}}</label><input id="person_id" name="person_id" required maxlength="29" autocomplete="off"></p>
+<p><label for="role">{{t "members.role"}}</label><select id="role" name="role">{{range opts "member" "chair" "secretary" "observer"}}<option value="{{.}}">{{label "role" .}}</option>{{end}}</select></p>
+<p><label for="start_date">{{t "common.effective_from"}}</label><input id="start_date" type="date" name="start_date" value="{{$d.Today}}"></p>
+<p><button type="submit">{{t "members.add"}}</button></p>
+</form>
+{{if $d.Open}}<h3>{{t "members.end"}}</h3>
+<form method="post" action="/bodies/{{$b.ID}}/members/end" class="card">
+{{template "csrf" .}}
+<p><label for="member_id">{{t "members.term"}}</label><select id="member_id" name="member_id">{{range $d.Open}}<option value="{{.ID}}">{{.PersonID}} {{label "role" .Role}}</option>{{end}}</select></p>
+<p><label for="end_date">{{t "members.end_date"}}</label><input id="end_date" type="date" name="end_date" value="{{$d.Today}}"></p>
+<p><input id="end-confirm" type="checkbox" name="confirm" value="yes" required> <label for="end-confirm" class="check">{{t "members.end_confirm"}}</label></p>
+<p><button type="submit">{{t "members.end"}}</button></p>
+</form>{{end}}
+{{end}}
+<h2>{{t "meetings.title"}}</h2>
+{{if $d.Meetings}}<ul class="list">
+{{range $d.Meetings}}<li><a href="/meetings/{{.ID}}">{{.Title}}</a> <span>{{date .StartsOn}} {{.StartsTime}}</span> <span class="badge">{{label "mstatus" .Status}}</span></li>
+{{end}}</ul>{{else}}<p class="muted">{{t "common.none"}}</p>{{end}}
+{{if $d.Caps.Schedule}}
+<h3>{{t "meetings.schedule"}}</h3>
+<form method="post" action="/bodies/{{$b.ID}}/meetings" class="card">
+{{template "csrf" .}}
+<p><label for="m_title">{{t "common.title"}}</label><input id="m_title" name="title" required maxlength="200" autocomplete="off"></p>
+<p><label for="starts_on">{{t "meetings.date"}}</label><input id="starts_on" type="date" name="starts_on" required></p>
+<p><label for="starts_time">{{t "meetings.time"}}</label><input id="starts_time" type="time" name="starts_time"></p>
+<p><label for="mode">{{t "meetings.mode"}}</label><select id="mode" name="mode">{{range opts "in-person" "remote" "hybrid"}}<option value="{{.}}">{{label "mode" .}}</option>{{end}}</select></p>
+<p><label for="notice_given_on">{{t "meetings.notice_on"}}</label><input id="notice_given_on" type="date" name="notice_given_on" value="{{$d.Today}}"></p>
+<p><label for="short_notice_waiver_ref">{{t "meetings.waiver"}}</label><input id="short_notice_waiver_ref" name="short_notice_waiver_ref" maxlength="128" autocomplete="off"></p>
+<p><label for="invitees">{{t "meetings.invitees"}}</label><textarea id="invitees" name="invitees" rows="3"></textarea></p>
+<p><button type="submit">{{t "meetings.schedule"}}</button></p>
+</form>
+{{end}}
+{{if $d.Caps.Resolutions}}
+<h2>{{t "res.list"}}</h2>
+{{template "reslist" $d.Resolutions}}
+{{end}}
+{{if $d.Caps.Draft}}
+<h3>{{t "res.draft"}}</h3>
+<form method="post" action="/bodies/{{$b.ID}}/resolutions" class="card">
+{{template "csrf" .}}
+<input type="hidden" name="idem" value="{{$d.Idem}}">
+<p><label for="r_title">{{t "common.title"}}</label><input id="r_title" name="title" required maxlength="200" autocomplete="off"></p>
+<p><label for="r_text">{{t "res.text"}}</label><textarea id="r_text" name="text" rows="6" required maxlength="20000"></textarea></p>
+<p><label for="r_kind">{{t "common.kind"}}</label><select id="r_kind" name="kind">{{range opts "meeting" "consent"}}<option value="{{.}}">{{label "rkind" .}}</option>{{end}}</select></p>
+<p><label for="r_meeting">{{t "res.meeting"}}</label><select id="r_meeting" name="meeting_id"><option value="">{{t "common.none"}}</option>{{range $d.Meetings}}{{if eq .Status "scheduled"}}<option value="{{.ID}}">{{.Title}} {{date .StartsOn}}</option>{{end}}{{end}}</select></p>
+<p><input id="secret_ballot" type="checkbox" name="secret_ballot" value="yes"> <label for="secret_ballot" class="check">{{t "res.secret"}}</label></p>
+<p><label for="consent_deadline">{{t "res.deadline_hint"}}</label><input id="consent_deadline" type="date" name="consent_deadline"></p>
+<p><label for="subjects">{{t "res.subjects"}}</label><textarea id="subjects" name="subjects" rows="2"></textarea></p>
+<p><button type="submit">{{t "res.draft"}}</button></p>
+</form>
+{{end}}
+{{end}}

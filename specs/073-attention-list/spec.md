@@ -46,7 +46,7 @@ stored state: it is computed on each page load.
 | Interviews awaiting your scorecard | jobs summary | `ats.interview` | jobs |
 | Grants waiting for approval | equity summary | the board role's permissions (with `equity.board`), unless equity says the person cannot approve (no directory person) | equity |
 | Files whose retention ends within 30 days | files summary | `files.write` or `files.admin`, among those files reports it to (administrators and space managers) | files |
-| Filings overdue or due within 30 days | entity summary | `entity.read` and `entity.write` (the secretary) | no web page |
+| Filings overdue or due within 30 days | entity summary | `entity.read` and `entity.write` (the secretary) | `/filings` of the entity web UI ([specs/075](../075-board-entity-ui/spec.md)); "no web page" while it is not routed |
 | Last database dump failed, older than 36 hours, never run, skipped a module, had warnings, or dumps not configured | `LAST-RUN` | operator | `/status` |
 | Upgrade held for approval, one item per module | module records | operator | `/catalogue` |
 | Module failed, its last upgrade failed (the previous release still runs), or not ready where a readiness probe exists | module records | operator | `/catalogue/{id}` |

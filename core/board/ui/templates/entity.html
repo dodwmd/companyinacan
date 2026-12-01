@@ -1,0 +1,77 @@
+{{define "content"}}
+{{$d := .Data}}{{$e := .Data.Entity}}
+<h1>{{$e.Name}}</h1>
+<dl class="facts">
+<dt>{{t "common.status"}}</dt><dd><span class="badge">{{label "estatus" $e.Status}}</span></dd>
+<dt>{{t "entity.jurisdiction"}}</dt><dd>{{$e.Jurisdiction}}</dd>
+<dt>{{t "entity.type"}}</dt><dd>{{$e.EntityType}}</dd>
+<dt>{{t "entity.incorporated"}}</dt><dd>{{date $e.IncorporatedOn}}</dd>
+<dt>{{t "entity.fye"}}</dt><dd>{{$e.FiscalYearEnd}}</dd>
+<dt>{{t "entity.equity_ref"}}</dt><dd>{{$e.EquityEntityRef}}</dd>
+<dt>{{t "common.id"}}</dt><dd><code>{{$e.ID}}</code></dd>
+</dl>
+<p class="hint">{{t "entity.fixed"}}</p>
+<p class="actions">
+{{if $d.Caps.Identifiers}}<a href="/entities/{{$e.ID}}/identifiers">{{t "ids.show"}}</a>{{end}}
+{{if $d.Caps.Registers}}<a href="/entities/{{$e.ID}}/registers/directors">{{t "register.directors"}}</a>
+<a href="/entities/{{$e.ID}}/registers/members">{{t "register.members"}}</a>
+<a href="/entities/{{$e.ID}}/registers/charges">{{t "register.charges"}}</a>
+<a href="/entities/{{$e.ID}}/filings">{{t "nav.filings"}}</a>{{end}}
+</p>
+{{if and $d.Caps.Manage (ne $e.Status "dissolved")}}
+<h2>{{t "entity.set_status"}}</h2>
+<form method="post" action="/entities/{{$e.ID}}/status" class="card">
+{{template "csrf" .}}
+<p><label for="status">{{t "common.status"}}</label>
+<select id="status" name="status">{{range opts "active" "dormant"}}<option value="{{.}}"{{if eq . $e.Status}} selected{{end}}>{{label "estatus" .}}</option>{{end}}</select></p>
+<p><button type="submit">{{t "common.save"}}</button></p>
+</form>
+<h3>{{t "entity.dissolve"}}</h3>
+<form method="post" action="/entities/{{$e.ID}}/status" class="card">
+{{template "csrf" .}}
+<input type="hidden" name="status" value="dissolved">
+<p>{{t "entity.dissolve_what"}}</p>
+{{template "stepup" (su . "dissolve")}}
+<p><button type="submit">{{t "entity.dissolve"}}</button></p>
+</form>
+{{end}}
+<h2>{{t "contacts.title"}}</h2>
+{{if $d.Contacts}}<ul class="list">
+{{range $d.Contacts}}<li><strong>{{label "contact" .Kind}}</strong> {{if .Withheld}}<span class="muted">{{t "common.withheld"}}</span>{{else}}<span>{{.Name}}</span> <span class="prose">{{.Address}}</span>{{end}} <span class="muted">{{t "common.from"}} {{date .EffectiveFrom}}{{if .EffectiveTo}} {{t "common.to"}} {{date .EffectiveTo}}{{end}}</span></li>
+{{end}}</ul>{{else}}<p class="muted">{{t "common.none"}}</p>{{end}}
+{{if $d.Caps.Write}}
+<h3>{{t "contacts.add"}}</h3>
+<form method="post" action="/entities/{{$e.ID}}/contacts" class="card">
+{{template "csrf" .}}
+<p><label for="c_kind">{{t "common.kind"}}</label>
+<select id="c_kind" name="kind">{{range opts "registered_office" "registered_agent" "principal_office" "postal"}}<option value="{{.}}">{{label "contact" .}}</option>{{end}}</select></p>
+<p><label for="c_name">{{t "common.name"}}</label><input id="c_name" name="name" maxlength="200" autocomplete="off"></p>
+<p><label for="c_address">{{t "common.address"}}</label><textarea id="c_address" name="address" rows="3" required maxlength="1000"></textarea></p>
+<p><label for="c_person">{{t "contacts.person"}}</label><input id="c_person" name="person_ref" maxlength="29" autocomplete="off"></p>
+<p><label for="c_from">{{t "common.effective_from"}}</label><input id="c_from" type="date" name="effective_from" required></p>
+<p><button type="submit">{{t "contacts.add"}}</button></p>
+</form>
+{{end}}
+<h2>{{t "docs.title"}}</h2>
+{{if $d.Documents}}<ul class="list">
+{{range $d.Documents}}<li>{{if .Title}}<span>{{.Title}}</span>{{else}}<span class="muted">{{t "common.withheld"}}</span>{{end}} <span class="muted">{{.Kind}}</span> <code>{{.DocRef}}</code></li>
+{{end}}</ul>{{else}}<p class="muted">{{t "common.none"}}</p>{{end}}
+{{if $d.Caps.Write}}
+<form method="post" action="/entities/{{$e.ID}}/documents" class="card">
+{{template "csrf" .}}
+<p><label for="d_title">{{t "common.title"}}</label><input id="d_title" name="title" required maxlength="200" autocomplete="off"></p>
+<p><label for="d_ref">{{t "docs.ref"}}</label><input id="d_ref" name="doc_ref" required maxlength="128" autocomplete="off"></p>
+<p><label for="d_kind">{{t "common.kind"}}</label><input id="d_kind" name="kind" maxlength="64" autocomplete="off"></p>
+<p><button type="submit">{{t "docs.add"}}</button></p>
+</form>
+{{end}}
+<h2>{{t "classes.title"}}</h2>
+{{if $d.Classes}}<ul class="list">{{range $d.Classes}}<li><code>{{.ClassRef}}</code></li>{{end}}</ul>{{else}}<p class="muted">{{t "common.none"}}</p>{{end}}
+{{if $d.Caps.Write}}
+<form method="post" action="/entities/{{$e.ID}}/share-classes" class="card">
+{{template "csrf" .}}
+<p><label for="class_ref">{{t "classes.ref"}}</label><input id="class_ref" name="class_ref" required maxlength="128" autocomplete="off"></p>
+<p><button type="submit">{{t "classes.add"}}</button></p>
+</form>
+{{end}}
+{{end}}

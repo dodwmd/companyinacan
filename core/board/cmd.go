@@ -126,6 +126,9 @@ func Main(args []string, getenv func(string) string, stdout, stderr io.Writer) i
 		disp = NewDispatcher("", nil, log) // events go through can-core only
 		disp.Can = can
 	}
+	if cfg.UI.Enabled {
+		handler = withUI(handler, newWebUI(cfg, svc, auth, can, getenv("CAN_MODULE_ID"), log).Handler())
+	}
 	srv := &http.Server{Handler: obs.Instrument(handler), ReadHeaderTimeout: 10 * time.Second, ReadTimeout: 30 * time.Second, WriteTimeout: 30 * time.Second, IdleTimeout: 120 * time.Second, MaxHeaderBytes: 16 << 10}
 	var wg sync.WaitGroup
 	wg.Add(1)
@@ -151,6 +154,37 @@ func Main(args []string, getenv func(string) string, stdout, stderr io.Writer) i
 		return 1
 	}
 	return 0
+}
+
+// newWebUI builds the web UI from the configuration. Its sign-in accepts what the API accepts from
+// people and, installed under can-core, can-core's personal access tokens and launch tickets. The
+// JSON API's own authentication is unchanged.
+func newWebUI(cfg *Config, svc *Service, auth MultiAuth, can *modclient.Client, moduleID string, log *slog.Logger) *UI {
+	section := cfg.UI.Module
+	if moduleID == ModuleBoard || moduleID == ModuleEntity {
+		section = moduleID // can-core installs the two modules as two instances
+	}
+	ui := &UI{Svc: svc, Section: section, Log: log, Secure: !cfg.UI.InsecureCookies, TrustProxy: cfg.UI.TrustProxy,
+		IdleTimeout: time.Duration(cfg.UI.IdleMinutes) * time.Minute, AbsoluteTimeout: time.Duration(cfg.UI.AbsoluteHours) * time.Hour,
+		NoTokenLogin: !cfg.UI.tokenLogin()}
+	chain := append(MultiAuth{}, auth...)
+	if can != nil {
+		if section != "" {
+			chain = append(chain, &CanAuth{In: &modclient.Introspector{API: can}, Module: section})
+		}
+		ui.Sessions = can // single sign-on: launch tickets from the admin UI's Apps page
+	}
+	ui.Auth = chain
+	return ui
+}
+
+// withUI serves the web UI beside the API: /v1 and the health check stay the API's.
+func withUI(api, ui http.Handler) http.Handler {
+	top := http.NewServeMux()
+	top.Handle("/v1/", api)
+	top.Handle("GET /healthz", api)
+	top.Handle("/", ui)
+	return top
 }
 
 // background closes lapsed consents, announces filings coming due and runs the retention sweep, and delivers events.
