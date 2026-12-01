@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#1f4e79">
+<title>Equipment - Company in a Can: People</title>
+<link rel="stylesheet" href="/static/people.css">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" href="/static/icon.svg" type="image/svg+xml">
+</head>
+<body>
+<a class="skip" href="#main">Skip to main content</a>
+<header class="top">
+<p class="brand">Company in a Can: People</p>
+
+<nav aria-label="Main">
+<ul>
+<li><a href="/">Home</a></li>
+<li><a href="/me">My profile</a></li>
+<li><a href="/people">Directory</a></li>
+<li><a href="/org">Org chart</a></li>
+<li><a href="/team">My team</a></li>
+<li><a href="/oneonones">1:1s</a></li>
+<li><a href="/goals">Goals</a></li>
+<li><a href="/timeoff">Time off</a></li>
+<li><a href="/assets" aria-current="page">Equipment</a></li>
+<li><a href="/reviews">Reviews</a></li>
+<li><a href="/feedback">Feedback requests</a></li>
+
+<li><a href="http://admin.localhost/notifications">Notifications</a></li>
+</ul>
+</nav>
+<form method="post" action="/logout" class="logout">
+<input type="hidden" name="csrf" value="CSRF">
+<button type="submit">Log out</button>
+</form>
+
+</header>
+<main id="main">
+
+
+<h1>Equipment</h1>
+<p class="actions"><a href="/assets/leavers">Leavers&#39; equipment</a></p>
+
+<section aria-labelledby="h-mine">
+<h2 id="h-mine">My equipment</h2>
+<p class="muted">Nothing is recorded as assigned to you.</p>
+</section>
+
+
+
+<section aria-labelledby="h-reg">
+<h2 id="h-reg">Register</h2>
+
+<div class="scroll">
+<table>
+<caption>Every recorded item</caption>
+<thead><tr><th scope="col">Name</th><th scope="col">Kind</th><th scope="col">Asset tag</th><th scope="col">State</th><th scope="col">Held by</th></tr></thead>
+<tbody><tr><th scope="row"><a href="/assets/ID">Example laptop 14</a></th><td>Laptop</td><td>IT-001</td><td>Assigned</td><td><a href="/people/ID">Ann Example</a></td></tr>
+<tr><th scope="row"><a href="/assets/ID">Example phone</a></th><td>Phone</td><td></td><td>Available</td><td></td></tr>
+</tbody>
+</table>
+</div>
+
+
+</section>
+<section aria-labelledby="h-new">
+<h2 id="h-new">Record an item</h2>
+<form method="post" action="/assets" class="card">
+<input type="hidden" name="csrf" value="CSRF">
+<p><label for="category">Kind</label>
+<select id="category" name="category"><option value="laptop">Laptop</option><option value="phone">Phone</option><option value="tablet">Tablet</option><option value="monitor">Monitor</option><option value="licence">Licence</option><option value="access">Key or card</option><option value="other">Other</option></select></p>
+<p><label for="name">Name</label>
+<input id="name" name="name" required maxlength="100" aria-describedby="name-hint">
+<span class="hint" id="name-hint">What the item is, for example the model. Do not put a person&#39;s name here.</span></p>
+<p><label for="tag">Asset tag</label><input id="tag" name="tag" maxlength="60"></p>
+<p><label for="serial">Serial number or reference</label>
+<input id="serial" name="serial" maxlength="100" aria-describedby="serial-hint">
+<span class="hint" id="serial-hint">Never a licence key or a password: this is not a secret store. One record per licence seat.</span></p>
+<p><button type="submit">Add</button></p>
+</form>
+</section>
+
+
+</main>
+<footer>
+<p>Company in a Can people self-service. Apache-2.0. A tool, not legal or HR advice.</p>
+</footer>
+</body>
+</html>

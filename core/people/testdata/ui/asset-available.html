@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#1f4e79">
+<title>Equipment - Company in a Can: People</title>
+<link rel="stylesheet" href="/static/people.css">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" href="/static/icon.svg" type="image/svg+xml">
+</head>
+<body>
+<a class="skip" href="#main">Skip to main content</a>
+<header class="top">
+<p class="brand">Company in a Can: People</p>
+
+<nav aria-label="Main">
+<ul>
+<li><a href="/">Home</a></li>
+<li><a href="/me">My profile</a></li>
+<li><a href="/people">Directory</a></li>
+<li><a href="/org">Org chart</a></li>
+<li><a href="/team">My team</a></li>
+<li><a href="/oneonones">1:1s</a></li>
+<li><a href="/goals">Goals</a></li>
+<li><a href="/timeoff">Time off</a></li>
+<li><a href="/assets" aria-current="page">Equipment</a></li>
+<li><a href="/reviews">Reviews</a></li>
+<li><a href="/feedback">Feedback requests</a></li>
+
+<li><a href="http://admin.localhost/notifications">Notifications</a></li>
+</ul>
+</nav>
+<form method="post" action="/logout" class="logout">
+<input type="hidden" name="csrf" value="CSRF">
+<button type="submit">Log out</button>
+</form>
+
+</header>
+<main id="main">
+
+
+<h1>Example phone</h1>
+<p class="actions"><a href="/assets">All equipment</a></p>
+<dl class="facts">
+<dt>Kind</dt><dd>Phone</dd>
+
+
+<dt>State</dt><dd>Available</dd>
+
+
+</dl>
+
+<section aria-labelledby="h-assign">
+<h2 id="h-assign">Assign</h2>
+<form method="post" action="/assets/ID/assign" class="card">
+<input type="hidden" name="csrf" value="CSRF">
+<p><label for="person_id">Person</label>
+<select id="person_id" name="person_id" required><option value="ID">Boss Example</option><option value="ID">Ann Example</option><option value="ID">Ben Example</option><option value="ID">Hana Example</option></select></p>
+
+<p><label for="assign-date">Date</label><input id="assign-date" name="date" type="date" value="2026-03-10" max="2026-03-10" required></p>
+<p><button type="submit">Assign</button></p>
+</form>
+</section>
+
+
+
+<section aria-labelledby="h-retire">
+<h2 id="h-retire">Retire</h2>
+<p class="hint">Takes the item out of use for good. It cannot be undone.</p>
+<form method="post" action="/assets/ID/retire" class="card">
+<input type="hidden" name="csrf" value="CSRF">
+
+<p><label for="retire-date">Date</label><input id="retire-date" name="date" type="date" value="2026-03-10" max="2026-03-10" required></p>
+<p><button type="submit">Retire</button></p>
+</form>
+</section>
+
+<section aria-labelledby="h-hist">
+<h2 id="h-hist">History</h2>
+
+<div class="scroll">
+<table>
+<caption>Who held this item</caption>
+<thead><tr><th scope="col">Held by</th><th scope="col">From</th><th scope="col">Until</th><th scope="col">How it ended</th></tr></thead>
+<tbody><tr><th scope="row"><a href="/people/ID">Ann Example</a></th><td>2 Mar 2026</td><td>5 Mar 2026</td><td>Returned</td></tr>
+</tbody>
+</table>
+</div>
+
+</section>
+
+</main>
+<footer>
+<p>Company in a Can people self-service. Apache-2.0. A tool, not legal or HR advice.</p>
+</footer>
+</body>
+</html>

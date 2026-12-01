@@ -38,7 +38,7 @@ non-in-house module that declares a sensitive class (Constitution V, SPEC.md sec
 | Data | `/data/people.db` (SQLite, WAL), one persistent volume; sensitive columns and 1:1 notes encrypted |
 | Secrets | `CAN_PEOPLE_API_TOKEN`, `CAN_PEOPLE_WEBHOOK_SECRET`, `CAN_PEOPLE_INTROSPECT_TOKEN`; encryption keyring file from a mounted Secret |
 | Footprint | 30 MB requested, 64 MB limit; measured 13.8 MiB idle, 22.3 MiB after load |
-| Data classes | `directory-basic` (7y), `people-sensitive` (7y, sensitive), `people-checklists` (2y), `performance-oneonone` (2y, sensitive), `performance-goals` (2y, sensitive), `performance-reviews` (2y, sensitive), `people-timeoff` (7y, sensitive) |
+| Data classes | `directory-basic` (7y), `people-sensitive` (7y, sensitive), `people-checklists` (2y), `people-assets` (2y), `performance-oneonone` (2y, sensitive), `performance-goals` (2y, sensitive), `performance-reviews` (2y, sensitive), `people-timeoff` (7y, sensitive) |
 
 Read `docs/people.md` for the access matrix, encryption and key rotation, audit, retention, legal hold,
 erasure, events and the gaps. The contract is `specs/012-people-directory/contracts/people-api.yaml`

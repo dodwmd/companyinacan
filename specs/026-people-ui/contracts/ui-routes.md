@@ -35,7 +35,7 @@ Every response carries `Cache-Control: no-store` (static files excepted) and no 
 | `GET /me/sensitive` | yes | `SensitiveFieldsFor` | FieldAccess read | Notice and the list of fields I may reveal; reads and audits no value |
 | `POST /me/sensitive` | yes | `GetSensitive` | FieldAccess read, per field | Reveal; audited per field before any value is returned |
 | `GET /people` | yes | `ListPeople`, `ListOrgUnits` | dir.read | Directory search, query `q` (at most 64 characters, at most 500 people scanned) |
-| `GET /people/{id}` | yes | `GetPerson`, `Reports`, `ListGoals`, `ListSeries`, `SensitiveFieldsFor` | dir.read, goal.read | A person; 404 when invisible |
+| `GET /people/{id}` | yes | `GetPerson`, `Reports`, `ListGoals`, `ListSeries`, `SensitiveFieldsFor`, `AssetsOfPerson` | dir.read, goal.read, asset.read | A person; 404 when invisible |
 | `GET /people/{id}/sensitive` | yes | `SensitiveFieldsFor` | FieldAccess read | As `/me/sensitive` for HR or admin; 404/403 for everyone else |
 | `POST /people/{id}/sensitive` | yes | `GetSensitive` | FieldAccess read, per field | Reveal, audited |
 | `GET /org` | yes | `GetPerson`, `Reports` | dir.read | My reporting line (at most 12 levels, no id twice) and reports |
@@ -78,6 +78,13 @@ Every response carries `Cache-Control: no-store` (static files excepted) and no 
 | `GET /feedback` | yes | `MyFeedbackRequests` | rev.feedback.give | The reviewer's inbox; says who to review, never who asked |
 | `GET /feedback/{id}` | yes | `MyFeedbackRequests` | rev.feedback.give | The answer form; 404 when it is not addressed to me |
 | `POST /feedback/{id}` | yes | `SubmitFeedback` | rev.feedback.give | Fields `r_<question>`, `t_<question>`; once; an anonymous cycle stores no reviewer |
+| `GET /assets` | yes | `AssetsOfPerson`, `CanManageAssets`, `ListAssets` | asset.read, asset.manage | My equipment; for HR and admin also the register and the form to record an item (specs/083-assets) |
+| `POST /assets` | yes | `CreateAsset` | asset.manage | Fields `category`, `name`, `tag`, `serial` |
+| `GET /assets/leavers` | yes | `AssetLeavers` | asset.manage | What each leaver still holds beside their offboarding checklist |
+| `GET /assets/{id}` | yes | `GetAsset`, `ListPeople` | asset.manage, dir.read | An item and its history; 404 for anyone else |
+| `POST /assets/{id}/assign` | yes | `AssignAsset` | asset.manage | Fields `person_id`, `date` |
+| `POST /assets/{id}/return` | yes | `ReturnAsset` | asset.manage | Fields `assignment_id`, `date` |
+| `POST /assets/{id}/retire` | yes | `RetireAsset` | asset.manage | Fields `date`; `assignment_id` and `not_returned` for an assigned item |
 | `GET /static/{file}` | no | - | - | Embedded stylesheet and icon (cacheable) |
 | `GET /manifest.webmanifest` | no | - | - | Web app manifest (installable on a phone; no service worker) |
 

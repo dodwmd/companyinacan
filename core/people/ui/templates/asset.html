@@ -1,0 +1,65 @@
+{{define "content"}}
+<h1>{{.Data.Item.Name}}</h1>
+<p class="actions"><a href="/assets">{{t "asset.back"}}</a></p>
+<dl class="facts">
+<dt>{{t "asset.category"}}</dt><dd>{{.Data.Item.Category}}</dd>
+{{with .Data.Item.Tag}}<dt>{{t "asset.tag"}}</dt><dd>{{.}}</dd>{{end}}
+{{with .Data.Item.Serial}}<dt>{{t "asset.serial"}}</dt><dd>{{.}}</dd>{{end}}
+<dt>{{t "asset.state"}}</dt><dd>{{.Data.Item.State}}</dd>
+{{if .Data.Assigned}}<dt>{{t "asset.holder"}}</dt><dd>{{if .Data.Item.HolderID}}<a href="/people/{{.Data.Item.HolderID}}">{{.Data.Item.Holder}}</a>{{else}}{{.Data.Item.Holder}}{{end}}, {{t "asset.since" (date .Data.Item.Since)}}</dd>{{end}}
+{{with .Data.Retired}}<dt>{{t "asset.retired_on"}}</dt><dd>{{date .}}</dd>{{end}}
+</dl>
+{{if .Data.Available}}
+<section aria-labelledby="h-assign">
+<h2 id="h-assign">{{t "asset.assign"}}</h2>
+<form method="post" action="/assets/{{.Data.Item.ID}}/assign" class="card">
+{{template "csrf" .}}
+<p><label for="person_id">{{t "asset.person"}}</label>
+<select id="person_id" name="person_id" required>{{range .Data.People}}<option value="{{.ID}}">{{.Name}}</option>{{end}}</select></p>
+{{if .Data.Truncated}}<p class="hint">{{t "asset.people_truncated"}}</p>{{end}}
+<p><label for="assign-date">{{t "asset.date"}}</label><input id="assign-date" name="date" type="date" value="{{.Data.Today}}" max="{{.Data.Today}}" required></p>
+<p><button type="submit">{{t "asset.assign"}}</button></p>
+</form>
+</section>
+{{end}}
+{{if .Data.Assigned}}
+<section aria-labelledby="h-return">
+<h2 id="h-return">{{t "asset.return"}}</h2>
+<form method="post" action="/assets/{{.Data.Item.ID}}/return" class="card">
+{{template "csrf" .}}
+<input type="hidden" name="assignment_id" value="{{.Data.AssignmentID}}">
+<p><label for="return-date">{{t "asset.date"}}</label><input id="return-date" name="date" type="date" value="{{.Data.Today}}" max="{{.Data.Today}}" required></p>
+<p><button type="submit">{{t "asset.return"}}</button></p>
+</form>
+</section>
+{{end}}
+{{if not .Data.Retired}}
+<section aria-labelledby="h-retire">
+<h2 id="h-retire">{{t "asset.retire"}}</h2>
+<p class="hint">{{t "asset.retire_hint"}}</p>
+<form method="post" action="/assets/{{.Data.Item.ID}}/retire" class="card">
+{{template "csrf" .}}
+{{if .Data.Assigned}}
+<input type="hidden" name="assignment_id" value="{{.Data.AssignmentID}}">
+<p><label for="not_returned">{{t "asset.not_returned"}}</label>
+<select id="not_returned" name="not_returned"><option value="">{{t "asset.not_returned_no"}}</option><option value="yes">{{t "asset.not_returned_yes"}}</option></select></p>
+{{end}}
+<p><label for="retire-date">{{t "asset.date"}}</label><input id="retire-date" name="date" type="date" value="{{.Data.Today}}" max="{{.Data.Today}}" required></p>
+<p><button type="submit">{{t "asset.retire"}}</button></p>
+</form>
+</section>
+{{end}}
+<section aria-labelledby="h-hist">
+<h2 id="h-hist">{{t "asset.history"}}</h2>
+{{if .Data.History}}
+<div class="scroll">
+<table>
+<caption>{{t "asset.history_cap"}}</caption>
+<thead><tr><th scope="col">{{t "asset.holder"}}</th><th scope="col">{{t "asset.from"}}</th><th scope="col">{{t "asset.until"}}</th><th scope="col">{{t "asset.how_ended"}}</th></tr></thead>
+<tbody>{{range .Data.History}}<tr><th scope="row">{{if .HolderID}}<a href="/people/{{.HolderID}}">{{.Holder}}</a>{{else}}{{.Holder}}{{end}}</th><td>{{date .Since}}</td><td>{{if .Until}}{{date .Until}}{{end}}</td><td>{{.State}}</td></tr>
+{{end}}</tbody>
+</table>
+</div>
+{{else}}<p class="muted">{{t "asset.history_none"}}</p>{{end}}
+</section>
+{{end}}

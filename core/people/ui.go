@@ -136,6 +136,13 @@ func (u *UI) routes() []route {
 		{"GET /feedback", u.authed(u.feedbackInbox)},
 		{"GET /feedback/{id}", u.authed(u.feedbackForm)},
 		{"POST /feedback/{id}", u.authed(u.feedbackSubmit)},
+		{"GET /assets", u.authed(u.assets)},
+		{"POST /assets", u.authed(u.assetCreate)},
+		{"GET /assets/leavers", u.authed(u.assetLeavers)},
+		{"GET /assets/{id}", u.authed(u.asset)},
+		{"POST /assets/{id}/assign", u.authed(u.assetAssign)},
+		{"POST /assets/{id}/return", u.authed(u.assetReturn)},
+		{"POST /assets/{id}/retire", u.authed(u.assetRetire)},
 		{"GET /static/{file}", u.static},
 		{"GET /manifest.webmanifest", u.manifest},
 	}
@@ -302,7 +309,7 @@ func (u *UI) nav(path string) []navItem {
 	items := []struct{ href, key string }{
 		{"/", "nav.home"}, {"/me", "nav.profile"}, {"/people", "nav.directory"}, {"/org", "nav.org"},
 		{"/team", "nav.team"}, {"/oneonones", "nav.oneonones"}, {"/goals", "nav.goals"},
-		{"/timeoff", "nav.timeoff"}, {"/reviews", "nav.reviews"}, {"/feedback", "nav.feedback"},
+		{"/timeoff", "nav.timeoff"}, {"/assets", "nav.assets"}, {"/reviews", "nav.reviews"}, {"/feedback", "nav.feedback"},
 	}
 	out := make([]navItem, 0, len(items))
 	for _, it := range items {

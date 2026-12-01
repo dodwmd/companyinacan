@@ -1,0 +1,52 @@
+{{define "content"}}
+<h1>{{t "asset.title"}}</h1>
+{{if .Data.Manage}}<p class="actions"><a href="/assets/leavers">{{t "asset.leavers"}}</a></p>{{end}}
+{{if .Data.HasPerson}}
+<section aria-labelledby="h-mine">
+<h2 id="h-mine">{{t "asset.mine"}}</h2>
+{{if .Data.Mine}}
+<ul class="list">{{range .Data.Mine}}<li>{{.Name}} <span class="badge">{{.Category}}</span> <span class="muted">{{if .Tag}}{{t "asset.tag_is" .Tag}} {{end}}{{if .Serial}}{{t "asset.serial_is" .Serial}} {{end}}{{t "asset.since" (date .Since)}}</span></li>
+{{end}}</ul>
+{{else}}<p class="muted">{{t "asset.mine_none"}}</p>{{end}}
+</section>
+{{if .Data.Past}}
+<section aria-labelledby="h-past">
+<h2 id="h-past">{{t "asset.mine_past"}}</h2>
+<ul class="list">{{range .Data.Past}}<li>{{.Name}} <span class="badge">{{.Category}}</span> <span class="muted">{{date .Since}} - {{date .Until}}, {{.State}}</span></li>
+{{end}}</ul>
+</section>
+{{end}}
+{{end}}
+{{if .Data.Manage}}
+<section aria-labelledby="h-reg">
+<h2 id="h-reg">{{t "asset.register"}}</h2>
+{{if .Data.Register}}
+<div class="scroll">
+<table>
+<caption>{{t "asset.register_cap"}}</caption>
+<thead><tr><th scope="col">{{t "asset.name"}}</th><th scope="col">{{t "asset.category"}}</th><th scope="col">{{t "asset.tag"}}</th><th scope="col">{{t "asset.state"}}</th><th scope="col">{{t "asset.holder"}}</th></tr></thead>
+<tbody>{{range .Data.Register}}<tr><th scope="row"><a href="/assets/{{.ID}}">{{.Name}}</a></th><td>{{.Category}}</td><td>{{.Tag}}</td><td>{{.State}}</td><td>{{if .HolderID}}<a href="/people/{{.HolderID}}">{{.Holder}}</a>{{else}}{{.Holder}}{{end}}</td></tr>
+{{end}}</tbody>
+</table>
+</div>
+{{if .Data.Truncated}}<p class="hint">{{t "asset.truncated"}}</p>{{end}}
+{{else}}<p class="muted">{{t "asset.register_none"}}</p>{{end}}
+</section>
+<section aria-labelledby="h-new">
+<h2 id="h-new">{{t "asset.new"}}</h2>
+<form method="post" action="/assets" class="card">
+{{template "csrf" .}}
+<p><label for="category">{{t "asset.category"}}</label>
+<select id="category" name="category">{{range .Data.Categories}}<option value="{{.ID}}">{{.Name}}</option>{{end}}</select></p>
+<p><label for="name">{{t "asset.name"}}</label>
+<input id="name" name="name" required maxlength="100" aria-describedby="name-hint">
+<span class="hint" id="name-hint">{{t "asset.name_hint"}}</span></p>
+<p><label for="tag">{{t "asset.tag"}}</label><input id="tag" name="tag" maxlength="60"></p>
+<p><label for="serial">{{t "asset.serial"}}</label>
+<input id="serial" name="serial" maxlength="100" aria-describedby="serial-hint">
+<span class="hint" id="serial-hint">{{t "asset.serial_hint"}}</span></p>
+<p><button type="submit">{{t "common.add"}}</button></p>
+</form>
+</section>
+{{end}}
+{{end}}

@@ -13,6 +13,15 @@
 <ul class="list">{{range .Data.Reports}}<li><a href="/people/{{.ID}}">{{.Name}}</a></li>{{end}}</ul>
 </section>
 {{end}}
+{{if .Data.ShowAssets}}
+<section aria-labelledby="h-passets">
+<h2 id="h-passets">{{t "asset.person_holds"}}</h2>
+{{if .Data.Assets}}
+<ul class="list">{{range .Data.Assets}}<li><a href="/assets/{{.ID}}">{{.Name}}</a> <span class="badge">{{.Category}}</span> <span class="muted">{{if .Tag}}{{t "asset.tag_is" .Tag}} {{end}}{{t "asset.since" (date .Since)}}</span></li>{{end}}</ul>
+{{else}}<p class="muted">{{t "asset.holds_nothing"}}</p>{{end}}
+{{if .Data.Leaver}}<p><a href="/assets/leavers">{{t "asset.leavers_link"}}</a></p>{{end}}
+</section>
+{{end}}
 {{if .Data.Goals}}
 <section aria-labelledby="h-pgoals">
 <h2 id="h-pgoals">{{t "person.goals"}}</h2>

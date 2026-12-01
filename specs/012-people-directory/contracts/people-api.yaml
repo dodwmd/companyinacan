@@ -2,7 +2,7 @@
 openapi: "3.1.0"
 info:
   title: "can-people API"
-  version: "0.2.0"
+  version: "0.3.0"
   license:
     name: "Apache-2.0"
     identifier: "Apache-2.0"
@@ -17,6 +17,7 @@ tags:
   - name: "performance"
   - name: "reviews"
   - name: "timeoff"
+  - name: "assets"
   - name: "platform"
 paths:
   "/healthz":
@@ -2340,6 +2341,196 @@ paths:
           "$ref": "#/components/responses/Forbidden"
         "401":
           "$ref": "#/components/responses/Unauthenticated"
+  "/v1/assets":
+    get:
+      summary: "The equipment register (specs/083-assets)"
+      description: "Who: hr or admin (a restricted token also needs people.write)"
+      tags:
+        - "assets"
+      parameters:
+        - { name: "cursor", in: "query", required: false, schema: { type: "string" }, description: "From next_cursor" }
+        - { name: "limit", in: "query", required: false, schema: { type: "string" }, description: "At most 100" }
+      responses:
+        "200":
+          description: "OK"
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/AssetList"
+        "401":
+          "$ref": "#/components/responses/Unauthenticated"
+        "403":
+          "$ref": "#/components/responses/Forbidden"
+    post:
+      summary: "Record an item"
+      description: "Who: hr or admin. Never put a licence key or a password in a field."
+      tags:
+        - "assets"
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              "$ref": "#/components/schemas/AssetInput"
+      responses:
+        "201":
+          description: "OK"
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/Asset"
+        "400":
+          "$ref": "#/components/responses/Invalid"
+        "401":
+          "$ref": "#/components/responses/Unauthenticated"
+        "403":
+          "$ref": "#/components/responses/Forbidden"
+        "409":
+          "$ref": "#/components/responses/Conflict"
+  "/v1/assets/leavers":
+    get:
+      summary: "What each leaver still holds, with their offboarding checklist"
+      description: "Who: hr or admin. People who are offboarding, and former people who still hold something."
+      tags:
+        - "assets"
+      responses:
+        "200":
+          description: "OK"
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/AssetLeaverReport"
+        "401":
+          "$ref": "#/components/responses/Unauthenticated"
+        "403":
+          "$ref": "#/components/responses/Forbidden"
+  "/v1/assets/{id}":
+    get:
+      summary: "An item and its assignment history"
+      description: "Who: hr or admin; everyone else gets 404"
+      tags:
+        - "assets"
+      parameters:
+        - { name: "id", in: "path", required: true, schema: { type: "string" }, description: "Asset id" }
+      responses:
+        "200":
+          description: "OK"
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/Asset"
+        "401":
+          "$ref": "#/components/responses/Unauthenticated"
+        "404":
+          "$ref": "#/components/responses/NotFound"
+  "/v1/assets/{id}/assign":
+    post:
+      summary: "Assign an available item"
+      description: "Who: hr or admin. To a person who is onboarding, active, on leave or offboarding."
+      tags:
+        - "assets"
+      parameters:
+        - { name: "id", in: "path", required: true, schema: { type: "string" }, description: "Asset id" }
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              "$ref": "#/components/schemas/AssetAssign"
+      responses:
+        "200":
+          description: "OK"
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/Asset"
+        "400":
+          "$ref": "#/components/responses/Invalid"
+        "401":
+          "$ref": "#/components/responses/Unauthenticated"
+        "404":
+          "$ref": "#/components/responses/NotFound"
+        "409":
+          "$ref": "#/components/responses/Conflict"
+  "/v1/assets/{id}/return":
+    post:
+      summary: "Record the return"
+      description: "Who: hr or admin"
+      tags:
+        - "assets"
+      parameters:
+        - { name: "id", in: "path", required: true, schema: { type: "string" }, description: "Asset id" }
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              "$ref": "#/components/schemas/AssetReturn"
+      responses:
+        "200":
+          description: "OK"
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/Asset"
+        "400":
+          "$ref": "#/components/responses/Invalid"
+        "401":
+          "$ref": "#/components/responses/Unauthenticated"
+        "404":
+          "$ref": "#/components/responses/NotFound"
+        "409":
+          "$ref": "#/components/responses/Conflict"
+  "/v1/assets/{id}/retire":
+    post:
+      summary: "Retire an item"
+      description: "Who: hr or admin. An assigned item needs not_returned_assignment_id (lost, stolen, written off)."
+      tags:
+        - "assets"
+      parameters:
+        - { name: "id", in: "path", required: true, schema: { type: "string" }, description: "Asset id" }
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              "$ref": "#/components/schemas/AssetRetire"
+      responses:
+        "200":
+          description: "OK"
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/Asset"
+        "400":
+          "$ref": "#/components/responses/Invalid"
+        "401":
+          "$ref": "#/components/responses/Unauthenticated"
+        "404":
+          "$ref": "#/components/responses/NotFound"
+        "409":
+          "$ref": "#/components/responses/Conflict"
+  "/v1/people/{id}/assets":
+    get:
+      summary: "What a person holds and held"
+      description: "Who: the person themself, hr, admin; not their manager"
+      tags:
+        - "assets"
+      parameters:
+        - { name: "id", in: "path", required: true, schema: { type: "string" }, description: "Person id" }
+      responses:
+        "200":
+          description: "OK"
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/PersonAssets"
+        "401":
+          "$ref": "#/components/responses/Unauthenticated"
+        "403":
+          "$ref": "#/components/responses/Forbidden"
+        "404":
+          "$ref": "#/components/responses/NotFound"
 components:
   securitySchemes:
     bearer:
@@ -2378,6 +2569,94 @@ components:
           schema:
             "$ref": "#/components/schemas/Error"
   schemas:
+    AssetInput:
+      type: "object"
+      required: ["category", "name"]
+      properties:
+        category: { enum: ["laptop", "phone", "tablet", "monitor", "licence", "access", "other"] }
+        name: { type: "string", maxLength: 100 }
+        tag: { type: "string", maxLength: 60, description: "Unique when given" }
+        serial: { type: "string", maxLength: 100, description: "Serial number or reference, never a licence key or password" }
+    Asset:
+      type: "object"
+      description: "holder_id is absent on an assigned item whose holder has been erased. history only on a single item."
+      properties:
+        id: { type: "string" }
+        category: { type: "string" }
+        name: { type: "string" }
+        tag: { type: "string" }
+        serial: { type: "string" }
+        state: { enum: ["available", "assigned", "retired"] }
+        retired_on: { type: "string", format: "date" }
+        assignment_id: { type: "string" }
+        holder_id: { type: "string" }
+        assigned_on: { type: "string", format: "date" }
+        history: { type: "array", items: { "$ref": "#/components/schemas/AssetAssignment" } }
+    AssetAssignment:
+      type: "object"
+      properties:
+        id: { type: "string" }
+        asset_id: { type: "string" }
+        person_id: { type: "string" }
+        assigned_on: { type: "string", format: "date" }
+        assigned_by: { type: "string" }
+        returned_on: { type: "string", format: "date" }
+        returned_by: { type: "string" }
+        outcome: { enum: ["returned", "not_returned"] }
+    AssetList:
+      type: "object"
+      properties:
+        items: { type: "array", items: { "$ref": "#/components/schemas/Asset" } }
+        next_cursor: { type: "string" }
+    AssetAssign:
+      type: "object"
+      required: ["person_id"]
+      properties:
+        person_id: { type: "string" }
+        date: { type: "string", format: "date", description: "Default today; not in the future, not before the item's latest entry" }
+    AssetReturn:
+      type: "object"
+      required: ["assignment_id"]
+      properties:
+        assignment_id: { type: "string" }
+        date: { type: "string", format: "date" }
+    AssetRetire:
+      type: "object"
+      properties:
+        not_returned_assignment_id: { type: "string" }
+        date: { type: "string", format: "date" }
+    PersonAsset:
+      type: "object"
+      properties:
+        assignment_id: { type: "string" }
+        asset_id: { type: "string" }
+        category: { type: "string" }
+        name: { type: "string" }
+        tag: { type: "string" }
+        serial: { type: "string" }
+        assigned_on: { type: "string", format: "date" }
+        returned_on: { type: "string", format: "date" }
+        outcome: { type: "string" }
+    PersonAssets:
+      type: "object"
+      properties:
+        held: { type: "array", items: { "$ref": "#/components/schemas/PersonAsset" } }
+        past: { type: "array", items: { "$ref": "#/components/schemas/PersonAsset" } }
+    AssetLeaverReport:
+      type: "object"
+      properties:
+        leavers:
+          type: "array"
+          items:
+            type: "object"
+            properties:
+              person_id: { type: "string" }
+              status: { enum: ["offboarding", "former"] }
+              end_date: { type: "string", format: "date" }
+              held: { type: "array", items: { "$ref": "#/components/schemas/PersonAsset" } }
+              offboarding_tasks: { type: "array", items: { "$ref": "#/components/schemas/Task" } }
+        unlinked: { type: "array", items: { "$ref": "#/components/schemas/Asset" }, description: "Assigned items whose holder has been erased" }
+        truncated: { type: "boolean" }
     Person:
       type: "object"
       description: "A directory-basic record (id, kind, status, names, work contact, org references, dates; sso_subject, legal_hold and erased for hr/admin only). Definitive shape: schemas/capabilities/*.v1.json."

@@ -310,6 +310,15 @@ can-core (specs/081-outbound-webhooks). Say this in the release notes:
   the Webhooks page, then make new secrets.
 - A restore switches every webhook off.
 
+## Upgrade note: equipment register
+
+people 0.9.0, image `can-people` 0.7.0, migration `010_assets.sql` (specs/083-assets). Say this in the release notes:
+
+- The `people` upgrade **waits for approval**: it keeps a new data class (`people-assets`) and adds the web UI path
+  `/assets`. Until it is approved, nothing else of the new `people` version reaches the server.
+- `hr` and `admin` keep the register; no new permission or role. Employees see their own items.
+- The register starts empty: nothing is imported, and items given out before are entered by hand.
+
 ## Cutting a release
 
 ```sh

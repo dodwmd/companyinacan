@@ -1,0 +1,29 @@
+{{define "content"}}
+<h1>{{t "asset.leavers"}}</h1>
+<p class="actions"><a href="/assets">{{t "asset.back"}}</a></p>
+<p class="hint">{{t "asset.leavers_hint"}}</p>
+{{if .Data.Truncated}}<p class="notice">{{t "asset.truncated"}}</p>{{end}}
+{{range .Data.Leavers}}
+<section aria-labelledby="h-{{.ID}}">
+<h2 id="h-{{.ID}}"><a href="/people/{{.ID}}">{{.Name}}</a></h2>
+<p><span class="badge status-{{.State}}">{{.Status}}</span>{{if .EndDate}} <span class="muted">{{t "asset.left_on" (date .EndDate)}}</span>{{end}}</p>
+<h3>{{t "asset.still_holds"}}</h3>
+{{if .Held}}
+<ul class="list">{{range .Held}}<li><a href="/assets/{{.ID}}">{{.Name}}</a> <span class="badge">{{.Category}}</span> <span class="muted">{{if .Tag}}{{t "asset.tag_is" .Tag}} {{end}}{{t "asset.since" (date .Since)}}</span></li>
+{{end}}</ul>
+{{else}}<p class="muted">{{t "asset.holds_nothing"}}</p>{{end}}
+<h3>{{t "asset.checklist"}}</h3>
+{{if .Tasks}}
+<ul class="list">{{range .Tasks}}<li><span class="{{if .Done}}done{{end}}">{{.Title}}</span> <span class="muted">{{if .Done}}{{t "asset.task_done"}}{{else}}{{t "home.due" (date .Due)}}{{end}}</span></li>
+{{end}}</ul>
+{{else}}<p class="muted">{{t "asset.no_checklist"}}</p>{{end}}
+</section>
+{{else}}<p class="muted">{{t "asset.no_leavers"}}</p>{{end}}
+{{if .Data.Unlinked}}
+<section aria-labelledby="h-unlinked">
+<h2 id="h-unlinked">{{t "asset.unlinked"}}</h2>
+<ul class="list">{{range .Data.Unlinked}}<li><a href="/assets/{{.ID}}">{{.Name}}</a> <span class="badge">{{.Category}}</span> <span class="muted">{{t "asset.since" (date .Since)}}</span></li>
+{{end}}</ul>
+</section>
+{{end}}
+{{end}}

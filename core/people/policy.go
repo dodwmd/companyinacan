@@ -92,6 +92,12 @@ const (
 	ActLeaveCalendar Action = "leave.calendar" // the "who is out" calendar (only "out", never why)
 )
 
+// Actions. Equipment register (specs/083-assets).
+const (
+	ActAssetManage Action = "asset.manage" // record, assign, return and retire items; the register and leavers
+	ActAssetRead   Action = "asset.read"   // what one person holds and held
+)
+
 // Fact is what the service knows about the relationship between the actor and the thing
 // acted on (a person, or the owner/report of a goal or 1:1).
 type Fact struct {
@@ -146,6 +152,7 @@ var actionPerm = map[Action]string{
 	ActDirCreate: "people.write", ActDirUpdate: "people.write", ActDirOrg: "people.write", ActDirStatus: "people.write",
 	ActDirImport:      "people.write",
 	ActTemplateManage: "people.write",
+	ActAssetManage:    "people.write",
 	ActLegalHold:      "people.admin", ActErasure: "people.admin", ActRetention: "people.admin",
 	ActOneOnOneRead: "performance.read", ActGoalRead: "performance.read",
 	ActOneOnOneCreate: "performance.write", ActOneOnOneWrite: "performance.write", ActOneOnOnePrivate: "performance.write",
@@ -240,6 +247,10 @@ func Decide(a Actor, act Action, f Fact) bool {
 		return a.selfStaff(f) || a.hrAdmin() || a.chainOf(f) || (a.staff() && visibleStatus(f.Status))
 	case ActDirCreate, ActDirUpdate, ActDirImport, ActDirOrg, ActDirStatus, ActLegalHold, ActErasure, ActRetention, ActTemplateManage:
 		return a.hrAdmin()
+	case ActAssetManage:
+		return a.hrAdmin()
+	case ActAssetRead:
+		return a.selfStaff(f) || a.hrAdmin()
 	case ActDirUpdateSelf:
 		return a.selfStaff(f)
 	case ActDirHistory:

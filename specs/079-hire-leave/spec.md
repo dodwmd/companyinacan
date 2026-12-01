@@ -95,6 +95,7 @@ people 0.7.0 (image 0.5.0) carries the default checklist; its manifest widens no
 - **Equity** (not in this slice): vesting does not stop and the exercise window does not start by itself, and
   neither does [080](../080-equity-leavers/spec.md), added since: it lists a leaver's grants in `equity` for a
   person to confirm. The checklist asks HR to record the leaving date on each grant.
-- Assets and equipment (no module), final timesheet and expense automation in `finance`, reassigning support
+- Assets and equipment (no register at the time; since added by [083](../083-assets/spec.md), which lists what a
+  leaver holds), final timesheet and expense automation in `finance`, reassigning support
   tickets and CRM deals, exporting a leaver's files, retention timers started by leaving.
 - Starting a hire from a signed offer (`offer.accepted.v1`), onboarding tasks as tracker issues, payroll.

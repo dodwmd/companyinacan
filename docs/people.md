@@ -23,6 +23,7 @@ E14b, spec in `specs/022-reviews-timeoff/`.
 | 1:1s | A series between a manager and one direct report, meetings, agenda items either side can add, shared notes, **manager-private notes**, action items that can link to a `work` issue, follow-ups from earlier meetings, history |
 | Goals | Personal, team and company goals with key results, progress updates, alignment to a manager's, team's or company goal, and four visibility levels (private, manager, team, company) |
 | Checklists | Onboarding and offboarding templates (assignee role, due date relative to an anchor, optional machine `action`), instantiated manually or automatically when a person enters a status; completion emits an event for later identity provisioning. While a company has no offboarding template of its own, somebody entering `offboarding` gets a default checklist ([specs/079](../specs/079-hire-leave/spec.md)): tasks for people to do, with no machine action. The default onboarding and offboarding templates are passed over once the company has its own (templates cannot be edited or deleted). People already `offboarding` at the upgrade get none, and calling an offboarding off leaves its checklist in place |
+| Equipment | A register of laptops, phones, licences and other items: assign to and return from people, the history of who held each, my own items, and what leavers still hold beside their offboarding checklist. HR and admin keep it. See [Equipment register](#equipment-register) |
 | Reviews | Templates (rating and text questions), cycles `draft -> open -> calibration -> closed`, self-assessment, manager review, peer and upward feedback with manager-approved nominations and per-cycle anonymity (never fewer than 3 answers shown), calibration notes and rating (HR only), release approved by a different HR person, acknowledgement, history, read-only links to the subject's goals. See [Reviews](#reviews) |
 | Time off | Leave types with accrual policy as data (annual grant, monthly accrual, carry-over cap, negative balance allowance), an append-only balances ledger with as-of dates, requests approved by the manager (half days, blackouts, overlap checks), public holiday calendars per location, a team calendar showing only "out", cancellation with reversal entries, long leave moving the employment status. See [Time off](#time-off) |
 | Retention | Per data class retention, legal hold, erasure requests that tombstone and purge, an erasure ledger feed |
@@ -78,6 +79,7 @@ permissions and act as employees only. An operator who overrode the `manager` ro
 | Manager-private 1:1 notes | **no** | yes (the author) | **no** | **no** | no |
 | Goals | always own | `manager`, `team`, `company` visibility | same | all but `private` | `team` (teammates), `company` |
 | Checklists | yes | yes | no | yes | no |
+| Equipment held and its history | own items | **no** | **no** | keep the register | no |
 | Create people, change status, set manager, legal hold, erasure, retention | no | no | no | yes | no |
 
 Rules worth knowing:
@@ -273,6 +275,20 @@ fails. Write audit is recorded after the commit, so a failure there is reported 
 write persisted. `can-people verify-audit` recomputes the chain. The audit log is not erased with the
 person (legal retention beats erasure; it holds opaque ids only).
 
+## Equipment register
+
+([specs/083](../specs/083-assets/spec.md); web: **Equipment**; API: `/v1/assets`, `/v1/people/{id}/assets`.)
+
+HR or an admin records an item (laptop, phone, tablet, monitor, licence, key or card, other), assigns it, records
+its return and retires it. A restricted token needs `people.write` for that. One record is one item, so one per
+licence seat. **Never put a licence key or a password in it**, and no person's name in an item's name.
+
+Everybody sees what is recorded as theirs; managers do not see their reports' items. **Leavers' equipment** lists
+former people who still hold something and people who are offboarding, with their offboarding checklist. Nothing is
+returned by leaving or by ticking a task, and the register only knows what was entered.
+
+Items cannot be edited or deleted. An item still held can be retired as *not returned* (lost, stolen, written off).
+
 ## Retention, legal hold and erasure
 
 Retention is per data class, from the day a person becomes former (1:1 meetings and closed goals
@@ -283,6 +299,7 @@ also expire by age). Defaults (override in `people.yaml` under `retention:` or i
 | `directory-basic` | standard | 7y |
 | `people-sensitive` | sensitive | 7y |
 | `people-checklists` | standard | 2y |
+| `people-assets` | standard | 2y (the person is removed from the history; the item and dates stay) |
 | `performance-oneonone` | sensitive | 2y |
 | `performance-goals` | sensitive | 2y |
 | `performance-reviews` | sensitive | 2y (closed cycles also expire by age) |
@@ -294,7 +311,7 @@ automatically). The sweep runs hourly and on demand (`POST /v1/retention/run`, `
 - **Legal hold** (`PUT /v1/people/{id}/legal-hold`, hr or admin) blocks erasure and every retention purge
   for that person.
 - **Erasure** (`POST /v1/people/{id}/erasure`, hr or admin) works only on former people and candidates
-  and is refused (409) under a legal hold. It purges all five classes, blanks the record into a
+  and is refused (409) under a legal hold. It purges every class, blanks the record into a
   tombstone (the row stays, status `former`, names replaced, SSO link removed), and records
   `(subject, class, date)` for each class. The **subject is the person's own random id**
   (`pers_<24 hex>`): opaque, and it satisfies the E08 ledger's subject and class patterns

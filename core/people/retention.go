@@ -22,10 +22,11 @@ const (
 	ClassGoals      = "performance-goals"
 	ClassReviews    = "performance-reviews" // review cycles' per-person content: self, manager, calibration, feedback
 	ClassTimeOff    = "people-timeoff"      // leave requests, balances ledger
+	ClassAssets     = "people-assets"       // who holds and held which item of the equipment register
 )
 
 // Classes lists every data class in purge order.
-var Classes = []string{ClassSensitive, ClassOneOnOne, ClassGoals, ClassReviews, ClassTimeOff, ClassChecklists, ClassBasic}
+var Classes = []string{ClassSensitive, ClassOneOnOne, ClassGoals, ClassReviews, ClassTimeOff, ClassAssets, ClassChecklists, ClassBasic}
 
 // RetentionRule is a parsed retention period. Legal means "as required by law": never purged
 // automatically. Zero Days with !Legal means purge as soon as the trigger (leaving) happens.
@@ -66,6 +67,7 @@ func DefaultRetention() map[string]RetentionRule {
 		ClassGoals:      {Days: 2 * 365},
 		ClassReviews:    {Days: 2 * 365},
 		ClassTimeOff:    {Days: 7 * 365},
+		ClassAssets:     {Days: 2 * 365},
 	}
 }
 
@@ -97,6 +99,10 @@ func (s *Service) purgeClass(ctx context.Context, q querier, id, class string) e
 			`UPDATE checklists SET created_by='erased' WHERE created_by=?`,
 			`UPDATE checklist_tasks SET done_by='erased' WHERE done_by=?`,
 			`UPDATE goals SET created_by='erased' WHERE created_by=?`,
+			`UPDATE assets SET created_by='erased' WHERE created_by=?`,
+			`UPDATE assets SET retired_by='erased' WHERE retired_by=?`,
+			`UPDATE asset_assignments SET assigned_by='erased' WHERE assigned_by=?`,
+			`UPDATE asset_assignments SET returned_by='erased' WHERE returned_by=?`,
 			`UPDATE action_items SET created_by='erased' WHERE created_by=?`,
 			`UPDATE agenda_items SET author_id='erased' WHERE author_id=?`,
 			`UPDATE review_participants SET mgr_author='erased' WHERE mgr_author=?`,
@@ -141,6 +147,10 @@ func (s *Service) purgeClass(ctx context.Context, q querier, id, class string) e
 			`DELETE FROM leave_requests WHERE person_id=?`,
 			`DELETE FROM outbox WHERE type IN ('timeoff.approved.v1', 'timeoff.cancelled.v1') AND instr(payload, '"person_id":"' || ? || '"') > 0`,
 		}
+	case ClassAssets:
+		// The item and its dates stay (company property); who held it does not. An item never
+		// recorded as returned stays assigned, to nobody named, until somebody records what happened.
+		stmts = []string{`UPDATE asset_assignments SET person_id=NULL WHERE person_id=?`}
 	case ClassChecklists:
 		stmts = []string{`UPDATE checklist_tasks SET assignee_id=NULL WHERE assignee_id=?`, `DELETE FROM checklists WHERE person_id=?`}
 	case ClassOneOnOne:
