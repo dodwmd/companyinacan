@@ -1,6 +1,7 @@
 package backup
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
@@ -46,6 +47,15 @@ func TestBuildPlanDumpsAndScope(t *testing.T) {
 	// can-core's live database is excluded: its dump covers it.
 	if !strings.Contains(strings.Join(p.Excludes, "\n"), "/var/lib/rancher/k3s/storage/pvc-*_can-system_can-core-data/state.db-wal") {
 		t.Errorf("can-core state excludes missing: %v", p.Excludes)
+	}
+	// The webhook sealing key never travels with the dump that holds the sealed secrets.
+	for _, f := range []string{"webhook-seal.key", "webhook-seal.key.tmp"} {
+		if want := "/var/lib/rancher/k3s/storage/pvc-*_can-system_can-core-data/" + f; !slices.Contains(p.Excludes, want) {
+			t.Errorf("%s is not excluded: %v", f, p.Excludes)
+		}
+		if script := GenerateScript(p, DefaultSettings()); !strings.Contains(script, "--exclude '/var/lib/rancher/k3s/storage/pvc-*_can-system_can-core-data/"+f+"'") {
+			t.Errorf("the script does not exclude %s", f)
+		}
 	}
 	// The live data directory of the managed Postgres is never part of the file backup.
 	if !strings.Contains(strings.Join(p.Excludes, "\n")+"\n", "/var/lib/rancher/k3s/storage/pvc-*_can-data_postgres-data\n") {

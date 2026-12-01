@@ -1,0 +1,55 @@
+{{define "content"}}
+<h1>{{t "wh.title"}}</h1>
+<p>{{t "wh.help" .Data.Max}}</p>
+{{if .Data.Error}}<p class="alert err" role="alert">{{.Data.Error}}</p>{{end}}
+{{if .Data.Secret}}
+<section aria-labelledby="h-secret">
+<h2 id="h-secret">{{t "wh.secret_title"}}</h2>
+<p role="status">{{t "wh.secret_once"}}</p>
+<p><code>{{.Data.Secret}}</code></p>
+<p>{{t "wh.secret_for" .Data.SecretName}}</p>
+</section>
+{{end}}
+{{if not .Data.Recent}}<p class="alert warn">{{t "us.confirm_first"}} <a href="{{.Data.StepUpURL}}">{{t "us.confirm_link"}}</a></p>{{end}}
+<section aria-labelledby="h-list">
+<h2 id="h-list">{{t "wh.list"}}</h2>
+{{if .Data.Rows}}<div class="table-wrap" role="region" aria-labelledby="cap-webhooks" tabindex="0">
+<table>
+<caption id="cap-webhooks" class="sr">{{t "wh.list"}}</caption>
+<thead><tr><th scope="col">{{t "wh.col_name"}}</th><th scope="col">{{t "wh.col_url"}}</th><th scope="col">{{t "wh.col_events"}}</th><th scope="col">{{t "wh.col_state"}}</th><th scope="col">{{t "wh.col_last"}}</th><th scope="col">{{t "wh.col_actions"}}</th></tr></thead>
+<tbody>
+{{range .Data.Rows}}<tr>
+<th scope="row">{{.Name}}</th><td><code>{{.URL}}</code></td><td>{{.Events}}</td>
+<td><span class="badge {{.StateClass}}">{{.State}}</span>{{if .Dropped}}<br>{{t "wh.dropped" .Dropped}}{{end}}</td>
+<td>{{if .LastSuccess.IsZero}}{{if .LastFailure.IsZero}}{{t "wh.never"}}{{end}}{{else}}{{t "wh.ok_at"}} <time datetime="{{iso .LastSuccess}}">{{ts .LastSuccess}}</time>{{end}}{{if .LastError}}<br>{{t "wh.failed_at"}} <time datetime="{{iso .LastFailure}}">{{ts .LastFailure}}</time>: {{.LastError}}{{end}}</td>
+<td>{{if $.Data.Recent}}
+<form method="post" action="/webhooks/{{.ID}}/{{if .Enabled}}disable{{else}}enable{{end}}" class="inline"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button type="submit">{{if .Enabled}}{{t "wh.disable"}}{{else}}{{t "wh.enable"}}{{end}}</button></form>
+<form method="post" action="/webhooks/{{.ID}}/rotate" class="inline"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button type="submit">{{t "wh.rotate"}}</button></form>
+<form method="post" action="/webhooks/{{.ID}}/delete" class="inline"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button type="submit">{{t "wh.delete"}}</button></form>
+{{end}}</td>
+</tr>
+{{end}}</tbody>
+</table>
+</div>
+{{else}}<p class="empty">{{t "wh.none"}}</p>{{end}}
+<p class="hint">{{t "wh.disable_note" .Data.DisableAfterFail}}</p>
+</section>
+{{if .Data.Recent}}
+<section aria-labelledby="h-add">
+<h2 id="h-add">{{t "wh.add"}}</h2>
+<form method="post" action="/webhooks" class="stack">
+<input type="hidden" name="csrf" value="{{.CSRF}}">
+<p><label for="wh-name">{{t "wh.name"}}</label>
+<input id="wh-name" name="name" type="text" maxlength="60" required value="{{.Data.Name}}"></p>
+<p><label for="wh-url">{{t "wh.url"}}</label>
+<input id="wh-url" name="url" type="url" maxlength="500" required value="{{.Data.URL}}" aria-describedby="wh-url-help"></p>
+<p id="wh-url-help" class="hint">{{t "wh.url_help"}}</p>
+<fieldset>
+<legend>{{t "wh.events"}}</legend>
+{{range $i, $e := .Data.Types}}<p><input id="wh-e-{{$i}}" type="checkbox" name="events" value="{{$e.Type}}"> <label for="wh-e-{{$i}}"><code>{{$e.Type}}</code></label> <span class="muted">{{t "wh.fields" (join $e.Fields)}}</span></p>
+{{end}}</fieldset>
+<p><button type="submit">{{t "wh.submit"}}</button></p>
+</form>
+</section>
+{{end}}
+{{end}}

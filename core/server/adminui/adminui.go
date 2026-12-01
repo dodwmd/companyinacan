@@ -31,6 +31,7 @@ import (
 	"github.com/dodwmd/companyinacan/core/server/httpx"
 	"github.com/dodwmd/companyinacan/core/server/modmgr"
 	"github.com/dodwmd/companyinacan/core/server/notify"
+	"github.com/dodwmd/companyinacan/core/server/outhook"
 	"github.com/dodwmd/companyinacan/core/server/overview"
 	"github.com/dodwmd/companyinacan/core/server/pat"
 	"github.com/dodwmd/companyinacan/core/server/rbac"
@@ -73,6 +74,8 @@ type Server struct {
 	Site *siteedit.Service
 	// Export is the company data export (export.go); nil answers 503 on its page and shows no link.
 	Export *companyexport.Service
+	// Webhooks is the outbound webhooks (webhooks.go); nil answers 503 on its page and shows no link.
+	Webhooks *outhook.Service
 	// PATs issues personal access tokens for module APIs; the tokens page answers 503 without it.
 	PATs *pat.Service
 	// SSO is OpenID Connect sign-in (epic E11b); nil hides every trace of it.
@@ -112,7 +115,7 @@ type route struct {
 }
 
 func (s *Server) routes() []route {
-	return append(s.exportRoutes(), append(append(append(append(append(append(s.coreRoutes(), s.platformRoutes()...), s.modRoutes()...), s.wizardRoutes()...), s.tokenRoutes()...), s.ssoRoutes()...), append(append(s.appRoutes(), s.emailRoutes()...), append(s.userRoutes(), append(s.overviewRoutes(), s.siteRoutes()...)...)...)...)...)
+	return append(append(s.exportRoutes(), s.webhookRoutes()...), append(append(append(append(append(append(s.coreRoutes(), s.platformRoutes()...), s.modRoutes()...), s.wizardRoutes()...), s.tokenRoutes()...), s.ssoRoutes()...), append(append(s.appRoutes(), s.emailRoutes()...), append(s.userRoutes(), append(s.overviewRoutes(), s.siteRoutes()...)...)...)...)...)
 }
 
 func (s *Server) coreRoutes() []route {
@@ -192,6 +195,7 @@ func (s *Server) init() {
 		"ts":        func(t time.Time) string { return t.UTC().Format("2006-01-02 15:04:05") },
 		"iso":       func(t time.Time) string { return t.UTC().Format(time.RFC3339) },
 		"staticURL": assetURL,
+		"join":      func(v []string) string { return strings.Join(v, ", ") },
 	}
 	s.tpl = &lazytmpl.Set{FS: assets, Dir: "templates", Funcs: funcs}
 }

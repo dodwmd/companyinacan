@@ -55,6 +55,7 @@ const (
 	PermSetup         = "platform.setup"      // onboarding wizard: company identity, domain, email relay (owner only by default)
 	PermPurge         = "platform.purge"      // destroy a disabled module's data (owner only by default)
 	PermExport        = "platform.export"     // download all company data (owner only by default)
+	PermWebhooks      = "platform.webhooks"   // send company events to outside addresses (owner only by default)
 )
 
 // builtin roles besides owner. Least privilege: a new admin user holds none of them.

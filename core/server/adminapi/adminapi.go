@@ -18,6 +18,7 @@ import (
 	"github.com/dodwmd/companyinacan/core/server/identity"
 	"github.com/dodwmd/companyinacan/core/server/modmgr"
 	"github.com/dodwmd/companyinacan/core/server/notify"
+	"github.com/dodwmd/companyinacan/core/server/outhook"
 	"github.com/dodwmd/companyinacan/core/server/pat"
 	"github.com/dodwmd/companyinacan/core/server/rbac"
 	"github.com/dodwmd/companyinacan/core/server/registry"
@@ -50,7 +51,9 @@ type Server struct {
 	// Identity ends the access of someone who left at once (E13d); nil answers 503.
 	Identity *identity.Service
 	// Tickets mints the launch tickets of single sign-on into module UIs (E11c); nil answers 503.
-	Tickets    *ticket.Service
+	Tickets *ticket.Service
+	// Webhooks is the outbound webhooks (specs/081-outbound-webhooks); nil answers 503.
+	Webhooks   *outhook.Service
 	Log        *slog.Logger
 	Secure     bool // set the Secure cookie attribute (false only for plain-HTTP local dev)
 	TrustProxy bool // take the client address from the ingress's X-Forwarded-For
@@ -69,7 +72,7 @@ type principal struct {
 }
 
 func (s *Server) routes() []route {
-	return append(append(append(append(append(append(append(append(s.coreRoutes(), s.platformRoutes()...), s.pushRoutes()...), s.modRoutes()...), s.tokenRoutes()...), s.ssoRoutes()...), s.identityRoutes()...), s.appRoutes()...), s.userRoutes()...)
+	return append(append(append(append(append(append(append(append(s.coreRoutes(), s.platformRoutes()...), s.pushRoutes()...), s.modRoutes()...), s.tokenRoutes()...), s.ssoRoutes()...), s.identityRoutes()...), s.appRoutes()...), append(s.userRoutes(), s.webhookRoutes()...)...)
 }
 
 func (s *Server) coreRoutes() []route {
