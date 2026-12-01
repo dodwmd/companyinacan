@@ -506,6 +506,52 @@ func (a *API) Handler() http.Handler {
 		}
 		return svc().TerminateGrant(ctx, ac, id, in.On, in.ForCause)
 	})
+	// leavers (specs/080-equity-leavers)
+	route("GET /v1/leavers", func(ctx context.Context, ac Actor, r *http.Request) (result, error) {
+		l, err := svc().Leavers(ctx, ac, r.URL.Query().Get("dismissed") == "true")
+		if err != nil {
+			return result{}, err
+		}
+		return ok(l)
+	})
+	route("GET /v1/leavers/{id}", func(ctx context.Context, ac Actor, r *http.Request) (result, error) {
+		l, err := svc().Leaver(ctx, ac, r.PathValue("id"), r.URL.Query().Get("leaving_on"))
+		if err != nil {
+			return result{}, err
+		}
+		return ok(l)
+	})
+	route("POST /v1/leavers/{id}/grants/{grant}/terminate", func(ctx context.Context, ac Actor, r *http.Request) (result, error) {
+		var in struct {
+			On       string `json:"termination_date"`
+			ForCause bool   `json:"for_cause"`
+			Revision int64  `json:"revision"`
+		}
+		if _, err := decode(r, &in); err != nil {
+			return result{}, err
+		}
+		g, err := svc().ConfirmLeaverTermination(ctx, ac, r.PathValue("id"), r.PathValue("grant"), in.On, in.ForCause, in.Revision)
+		if err != nil {
+			return result{}, err
+		}
+		return ok(g)
+	})
+	setDismissed := func(reopen bool) handlerFn {
+		return func(ctx context.Context, ac Actor, r *http.Request) (result, error) {
+			var in struct {
+				Revision int64 `json:"revision"`
+			}
+			if _, err := decode(r, &in); err != nil {
+				return result{}, err
+			}
+			if err := svc().DismissLeaver(ctx, ac, r.PathValue("id"), in.Revision, reopen); err != nil {
+				return result{}, err
+			}
+			return noContent()
+		}
+	}
+	route("POST /v1/leavers/{id}/dismiss", setDismissed(false))
+	route("POST /v1/leavers/{id}/reopen", setDismissed(true))
 	route("POST /v1/grants/{id}/milestones", func(ctx context.Context, ac Actor, r *http.Request) (result, error) {
 		var in struct {
 			Tranche    int    `json:"tranche_index"`

@@ -1,0 +1,12 @@
+{{define "content"}}
+{{$d := .Data}}
+<h1>{{if $d.Dismissed}}{{t "leaver.dismissed_title"}}{{else}}{{t "leaver.list_title"}}{{end}}</h1>
+<p>{{t "leaver.intro"}}</p>
+<p class="actions">{{if $d.Dismissed}}<a href="/company/leavers">{{t "leaver.list_title"}}</a>{{else}}<a href="/company/leavers?dismissed=yes">{{t "leaver.dismissed_title"}}</a>{{end}}</p>
+{{if $d.Items}}
+<ul class="list">
+{{range $d.Items}}<li><a href="/company/leavers/{{.PartyID}}">{{if .Holder}}{{.Holder}}{{else}}<code>{{.PartyID}}</code>{{end}}</a> <span class="badge">{{label "lstate" .State}}</span>{{with .LeavingOn}} <span class="muted">{{t "leaver.on" (date .)}}</span>{{end}} <span class="muted">{{t "leaver.grants" (len .Grants)}}</span></li>
+{{end}}</ul>
+{{else}}<p class="muted">{{t "leaver.none"}}</p>{{end}}
+{{if $d.Truncated}}<p class="notice">{{t "leaver.truncated"}}</p>{{end}}
+{{end}}

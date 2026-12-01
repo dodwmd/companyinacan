@@ -1,6 +1,6 @@
 # What works today, what is experimental, what is unverified
 
-As of 2026-11-30. Derived from the code, the module manifests and charts, and the CI workflows, not from other
+As of 2026-12-01. Derived from the code, the module manifests and charts, and the CI workflows, not from other
 documents. **No part of this project has run on a real server, no release has been published, and no real phone or
 https site has been tried in a browser.** Do not put real company data in it yet.
 
@@ -70,6 +70,7 @@ applications are not in it.
 | Feature | Evidence | Not verified |
 |---|---|---|
 | Option grant and exercise approvals in the approvals inbox (`equity`, directory mode; a grant keeps its board step and recent sign-in in equity) ([specs/076](../specs/076-equity-approvals/spec.md)) | unit tests against a fake can-core; one grant through the real approval engine in `test/wiring` | the compose and browser suites, a cluster. Rejection in the inbox is confirmed in equity. Under the default policy `board` and `admin` no longer approve exercises |
+| The equity of people who leave (`equity`): their grants with what would vest and lapse and a proposed exercise deadline, for `hr` or `admin` to confirm one by one; no event changes a grant; the upgrade waits for approval ([specs/080](../specs/080-equity-leavers/spec.md)) | unit tests; the real people service, event bus and equity manifest together in `test/wiring` | the compose and browser suites, a cluster. A recorded termination cannot be corrected in place (cancel and re-grant) |
 | Supplier bills (accounts payable) in `finance`: record, purchase order match, duplicate refusal, approval, mark paid, due and overdue ([specs/074](../specs/074-supplier-bills/spec.md)) | unit tests, approval against a fake can-core | the real approval engine end to end, the compose and browser suites, a cluster. Attachments are metadata only; bills are not posted to the ledger; no payments are made |
 | Admin login (password and TOTP), audit log, approvals, personal access tokens, Apps sign-in, business overview, forms notification email | compose end-to-end suite (`test/e2e`) and, for most, the browser suite; unit tests | real TokenReview in those suites (k3d tests use real tokens) |
 | "Needs attention" list on the overview ([specs/073](../specs/073-attention-list/spec.md)) | unit tests with fakes, including failing and hanging sources; the compose suite only loads the page | a cluster, a browser. It does **not** check certificate or domain expiry, pod health, the off-site backup copy, open tickets or anything else inside the wrapped apps |

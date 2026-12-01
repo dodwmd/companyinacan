@@ -82,6 +82,10 @@ func (s *Service) purgeClass(ctx context.Context, q querier, id, class string) e
 	switch class {
 	case ClassStakeholder:
 		stmts = []string{
+			// What the people events said about the person goes with the link to them, unless another
+			// holder record of theirs remains.
+			`DELETE FROM leaver_events WHERE party_id = (SELECT person_id FROM stakeholders WHERE id=?) AND party_id NOT IN (SELECT person_id FROM stakeholders WHERE person_id IS NOT NULL AND id<>?)`,
+			`DELETE FROM leavers WHERE party_id = (SELECT person_id FROM stakeholders WHERE id=?) AND party_id NOT IN (SELECT person_id FROM stakeholders WHERE person_id IS NOT NULL AND id<>?)`,
 			fmt.Sprintf(`UPDATE stakeholders SET sens_name=NULL, sens_email=NULL, sens_tax_id=NULL, person_id=NULL, legal_hold_reason='',
 				person_linked_by=NULL, person_verified_by=NULL, person_verified_on=NULL, identity_by=NULL, external_attested_by=NULL, external_attested_on=NULL,
 				erased_at=COALESCE(erased_at, %d), updated_at=%d WHERE id=?`, now, now),
@@ -284,6 +288,9 @@ func (s *Service) PurgeSubject(ctx context.Context, subject, class string) error
 func (s *Service) RunRetention(ctx context.Context) (*RetentionReport, error) {
 	rep := &RetentionReport{Purged: map[string]int{}, Skipped: map[string]int{}}
 	now := s.now()
+	if err := s.pruneLeavers(ctx); err != nil {
+		return nil, err
+	}
 	if rule, ok := s.retention[ClassStakeholder]; ok && !rule.Legal {
 		cutoff := now.AddDate(0, 0, -rule.Days).Unix()
 		rows, err := s.db.QueryContext(ctx, `SELECT id, legal_hold FROM stakeholders s WHERE erased_at IS NULL AND updated_at <= ?
