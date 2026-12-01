@@ -115,6 +115,13 @@ func (u *UI) routes() []route {
 		{"POST /company/exercises/{id}/payment", u.authed(u.exercisePayment)},
 		{"POST /company/exercises/{id}/issue", u.authed(u.exerciseIssue)},
 
+		// leavers (specs/080-equity-leavers)
+		{"GET /company/leavers", u.authed(u.leavers)},
+		{"GET /company/leavers/{id}", u.authed(u.leaver)},
+		{"POST /company/leavers/{id}/grants/{grant}/terminate", u.authed(u.leaverTerminate)},
+		{"POST /company/leavers/{id}/dismiss", u.authed(u.leaverDismiss)},
+		{"POST /company/leavers/{id}/reopen", u.authed(u.leaverReopen)},
+
 		{"GET /static/{file}", u.static},
 		{"GET /manifest.webmanifest", u.manifest},
 	}
@@ -336,6 +343,7 @@ func (u *UI) nav(caps Capabilities, path string) []navItem {
 		{caps.Self, "/me/documents", "nav.documents"},
 		{caps.Structure, "/company", "nav.company"},
 		{caps.Stakeholders, "/company/identity", "nav.identity"},
+		{caps.GrantAdmin, "/company/leavers", "nav.leavers"},
 	}
 	var out []navItem
 	best := -1

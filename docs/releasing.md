@@ -197,6 +197,16 @@ work 0.5.0 and people 0.7.0 (specs/079-hire-leave). Say this in the release note
 - people 0.7.0 no longer adds its default onboarding checklist once the company has another automatic
   onboarding template.
 
+## Upgrade note: the equity of people who leave
+
+equity 0.5.0 (specs/080-equity-leavers). Say this in the release notes:
+
+- The `equity` upgrade **waits for approval**: its manifest now receives `person.status_changed.v1`,
+  `person.offboarded.v1` and `person.erased.v1`. Until it is approved, nothing else of the new `equity` version
+  reaches the server.
+- Nothing is terminated by itself. **Only changes after the approval are listed**: for people already
+  offboarding or former, record the leaving date on their grants as before.
+
 ## Cutting a release
 
 ```sh

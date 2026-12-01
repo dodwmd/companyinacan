@@ -824,6 +824,12 @@ func (s *Service) CancelGrant(ctx context.Context, a Actor, id, reason string) (
 // data the operator sets); otherwise the vested part stays exercisable for the grant's
 // post-termination exercise window, then the grant expires. hr or admin.
 func (s *Service) TerminateGrant(ctx context.Context, a Actor, id, on string, forCause bool) (*Grant, error) {
+	return s.terminateGrant(ctx, a, id, on, forCause, nil)
+}
+
+// terminateGrant is the one way a termination is recorded; check, when given, runs in its
+// transaction (ConfirmLeaverTermination).
+func (s *Service) terminateGrant(ctx context.Context, a Actor, id, on string, forCause bool, check func(context.Context, *sqlTx, *grantRow) error) (*Grant, error) {
 	if err := s.authorize(ctx, a, ActGrantAdminister, Fact{}, "grant:"+id); err != nil {
 		return nil, err
 	}
@@ -841,6 +847,11 @@ func (s *Service) TerminateGrant(ctx context.Context, a Actor, id, on string, fo
 		}
 		if err := s.secondActor(a, g); err != nil {
 			return err
+		}
+		if check != nil {
+			if err := check(ctx, tx, g); err != nil {
+				return err
+			}
 		}
 		if g.Status != GrantActive {
 			return conflict("only an active grant can be terminated (status is %s)", g.Status)

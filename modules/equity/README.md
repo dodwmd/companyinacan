@@ -33,6 +33,9 @@ rejects a non-in-house module that declares a sensitive class (Constitution V, S
 | Footprint | 16 MB requested, 64 MB limit; measured idle RSS: see `specs/018-equity/measurements.md` |
 | Data classes | `equity-ledger` (legal), `equity-stakeholder` (7y, sensitive), `equity-grants` (7y, sensitive), `equity-valuation` (7y, sensitive), `equity-audit` (legal) |
 
+**Leavers:** with the `people` module, the grants of someone who is leaving are listed for a person to act
+on; no event terminates or changes a grant ([when someone leaves](../../docs/equity.md#when-someone-leaves)).
+
 **Holder identity:** grants, exercises and ledger entries need a holder confirmed by a second actor
 (`docs/equity.md#holder-identity`).
 
