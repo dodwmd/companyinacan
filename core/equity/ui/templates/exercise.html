@@ -14,12 +14,15 @@
 {{with $x.LedgerID}}<dt>{{t "ex.ledger"}}</dt><dd><code>{{.}}</code></dd>{{end}}
 </dl>
 {{if .Caps.NeedsPerson}}<p class="notice">{{t "home.needs_person"}}</p>{{end}}
+{{if and (eq $x.Status "requested") $d.Inbox.On}}<p class="notice">{{label "inbox" $d.Inbox.Status}}{{if $d.Inbox.Note}} {{t "inbox.why"}} {{$d.Inbox.Note}}{{end}}</p>{{end}}
 {{if eq $x.Status "requested"}}{{if .Caps.ExerciseApprove}}
+{{if $d.Inbox.MayApprove}}
 <form method="post" action="/company/exercises/{{$x.ID}}/approve" class="card">
 {{template "csrf" .}}
 <p>{{t "ex.approve_what"}}</p>
 <p><button type="submit">{{t "ex.approve"}}</button></p>
 </form>
+{{end}}
 <form method="post" action="/company/exercises/{{$x.ID}}/reject" class="card">
 {{template "csrf" .}}
 <p><button type="submit">{{t "ex.reject"}}</button></p>

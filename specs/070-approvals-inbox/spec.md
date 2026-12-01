@@ -69,8 +69,7 @@ upgrades wait for the operator's approval (new event received; default chains ne
 
 ## Not in scope (follow-ups)
 
-- **Equity**: grant and exercise approval stay in the equity service (`specs/068-equity-board-role`);
-  its `ApprovalEngine` adapter is still not built.
+- **Equity**: routed later by `specs/076-equity-approvals`.
 - Review releases (`review-release`), board resolutions, manual journals, voiding.
 - Manager steps for finance requesters (finance has no reporting lines), and amount thresholds per
   currency (a policy compares minor units whatever the currency).

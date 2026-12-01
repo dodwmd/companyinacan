@@ -151,22 +151,6 @@ func (failingAuditor) RecordBatch(context.Context, []AuditEvent) error {
 	return errors.New("audit unavailable")
 }
 
-// fakeEngine is an in-memory approval engine.
-type fakeEngine struct {
-	reqs    []ApprovalRequest
-	outcome string
-	decider string
-}
-
-func (f *fakeEngine) Request(_ context.Context, r ApprovalRequest) (string, error) {
-	f.reqs = append(f.reqs, r)
-	return "apr_" + r.Ref, nil
-}
-
-func (f *fakeEngine) Status(context.Context, string) (ApprovalStatus, error) {
-	return ApprovalStatus{Outcome: f.outcome, DecidedBy: f.decider}, nil
-}
-
 // link establishes a holder (there is no directory here) by a second actor's attestation (admin).
 func (e *env) link(stk string) {
 	e.t.Helper()

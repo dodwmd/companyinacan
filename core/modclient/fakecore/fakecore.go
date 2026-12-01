@@ -61,6 +61,7 @@ type Core struct {
 	Events         []Event
 	Approvals      []*Approval
 	ApprovalStatus int // non-zero: new approval requests get this HTTP status
+	allowed        map[string]bool
 	// LoseApprovalReplies: this many new requests are opened and their answer lost.
 	LoseApprovalReplies int
 	Introspects         int
@@ -136,6 +137,7 @@ func New(t *testing.T, moduleID string) *Core {
 	mux.HandleFunc("POST /v1/tickets/redeem", guard(c.redeem))
 	mux.HandleFunc("POST /v1/tickets/revalidate", guard(c.revalidate))
 	mux.HandleFunc("POST /v1/events", guard(c.publish))
+	mux.HandleFunc("POST /v1/check", guard(c.check))
 	mux.HandleFunc("POST /v1/approvals", guard(c.createApproval))
 	mux.HandleFunc("GET /v1/approvals/{id}", guard(c.getApproval))
 	mux.HandleFunc("POST /v1/approvals/{id}/cancel", guard(c.cancelApproval))
@@ -420,6 +422,24 @@ func (c *Core) cancelApproval(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	http.Error(w, "no", http.StatusNotFound)
+}
+
+// Allow makes /v1/check answer yes (or, with ok false, no again) for subject and permission.
+func (c *Core) Allow(subject, permission string, ok bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.allowed == nil {
+		c.allowed = map[string]bool{}
+	}
+	c.allowed[subject+" "+permission] = ok
+}
+
+func (c *Core) check(w http.ResponseWriter, r *http.Request) {
+	var in struct{ Subject, Permission string }
+	_ = json.NewDecoder(r.Body).Decode(&in)
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	_ = json.NewEncoder(w).Encode(map[string]bool{"allowed": c.allowed[in.Subject+" "+in.Permission]})
 }
 
 // SetApprovalStatus makes new approval requests answer this HTTP status (422: no approver; 429: too

@@ -197,6 +197,7 @@ type grantViewData struct {
 	Vesting   VestingView
 	Schedule  []string
 	Exercises []Exercise
+	Inbox     InboxState
 }
 
 func (u *UI) grantRender(c *uiCtx, id, flash string) error {
@@ -235,6 +236,11 @@ func (u *UI) grantRender(c *uiCtx, id, flash string) error {
 		}
 	}
 	d.Exercises = ex
+	if g.Status == GrantPending {
+		if d.Inbox, err = u.Svc.InboxState(c.ctx(), apGrant, id); err != nil {
+			return err
+		}
+	}
 	u.render(c.w, c.r, c, http.StatusOK, "grant.html", "grant.title", d, flash)
 	return nil
 }
@@ -344,6 +350,7 @@ type exerciseData struct {
 	Holder   string
 	Due      string // the amount due as a plain decimal, as the payment form takes it
 	Today    string
+	Inbox    InboxState
 }
 
 func (u *UI) exerciseRender(c *uiCtx, x *Exercise, flash string) error {
@@ -356,6 +363,11 @@ func (u *UI) exerciseRender(c *uiCtx, x *Exercise, flash string) error {
 		return err
 	}
 	d := exerciseData{Entity: *e, Exercise: *x, Holder: names[x.StakeholderID], Due: FormatMinor(x.DueMinor, x.Currency), Today: u.Svc.today()}
+	if x.Status == ExRequested {
+		if d.Inbox, err = u.Svc.InboxState(c.ctx(), apExercise, x.ID); err != nil {
+			return err
+		}
+	}
 	u.render(c.w, c.r, c, http.StatusOK, "exercise.html", "ex.title", d, flash)
 	return nil
 }
