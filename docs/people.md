@@ -406,7 +406,8 @@ one-directional. Everything below is read from the code, not run on a cluster.
   refuses); any other failure is an error, never a silent fallback.
 - **This module's side.** It serves that read and exposes the manager link and `GET /v1/people/{id}/reports`
   (direct reports only). The engine uses neither the report list nor a multi-level chain: one hop per step.
-- **Not wired yet.** Only `party:<person id>` requesters have a manager. Requesters that arrive as SSO
+- **Not wired in the engine.** For time off, `people` names the requester's manager itself
+  ([specs/070](../specs/070-approvals-inbox/spec.md)). Otherwise only `party:<person id>` requesters have a manager. Requesters that arrive as SSO
   users or admin tokens are `user:<name>`, and nothing maps `sso_subject` to a person id until SSO (E11)
   lands, so today they take the fallback. Leave masking does not apply to the lookup (can-core's service
   account is hr and admin, so it sees the true manager), and the lookup does not check whether that manager is

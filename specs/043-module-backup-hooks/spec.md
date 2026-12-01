@@ -65,6 +65,8 @@ which includes reclaimable page cache). Restore is not limited by a Job yet.
 
 ## Not verified / out of scope
 
+**Later:** `equity`, `board` and `entity` now have charts and install on k3d (their backups are still unit-tested only).
+
 - jobs, people, finance, provisioning on a cluster (their databases are covered by unit tests); equity, board and
   entity have no chart templates, so can-core cannot install them and their hook Job has never run.
 - entity and board are meant to be one release with one database (docs/entity.md); can-core does not merge them,

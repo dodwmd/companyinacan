@@ -487,7 +487,7 @@ server, and restores them with can-core's restore operations (not through restic
   the dump run (no marker is written) until disabled. None of these hooks has run against its application. A release
   publishes the image (docs/releasing.md).
 - In-house hooks on a cluster: backup of forms, work and files (`module-backup` in CI), backup and restore through
-  `can restore` of forms, work and people (`restore-e2e`). jobs, finance and provisioning are covered by unit tests;
+  `can restore` of forms, work, people and finance (`restore-e2e`). jobs and provisioning are covered by unit tests;
   equity, board and entity are only installed on k3d, not backed up or restored there.
 - `can-hooks` Jobs against a database module. Only `crm`'s chart still names a `can-database` Secret that
   can-core does not write.

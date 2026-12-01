@@ -60,6 +60,8 @@ These follow from the policy and the wiring as they are. The UI does not loosen 
 
 ## Not covered
 
+**Later:** a leaver's grant can be terminated from the **Leavers** page ([specs/080](../080-equity-leavers/spec.md)).
+
 Creating entities, share classes and plans; tranche, milestone and acceleration schedules; editing a draft;
 amend, cancel, terminate, milestones; manual ledger entries; valuations, convertibles and round modelling;
 legal hold, erasure and retention. All stay API-only. No signed grant documents are stored: the statement is a
