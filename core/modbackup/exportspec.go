@@ -253,7 +253,7 @@ var exportTables = map[string][]table{
 		table{Name: "valuations", Description: "Valuations", Columns: "id entity_id class_id kind effective_date expires_on created_by created_at",
 			Sealed: sealed{"sens_fmv": idAAD("t.id", "fmv"), "sens_notes": idAAD("t.id", "notes")}},
 		plain("audit_log", "Hash-chained audit log", "seq at actor action resource fields outcome prev hash"),
-		skip("idempotency", whyReplay), skip("outbox", whyPlumbing), skip("erasures", whyErasure),
+		skip("idempotency", whyReplay), skip("outbox", whyPlumbing), skip("erasures", whyErasure), skip("approval_queue", whyPlumbing),
 	),
 	"can-board": common(
 		plain("bodies", "Boards and committees", "id name kind parent_id entity_ref quorum_num quorum_den quorum_min quorum_excludes_recused pass_num pass_den pass_inclusive notice_days notice_basis created_by created_at updated_at"),

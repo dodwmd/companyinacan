@@ -88,7 +88,9 @@ may offer the holder the decision, and equity then refuses the vote.
 
 equity 0.4.0 (image 0.4.0): default chains `board|owner` and `finance|owner`, subscribes to
 `approval.decided.v1` (`POST /v1/can/events`). The upgrade waits for the operator's approval. Migration
-`core/equity/migrations/006_approval_queue.sql`.
+`core/equity/migrations/006_approval_queue.sql`. A company export (`specs/071-company-export`) leaves
+`approval_queue` out (request bookkeeping, voters included); `approval_ref` on grants and exercises is exported
+as before.
 
 ## Verification
 
