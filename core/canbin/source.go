@@ -86,7 +86,9 @@ type Resolver struct {
 	Dirs    []string               // where to look for a source checkout (this directory or above)
 	// Compile builds cmd/can of the checkout for linux/arch into out.
 	Compile func(ctx context.Context, checkout, arch, ldflags, out string) error
-	Log     io.Writer // where the checkout is named before it is built
+	Log     io.Writer // where the checkout is named before it is built, and failed downloads
+	// Sleep is the pause between download attempts; nil waits for real.
+	Sleep func(context.Context, time.Duration) error
 }
 
 // NewResolver is a Resolver with the real seams.
@@ -304,21 +306,7 @@ func (r *Resolver) fromRelease(ctx context.Context, a Asset) (Binary, error) {
 	raw, err := readLimited(func() (io.ReadCloser, error) { return os.Open(local) }) //nolint:gosec // validated file name beside the manifest
 	if errors.Is(err, os.ErrNotExist) {
 		origin = strings.TrimRight(r.BaseURL, "/") + "/" + r.ReleaseVersion + "/" + a.File
-		raw, err = readLimited(func() (io.ReadCloser, error) {
-			req, err := http.NewRequestWithContext(ctx, http.MethodGet, origin, nil)
-			if err != nil {
-				return nil, err
-			}
-			resp, err := r.HTTP.Do(req)
-			if err != nil {
-				return nil, err
-			}
-			if resp.StatusCode != http.StatusOK {
-				_ = resp.Body.Close()
-				return nil, fmt.Errorf("HTTP %d", resp.StatusCode)
-			}
-			return resp.Body, nil
-		})
+		raw, err = r.download(ctx, origin)
 	}
 	if err != nil {
 		return Binary{}, fmt.Errorf("get the release's can from %s: %w (download %s and put it next to the release manifest, or pass --can-binary)", origin, err, a.File)
@@ -334,6 +322,64 @@ func (r *Resolver) fromRelease(ctx context.Context, a Asset) (Binary, error) {
 	return Binary{Data: data, Origin: "release " + r.ReleaseVersion + " (" + a.File + ")", Version: r.ReleaseVersion}, nil
 }
 
+// downloadAttempts bounds how often a release archive is asked for: GitHub release downloads fail
+// now and then, also with statuses such as 618. The pauses grow (5s, 20s, 45s, 80s).
+const downloadAttempts = 5
+
+// download fetches url, trying again after a failure that may pass. A client error (a release
+// that is not there, say) is final.
+func (r *Resolver) download(ctx context.Context, url string) ([]byte, error) {
+	sleep := r.Sleep
+	if sleep == nil {
+		sleep = sleepContext
+	}
+	for n := 1; ; n++ {
+		status := 0
+		raw, err := readLimited(func() (io.ReadCloser, error) {
+			req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+			if err != nil {
+				return nil, err
+			}
+			resp, err := r.HTTP.Do(req)
+			if err != nil {
+				return nil, err
+			}
+			if status = resp.StatusCode; status != http.StatusOK {
+				_ = resp.Body.Close()
+				return nil, fmt.Errorf("HTTP %d", status)
+			}
+			return resp.Body, nil
+		})
+		final := status >= 400 && status < 500 && status != http.StatusRequestTimeout && status != http.StatusTooManyRequests
+		switch {
+		case err == nil:
+			return raw, nil
+		case final || errors.Is(err, errTooLarge) || ctx.Err() != nil:
+			return nil, err
+		case n == downloadAttempts:
+			return nil, fmt.Errorf("%w, after %d attempts", err, n)
+		}
+		pause := time.Duration(n*n*5) * time.Second
+		if r.Log != nil {
+			fmt.Fprintf(r.Log, "download of %s failed (%v), attempt %d of %d, retrying in %s\n", url, err, n, downloadAttempts, pause)
+		}
+		if werr := sleep(ctx, pause); werr != nil {
+			return nil, fmt.Errorf("%w (after: %w)", werr, err)
+		}
+	}
+}
+
+func sleepContext(ctx context.Context, d time.Duration) error {
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-time.After(d):
+		return nil
+	}
+}
+
+var errTooLarge = errors.New("larger than any can release archive")
+
 func readLimited(open func() (io.ReadCloser, error)) ([]byte, error) {
 	rc, err := open()
 	if err != nil {
@@ -342,7 +388,7 @@ func readLimited(open func() (io.ReadCloser, error)) ([]byte, error) {
 	defer func() { _ = rc.Close() }()
 	b, err := io.ReadAll(io.LimitReader(rc, maxArchive+1))
 	if err == nil && len(b) > maxArchive {
-		err = errors.New("larger than any can release archive")
+		err = errTooLarge
 	}
 	return b, err
 }

@@ -5,6 +5,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -63,5 +64,63 @@ func TestHostToolsRefuseADownloadWithTheWrongDigest(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(dir, "restic")); err == nil {
 		t.Fatal("nothing may be installed after a digest mismatch")
+	}
+}
+
+// downloadFakes is a server that needs restic. curl fails the first `failures` times as GitHub
+// release downloads do; sleep only records the pauses.
+func downloadFakes(log string, failures int) map[string]string {
+	return map[string]string{
+		"restic":  `echo "restic 0.14.0 compiled"`,
+		"sqlite3": `exit 0`,
+		"sleep":   `echo "$1" >>'` + log + `/pauses'`,
+		"bzip2":   `echo binary`,
+		"curl": `echo x >>'` + log + `/runs'
+if [ "$(wc -l <'` + log + `/runs')" -le ` + strconv.Itoa(failures) + ` ]; then echo "curl: (22) The requested URL returned error: 618" >&2; exit 22; fi
+while [ $# -gt 1 ]; do if [ "$1" = -o ]; then echo data >"$2"; fi; shift; done`,
+	}
+}
+
+func words(t *testing.T, path string) string {
+	t.Helper()
+	b, err := os.ReadFile(path) //nolint:gosec // test
+	if err != nil && !os.IsNotExist(err) {
+		t.Fatal(err)
+	}
+	return strings.Join(strings.Fields(string(b)), " ")
+}
+
+func TestHostToolsRetryAFailedDownload(t *testing.T) {
+	log := t.TempDir()
+	fakes := downloadFakes(log, 2)
+	fakes["sha256sum"] = `exit 0` // the fake content cannot match the pin
+	dir, out, err := runInstall(t, fakes)
+	if err != nil || words(t, filepath.Join(log, "pauses")) != "5 20" {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "restic")); err != nil {
+		t.Fatalf("restic was not installed: %v\n%s", err, out)
+	}
+}
+
+func TestHostToolsGiveUpOnADownloadThatKeepsFailing(t *testing.T) {
+	log := t.TempDir()
+	dir, out, err := runInstall(t, downloadFakes(log, 100))
+	if err == nil || !strings.Contains(out, "CAN_NO_RESTIC: download of restic "+ResticVersion+" failed 5 times") {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	if got := words(t, filepath.Join(log, "runs")); got != "x x x x x" {
+		t.Errorf("want 5 attempts, got %q", got)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "restic")); err == nil {
+		t.Fatal("nothing may be installed")
+	}
+}
+
+func TestHostToolsDoNotRetryAWrongDigest(t *testing.T) {
+	log := t.TempDir()
+	_, out, err := runInstall(t, downloadFakes(log, 0))
+	if err == nil || !strings.Contains(out, "checksum mismatch") || words(t, filepath.Join(log, "runs")) != "x" {
+		t.Fatalf("%v\n%s", err, out)
 	}
 }

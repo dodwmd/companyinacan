@@ -3,6 +3,7 @@ package cluster
 import (
 	"context"
 	"errors"
+	"os/exec"
 	"reflect"
 	"strings"
 	"testing"
@@ -241,6 +242,45 @@ func TestDown(t *testing.T) {
 	}
 	if !reflect.DeepEqual(f.lines(), []string{listKey, "k3d cluster delete companyinacan-dev"}) {
 		t.Fatal(f.lines())
+	}
+}
+
+func TestDownTriesAFailedDeleteOnceMore(t *testing.T) {
+	const del = "k3d cluster delete companyinacan-dev"
+	for failures, ok := range map[int]bool{1: true, 2: false} {
+		n := 0
+		f := &countingFake{fake: fake{out: map[string]string{listKey: listRunning}}, failFirst: map[string]int{del: failures}, n: &n}
+		m := New(cfg(), f)
+		m.sleep = func(time.Duration) {}
+		err := m.Down(context.Background())
+		if (err == nil) != ok || len(f.calls) != 3 {
+			t.Errorf("%d failures: err=%v calls=%v", failures, err, f.lines())
+		}
+	}
+}
+
+func TestK3dCallsAreBounded(t *testing.T) {
+	for _, c := range []Cmd{cfg().CreatePlan()[0], cfg().DeletePlan()[0], cfg().StatusPlan()[0]} {
+		if c.Timeout <= 0 {
+			t.Errorf("%s has no time bound", c)
+		}
+	}
+}
+
+func TestExecutorKillsACommandThatHangs(t *testing.T) {
+	if _, err := exec.LookPath("sh"); err != nil {
+		t.Skip("sh not installed")
+	}
+	// The second command leaves a child holding the output pipe after the shell is killed.
+	for _, c := range []Cmd{
+		{Name: "sh", Args: []string{"-c", "exec sleep 60"}, Timeout: 100 * time.Millisecond},
+		{Name: "sh", Args: []string{"-c", "sleep 20; true"}, Timeout: 100 * time.Millisecond},
+	} {
+		start := time.Now()
+		_, err := ExecExecutor{}.Run(context.Background(), c)
+		if err == nil || !strings.Contains(err.Error(), "timed out after 100ms") || time.Since(start) > 15*time.Second {
+			t.Errorf("%s: %v after %s", c, err, time.Since(start))
+		}
 	}
 }
 

@@ -20,10 +20,20 @@ type Cmd struct {
 	// Retries is how many extra attempts the Manager makes (RetryEvery apart) when the command
 	// fails; used to wait for objects that k3s creates asynchronously.
 	Retries int
+	// Timeout kills the command after this long; zero means no bound of our own.
+	Timeout time.Duration
 }
 
 // RetryEvery is the pause between retries.
 const RetryEvery = 5 * time.Second
+
+// Bounds of the k3d calls: k3d itself can wait for ever on a docker daemon that stopped answering.
+// A create includes the image pulls of a first run.
+const (
+	CreateTimeout = 8 * time.Minute
+	DeleteTimeout = 2 * time.Minute
+	StatusTimeout = time.Minute
+)
 
 // String renders the command as a shell-style line (no quoting: no argument contains spaces).
 func (c Cmd) String() string { return strings.Join(append([]string{c.Name}, c.Args...), " ") }
@@ -74,7 +84,7 @@ func (c Config) kubectl(args ...string) Cmd {
 // CreatePlan creates the cluster and applies the base manifests.
 func (c Config) CreatePlan() Plan {
 	return append(Plan{
-		{Name: "k3d", Args: []string{"cluster", "create", c.Name, "--config", c.K3dConfig}},
+		{Name: "k3d", Args: []string{"cluster", "create", c.Name, "--config", c.K3dConfig}, Timeout: CreateTimeout},
 		c.kubectl("wait", "--for=condition=Ready", "node", "--all", "--timeout=180s"),
 	}, c.ApplyPlan()...)
 }
@@ -103,14 +113,14 @@ func (c Config) ApplyPlan() Plan {
 
 func withRetries(c Cmd, n int) Cmd { c.Retries = n; return c }
 
-// DeletePlan removes the cluster.
+// DeletePlan removes the cluster; a delete that fails or hangs is tried once more.
 func (c Config) DeletePlan() Plan {
-	return Plan{{Name: "k3d", Args: []string{"cluster", "delete", c.Name}}}
+	return Plan{{Name: "k3d", Args: []string{"cluster", "delete", c.Name}, Retries: 1, Timeout: DeleteTimeout}}
 }
 
 // StatusPlan queries the cluster.
 func (c Config) StatusPlan() Plan {
-	return Plan{{Name: "k3d", Args: []string{"cluster", "list", c.Name, "--output", "json"}}}
+	return Plan{{Name: "k3d", Args: []string{"cluster", "list", c.Name, "--output", "json"}, Timeout: StatusTimeout}}
 }
 
 // Status is the observed state of the cluster.
