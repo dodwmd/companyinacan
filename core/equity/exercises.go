@@ -10,6 +10,8 @@ import (
 )
 
 // Exercise statuses: requested -> approved -> payment_recorded -> issued, or rejected / cancelled.
+// A paid exercise is cancelled only by recording its refund (RecordRefund): no termination,
+// cancellation or sweep does it (specs/082-equity-paid-exercise).
 const (
 	ExRequested = "requested"
 	ExApproved  = "approved"
@@ -34,9 +36,18 @@ type Exercise struct {
 	PaidOn        string `json:"paid_on,omitempty"`
 	IssuedOn      string `json:"issued_on,omitempty"`
 	LedgerID      string `json:"ledger_id,omitempty"`
+	RefundedOn    string `json:"refunded_on,omitempty"` // set: cancelled because the payment was refunded
 	ApprovalRef   string `json:"approval_ref,omitempty"`
 	// PaymentReference is the sealed bank reference; present only for callers with field access.
 	PaymentReference string `json:"payment_reference,omitempty"`
+}
+
+// Label is the status to show: a refunded exercise is cancelled in the record.
+func (e Exercise) Label() string {
+	if e.RefundedOn != "" {
+		return "refunded"
+	}
+	return e.Status
 }
 
 type exerciseRow struct {
@@ -45,17 +56,17 @@ type exerciseRow struct {
 	sealedRef                          sql.NullString
 }
 
-const exCols = `id, entity_id, grant_id, stakeholder_id, quantity, currency, due_minor, status, requested_by, approved_by, paid_minor, paid_on, payment_by, sens_payment_ref, issued_on, ledger_id, approval_ref`
+const exCols = `id, entity_id, grant_id, stakeholder_id, quantity, currency, due_minor, status, requested_by, approved_by, paid_minor, paid_on, payment_by, sens_payment_ref, issued_on, ledger_id, approval_ref, refunded_on`
 
 func scanExercise(sc interface{ Scan(...any) error }) (*exerciseRow, error) {
 	var e exerciseRow
 	var q int64
-	var appr, paidOn, payBy, issued, led sql.NullString
+	var appr, paidOn, payBy, issued, led, refunded sql.NullString
 	var paid sql.NullInt64
-	if err := sc.Scan(&e.ID, &e.EntityID, &e.GrantID, &e.StakeholderID, &q, &e.Currency, &e.DueMinor, &e.Status, &e.requestedBy, &appr, &paid, &paidOn, &payBy, &e.sealedRef, &issued, &led, &e.ApprovalRef); err != nil {
+	if err := sc.Scan(&e.ID, &e.EntityID, &e.GrantID, &e.StakeholderID, &q, &e.Currency, &e.DueMinor, &e.Status, &e.requestedBy, &appr, &paid, &paidOn, &payBy, &e.sealedRef, &issued, &led, &e.ApprovalRef, &refunded); err != nil {
 		return nil, err
 	}
-	e.Quantity = Qty(q)
+	e.Quantity, e.RefundedOn = Qty(q), refunded.String
 	e.approvedBy, e.paymentBy, e.PaidOn, e.IssuedOn, e.LedgerID = appr.String, payBy.String, paidOn.String, issued.String, led.String
 	if paid.Valid {
 		v := paid.Int64
@@ -81,12 +92,38 @@ func (s *Service) pendingExerciseQty(ctx context.Context, q querier, grantID str
 	return Qty(n.Int64), err
 }
 
-func (s *Service) cancelPendingExercises(ctx context.Context, q querier, grantID, _ string) error {
-	if err := withdrawExercises(ctx, q, `grant_id = ?`, grantID); err != nil {
+// paidQty is what is paid for and not yet issued: spoken for until a person issues the shares or
+// records the refund.
+func paidQty(ctx context.Context, q querier, grantID string) (Qty, error) {
+	var n sql.NullInt64
+	err := q.QueryRowContext(ctx, `SELECT SUM(quantity) FROM exercises WHERE grant_id = ? AND status = 'payment_recorded'`, grantID).Scan(&n)
+	return Qty(n.Int64), err
+}
+
+// refusePaid refuses what would take the grant out of force while money is held for it.
+func refusePaid(ctx context.Context, q querier, grantID, what string) error {
+	var id string
+	err := q.QueryRowContext(ctx, `SELECT id FROM exercises WHERE grant_id = ? AND status = 'payment_recorded' ORDER BY seq LIMIT 1`, grantID).Scan(&id)
+	switch {
+	case errors.Is(err, sql.ErrNoRows):
+		return nil
+	case err != nil:
 		return err
 	}
-	_, err := q.ExecContext(ctx, `UPDATE exercises SET status = 'cancelled', updated_at = ? WHERE grant_id = ? AND status IN ('requested', 'approved', 'payment_recorded')`, s.now().Unix(), grantID)
-	return err
+	return conflict("%s is refused: exercise %s has a payment recorded and no shares issued. First issue the shares or record the refund", what, id)
+}
+
+// cancelUnpaidExercises cancels the exercises of a grant for which no payment is recorded, and
+// returns how many.
+func (s *Service) cancelUnpaidExercises(ctx context.Context, q querier, grantID string) (int64, error) {
+	if err := withdrawExercises(ctx, q, `grant_id = ?`, grantID); err != nil {
+		return 0, err
+	}
+	res, err := q.ExecContext(ctx, `UPDATE exercises SET status = 'cancelled', updated_at = ? WHERE grant_id = ? AND status IN ('requested', 'approved')`, s.now().Unix(), grantID)
+	if err != nil {
+		return 0, err
+	}
+	return res.RowsAffected()
 }
 
 // authorizeRequest is authorize for requesting or withdrawing an exercise: a caller who may not
@@ -423,7 +460,7 @@ func (s *Service) CancelExercise(ctx context.Context, a Actor, id string) (*Exer
 			return err
 		}
 		if e.Status != ExRequested && e.Status != ExApproved {
-			return conflict("an exercise can be cancelled before its payment is recorded (status is %s)", e.Status)
+			return conflict("an exercise can be cancelled before its payment is recorded; after that, issue the shares or record the refund (status is %s)", e.Status)
 		}
 		if _, err := tx.ExecContext(ctx, `UPDATE exercises SET status=?, updated_at=? WHERE id=?`, ExCancelled, s.now().Unix(), id); err != nil {
 			return err
@@ -456,7 +493,7 @@ func (s *Service) RecordPayment(ctx context.Context, a Actor, id string, in Paym
 	if err := validLine("reference", in.Reference, 200, false); err != nil {
 		return nil, err
 	}
-	ex, err := s.exerciseStep(ctx, a, id, ActExercisePay, "exercise.payment", []string{FieldPaymentRef}, func(ctx context.Context, tx *sqlTx, e *exerciseRow, _ *grantRow) error {
+	ex, err := s.exerciseStep(ctx, a, id, ActExercisePay, "exercise.payment", []string{FieldPaymentRef}, func(ctx context.Context, tx *sqlTx, e *exerciseRow, g *grantRow) error {
 		if e.Status != ExApproved {
 			return conflict("payment is recorded on an approved exercise (status is %s)", e.Status)
 		}
@@ -473,13 +510,27 @@ func (s *Service) RecordPayment(ctx context.Context, a Actor, id string, in Paym
 		if err := s.requireEstablished(ctx, tx, a, e.StakeholderID); err != nil {
 			return err
 		}
+		// money that could never become shares is not recorded as paid: it goes back
+		if g.Status != GrantActive {
+			return conflict("the grant is %s: it can no longer be exercised; return the money", g.Status)
+		}
+		if end := windowEnd(&g.Grant); in.PaidOn > end {
+			return conflict("the exercise window ended on %s, before this payment: return the money", end)
+		}
+		open, err := s.unpaidVested(ctx, tx, &g.Grant)
+		if err != nil {
+			return err
+		}
+		if open < e.Quantity {
+			return conflict("only %s is vested and not exercised or paid for: return the money", open)
+		}
 		var ref any
 		if in.Reference != "" {
 			if ref, err = s.keys.Seal(in.Reference, id+":payment_ref"); err != nil {
 				return err
 			}
 		}
-		_, err := tx.ExecContext(ctx, `UPDATE exercises SET status=?, paid_minor=?, paid_on=?, payment_by=?, sens_payment_ref=?, updated_at=? WHERE id=?`,
+		_, err = tx.ExecContext(ctx, `UPDATE exercises SET status=?, paid_minor=?, paid_on=?, payment_by=?, sens_payment_ref=?, updated_at=? WHERE id=?`,
 			ExPaid, in.AmountMinor, in.PaidOn, canonSubject(a.Subject), ref, s.now().Unix(), id)
 		return err
 	})
@@ -489,10 +540,60 @@ func (s *Service) RecordPayment(ctx context.Context, a Actor, id string, in Paym
 	return ex, nil
 }
 
+// unpaidVested is what has vested today and is neither exercised nor paid for.
+func (s *Service) unpaidVested(ctx context.Context, q querier, g *Grant) (Qty, error) {
+	in, err := s.vestInputFor(ctx, q, g, s.today())
+	if err != nil {
+		return 0, err
+	}
+	vested, err := Vested(in)
+	if err != nil {
+		return 0, err
+	}
+	paid, err := paidQty(ctx, q, g.ID)
+	return max(vested-g.Exercised-paid, 0), err
+}
+
+// RefundInput records that the money of a paid exercise was returned.
+type RefundInput struct {
+	RefundedOn string `json:"refunded_on"`
+}
+
+// RecordRefund records that the payment of an exercise was returned in full, and closes the
+// exercise: nothing is issued. The service moves no money. It is the only way a paid exercise ends
+// other than IssueShares. finance or admin, not the requester or the holder.
+func (s *Service) RecordRefund(ctx context.Context, a Actor, id string, in RefundInput) (*Exercise, error) {
+	d, err := parseDate(in.RefundedOn)
+	if err != nil {
+		return nil, err
+	}
+	if d.After(s.now().UTC()) {
+		return nil, invalid("refunded_on cannot be in the future")
+	}
+	return s.exerciseStep(ctx, a, id, ActExercisePay, "exercise.refund", nil, func(ctx context.Context, tx *sqlTx, e *exerciseRow, _ *grantRow) error {
+		if e.Status != ExPaid {
+			return conflict("a refund is recorded on a paid exercise whose shares are not issued (status is %s)", e.Status)
+		}
+		if in.RefundedOn < e.PaidOn {
+			return invalid("refunded_on cannot be before the payment (%s)", e.PaidOn)
+		}
+		var person string
+		if err := tx.QueryRowContext(ctx, `SELECT IFNULL(person_id, '') FROM stakeholders WHERE id = ?`, e.StakeholderID).Scan(&person); err != nil {
+			return err
+		}
+		if !sodOK(a, e.requestedBy, person) {
+			return ErrSeparation
+		}
+		_, err := tx.ExecContext(ctx, `UPDATE exercises SET status=?, refunded_on=?, refunded_by=?, updated_at=? WHERE id=?`,
+			ExCancelled, in.RefundedOn, canonSubject(a.Subject), s.now().Unix(), id)
+		return err
+	})
+}
+
 // IssueShares completes an exercise: the shares go into the ledger and the grant's exercised
 // count rises, in one transaction. The exercisable quantity and the class's authorised shares
-// are checked again here. finance, admin or hr, never the requester and never the person who
-// recorded the payment.
+// are checked again here. A payment made inside the exercise window can be issued after it. finance,
+// admin or hr, never the requester and never the person who recorded the payment.
 func (s *Service) IssueShares(ctx context.Context, a Actor, id string) (*Exercise, error) {
 	ex, err := s.exerciseStep(ctx, a, id, ActExerciseIssue, "exercise.issue", nil, func(ctx context.Context, tx *sqlTx, e *exerciseRow, g *grantRow) error {
 		if e.Status != ExPaid {
@@ -519,8 +620,8 @@ func (s *Service) IssueShares(ctx context.Context, a Actor, id string) (*Exercis
 			return conflict("the stakeholder is erased")
 		}
 		today := s.today()
-		if today > windowEnd(&g.Grant) {
-			return conflict("the exercise window ended on %s", windowEnd(&g.Grant))
+		if end := windowEnd(&g.Grant); today > end && e.PaidOn > end {
+			return conflict("the exercise window ended on %s, before the payment: record the refund", end)
 		}
 		in, err := s.vestInputFor(ctx, tx, &g.Grant, today)
 		if err != nil {
@@ -531,7 +632,7 @@ func (s *Service) IssueShares(ctx context.Context, a Actor, id string) (*Exercis
 			return err
 		}
 		if vested-g.Exercised < e.Quantity {
-			return conflict("only %s is vested and unexercised", vested-g.Exercised)
+			return conflict("only %s is vested and unexercised: if the shares cannot be issued, record the refund", max(vested-g.Exercised, 0))
 		}
 		p, err := s.getPlan(ctx, tx, g.PlanID)
 		if err != nil {

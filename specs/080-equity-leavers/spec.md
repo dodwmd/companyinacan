@@ -69,6 +69,9 @@ work; a person records the termination.
   [`equity-api.yaml`](../018-equity/contracts/equity-api.yaml).
 - **FR-012** The two tables are left out of the company export.
 
+Paid exercises: [082](../082-equity-paid-exercise/spec.md) refines FR-005 (`paid_unissued`) and refuses a
+confirmation for cause while a payment is held.
+
 ## Upgrade
 
 equity 0.5.0, migration `007_leavers.sql`. The new subscriptions make the upgrade wait for the operator's

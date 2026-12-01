@@ -60,7 +60,7 @@
 <h2>{{t "ex.list_title"}}</h2>
 {{if $d.Exercises}}
 <ul class="list">
-{{range $d.Exercises}}<li><a href="/company/exercises/{{.ID}}">{{t "mine.request" (qty .Quantity) (money .DueMinor .Currency)}}</a> <span class="badge">{{label "xstatus" .Status}}</span></li>
+{{range $d.Exercises}}<li><a href="/company/exercises/{{.ID}}">{{t "mine.request" (qty .Quantity) (money .DueMinor .Currency)}}</a> <span class="badge">{{label "xstatus" .Label}}</span></li>
 {{end}}</ul>
 {{else}}<p class="muted">{{t "ex.none"}}</p>{{end}}
 {{end}}

@@ -56,7 +56,7 @@ action gets 403.
 | Create, link, confirm and attest stakeholders, change identity | no | no | yes | yes | yes | yes |
 | Request an exercise | own | own | on behalf | on behalf | no | on behalf |
 | Approve or reject an exercise ([inbox](#approvals-inbox) changes who approves) | no | no | no | yes | yes | yes |
-| Record exercise payment | no | no | no | yes | no | yes |
+| Record exercise payment, or its refund | no | no | no | yes | no | yes |
 | Issue shares for an exercise | no | no | yes | yes | no | yes |
 | Ledger entries (issue, transfer, cancel) | no | no | no | yes | no | yes |
 | Read ledger, cap table, what-if, exports | no | no | no | yes | yes | yes |
@@ -115,7 +115,8 @@ variant are one person.
 - A grant cannot be approved by the person who created, edited or submitted it, nor by the grantee
   (compared by subject and by directory person id). The board role is required; `admin` is not enough.
 - An exercise cannot be approved or paid by its requester or the holder; shares cannot be issued by the
-  requester, the holder or the person who recorded the payment.
+  requester, the holder or the person who recorded the payment. A refund cannot be recorded by the requester
+  or the holder.
 - Nobody administers their own equity: every change to a grant (draft, edit, delete, submit, amend,
   activate, cancel, terminate, reject, record a milestone or an acceleration trigger) is refused with
   `separation_of_duties` when the caller's directory person id is the holder's, whatever roles the token
@@ -201,12 +202,28 @@ cannot be amended (cancel the rest and grant again).
   (a simplification: real plans differ).
 - Milestone achievements and acceleration trigger events are append-only facts recorded separately.
 
+### Paid and not issued
+
+[`specs/082-equity-paid-exercise`](../specs/082-equity-paid-exercise/spec.md). Once a payment is recorded the
+money has been received, so no termination, cancellation or sweep cancels the exercise. Either **issue the
+shares** or return the money and **record the refund** (`POST /v1/exercises/{id}/refund`, or on the exercise
+page; `finance` or `admin`, not the requester or the holder). The service moves no money.
+
+- While one waits, **termination for cause, cancelling the grant and approving an amendment of it are
+  refused**, naming the exercise.
+- A termination not for cause is accepted. A payment made inside the window can be issued after it.
+- The grant does not expire until the exercise is issued or refunded, and the units stay out of the plan's
+  available pool.
+- A payment is not recorded when it could not become shares (grant not active, paid after the window, or not
+  vested): return the money.
+
 ### When someone leaves
 
 [`specs/080-equity-leavers`](../specs/080-equity-leavers/spec.md). Under can-core with the `people` module,
 equity hears who is leaving and lists their grants for `hr` and `admin`: web UI **Leavers**, or
 `GET /v1/leavers`. For each grant it shows, at the directory's leaving date or at one you enter, what has
-vested, what would lapse, what termination for cause would forfeit and the proposed last day to exercise.
+vested, what would lapse, what termination for cause would forfeit, what is paid for and not yet issued, and
+the proposed last day to exercise.
 
 - **No event changes a grant.** A termination is recorded only when a person confirms it, grant by grant,
   with the rules of *terminate*: `hr` or `admin`, and not the holder, creator, an editor, the submitter or

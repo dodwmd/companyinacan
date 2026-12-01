@@ -246,7 +246,7 @@ var exportTables = map[string][]table{
 		plain("grant_milestones", "Vesting milestones reached", "id grant_id tranche_idx achieved_on recorded_by created_at"),
 		plain("grant_accel_events", "Acceleration events", "id grant_id trigger occurred_on recorded_by created_at"),
 		table{Name: "exercises", Description: "Option exercises",
-			Columns: "seq id entity_id grant_id stakeholder_id quantity currency due_minor status requested_by approved_by paid_minor paid_on payment_by issued_by issued_on ledger_id approval_ref created_at updated_at",
+			Columns: "seq id entity_id grant_id stakeholder_id quantity currency due_minor status requested_by approved_by paid_minor paid_on payment_by issued_by issued_on ledger_id approval_ref refunded_on refunded_by created_at updated_at",
 			Sealed:  sealed{"sens_payment_ref": idAAD("t.id", "payment_ref")}},
 		plain("ledger", "The equity ledger (append-only)", "seq id entity_id class_id stakeholder_id kind effective_date quantity price_minor currency group_id ref_grant_id ref_exercise_id recorded_by recorded_at"),
 		table{Name: "convertibles", Description: "SAFEs and convertible notes", Columns: "id entity_id stakeholder_id kind issued_on status created_by created_at",
