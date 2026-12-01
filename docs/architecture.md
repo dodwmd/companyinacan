@@ -151,8 +151,9 @@ sequenceDiagram
 ```
 
 Finance invoices use the same engine (chain `[finance]`); approving an invoice additionally needs an approved
-request for the invoice's current version and a caller who did not create or edit it. Equity grants use their own
-board-role approval inside the service, with an engine seam that is not wired yet ([equity.md](equity.md)).
+request for the invoice's current version and a caller who did not create or edit it. In directory identity mode equity
+grants and exercises use the engine too, and a grant also needs a board member's step inside equity. Without that mode
+equity records the approvals itself ([equity.md](equity.md#approvals-inbox)).
 
 ## Where to read next
 
