@@ -16,3 +16,7 @@ CREATE TABLE approval_queue (
 );
 CREATE UNIQUE INDEX approval_queue_open ON approval_queue (kind, item_id) WHERE status <> 'cancel';
 CREATE INDEX approval_queue_due ON approval_queue (status, retry_at);
+
+-- Who approved a grant in the inbox, and for whom a delegate did (subjects). approved_by stays the
+-- person who took the approval step here; these are barred like them from recording what changes vesting.
+ALTER TABLE grants ADD COLUMN inbox_approvers TEXT NOT NULL DEFAULT '[]';

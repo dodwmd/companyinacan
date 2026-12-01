@@ -84,24 +84,24 @@ type GrantPatch struct {
 type grantRow struct {
 	Grant
 	createdBy, submittedBy, approvedBy string
-	editedBy                           []string
+	editedBy, inboxApprovers           []string
 	sealedNotes                        sql.NullString
 	seq                                int64
 }
 
 const grantCols = `g.id, g.entity_id, g.plan_id, g.stakeholder_id, g.type, g.status, g.version, g.supersedes_id, g.quantity, g.currency, g.strike_minor,
 	g.grant_date, g.vest_start, g.schedule, g.expiry_date, g.ptep_days, g.approved_on, g.activated_on, g.termination_date, g.for_cause, g.terminal_on,
-	g.terminal_reason, g.exercised, g.approval_ref, g.created_by, g.edited_by, g.submitted_by, g.approved_by, g.sens_notes, g.rowid`
+	g.terminal_reason, g.exercised, g.approval_ref, g.created_by, g.edited_by, g.submitted_by, g.approved_by, g.inbox_approvers, g.sens_notes, g.rowid`
 
 func scanGrant(sc interface{ Scan(...any) error }) (*grantRow, error) {
 	var g grantRow
 	var sup, appr, act, term, tOn, sub, apprBy sql.NullString
-	var sched, edited string
+	var sched, edited, inbox string
 	var qty, exer int64
 	var cause int
 	err := sc.Scan(&g.ID, &g.EntityID, &g.PlanID, &g.StakeholderID, &g.Type, &g.Status, &g.Version, &sup, &qty, &g.Currency, &g.StrikeMinor,
 		&g.GrantDate, &g.VestStart, &sched, &g.ExpiryDate, &g.PTEPDays, &appr, &act, &term, &cause, &tOn,
-		&g.TerminalReason, &exer, &g.ApprovalRef, &g.createdBy, &edited, &sub, &apprBy, &g.sealedNotes, &g.seq)
+		&g.TerminalReason, &exer, &g.ApprovalRef, &g.createdBy, &edited, &sub, &apprBy, &inbox, &g.sealedNotes, &g.seq)
 	if err != nil {
 		return nil, err
 	}
@@ -109,6 +109,9 @@ func scanGrant(sc interface{ Scan(...any) error }) (*grantRow, error) {
 		return nil, err
 	}
 	_ = json.Unmarshal([]byte(edited), &g.editedBy)
+	if err := json.Unmarshal([]byte(inbox), &g.inboxApprovers); err != nil {
+		return nil, err // fail closed: without them separation of duties cannot be checked
+	}
 	g.Quantity, g.Exercised = Qty(qty), Qty(exer)
 	g.SupersedesID, g.ApprovedOn, g.ActivatedOn, g.TerminationDate, g.TerminalOn = sup.String, appr.String, act.String, term.String, tOn.String
 	g.ForCause = cause == 1
@@ -579,9 +582,6 @@ func (s *Service) RejectGrant(ctx context.Context, a Actor, id, reason string) (
 		if g.Status != GrantPending {
 			return conflict("only a pending grant can be rejected (status is %s)", g.Status)
 		}
-		if err := s.mayDecline(ctx, tx, apGrant, id); err != nil {
-			return err
-		}
 		if _, err := tx.ExecContext(ctx, `UPDATE grants SET status=?, submitted_by=NULL, approval_ref='', terminal_reason=?, updated_at=? WHERE id=?`, GrantDraft, truncate(reason, 500), s.now().Unix(), id); err != nil {
 			return err
 		}
@@ -596,9 +596,9 @@ func (s *Service) RejectGrant(ctx context.Context, a Actor, id, reason string) (
 // ApproveGrant is the board approval step. The approver must hold the board role, and must not
 // have created, edited or submitted the grant, nor be the grantee (one function: sodOK). With
 // can-core's approvals (UseCore, specs/076-equity-approvals) the inbox must have approved first:
-// whoever voted there, and whoever a delegate voted for, is bound by the same rules, and the first
-// voter is the approver of record. This step stays the one that approves, so that the board's rules
-// the inbox does not know (a recent sign-in in the web UI) still hold. The pool is re-checked in the same transaction, so two pending grants can never
+// whoever voted there, and whoever a delegate voted for, is bound by the same rules and is kept with
+// the grant. This step stays the one that approves, so that the board's rules the inbox does not know
+// (a recent sign-in in the web UI) still hold, and whoever takes it is the approver of record. The pool is re-checked in the same transaction, so two pending grants can never
 // together exceed it.
 func (s *Service) ApproveGrant(ctx context.Context, a Actor, id string) (*Grant, error) {
 	if err := s.authorize(ctx, a, ActGrantApprove, Fact{}, "grant:"+id); err != nil {
@@ -627,7 +627,19 @@ func (s *Service) ApproveGrant(ctx context.Context, a Actor, id string) (*Grant,
 			}
 			deciders, requester, approvalRef = vote.actors, vote.row.Requester, vote.row.ApprovalID
 		}
-		approver := deciders[0].Subject
+		approver := canonSubject(a.Subject)
+		voted := []string{} // who approved in the inbox, and for whom
+		if s.pump != nil {
+			for _, d := range deciders {
+				if !slices.Contains(voted, d.Subject) {
+					voted = append(voted, d.Subject)
+				}
+			}
+		}
+		inbox, err := json.Marshal(voted)
+		if err != nil {
+			return err
+		}
 		link, err := s.holderLink(ctx, tx, a, g.StakeholderID)
 		if err != nil {
 			return err
@@ -658,7 +670,7 @@ func (s *Service) ApproveGrant(ctx context.Context, a Actor, id string) (*Grant,
 		if avail < g.Quantity {
 			return conflict("the plan has %s shares available, the grant needs %s", avail, g.Quantity)
 		}
-		if _, err := tx.ExecContext(ctx, `UPDATE grants SET status=?, approved_by=?, approved_on=?, approval_ref=?, terminal_reason='', updated_at=? WHERE id=?`, GrantApproved, approver, s.today(), approvalRef, s.now().Unix(), id); err != nil {
+		if _, err := tx.ExecContext(ctx, `UPDATE grants SET status=?, approved_by=?, inbox_approvers=?, approved_on=?, approval_ref=?, terminal_reason='', updated_at=? WHERE id=?`, GrantApproved, approver, string(inbox), s.today(), approvalRef, s.now().Unix(), id); err != nil {
 			return err
 		}
 		if err := modapproval.Withdraw(ctx, tx, apGrant, id); err != nil {
@@ -1138,9 +1150,11 @@ func (s *Service) guardGrantee(ctx context.Context, q querier, a Actor, g *grant
 }
 
 // secondActor requires someone other than the grantor chain (creator, editors, submitter,
-// approver) to record a fact that changes what has vested.
+// approver, and everyone who approved it in the inbox or had a delegate do so) to record a fact that
+// changes what has vested.
 func (s *Service) secondActor(a Actor, g *grantRow) error {
-	if !sodOK(a, append([]string{g.createdBy, g.submittedBy, g.approvedBy}, g.editedBy...)...) {
+	chain := append([]string{g.createdBy, g.submittedBy, g.approvedBy}, g.editedBy...)
+	if !sodOK(a, append(chain, g.inboxApprovers...)...) {
 		return ErrSeparation
 	}
 	return nil

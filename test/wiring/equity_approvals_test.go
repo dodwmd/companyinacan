@@ -14,6 +14,7 @@ import (
 
 	"github.com/dodwmd/companyinacan/core/equity"
 	"github.com/dodwmd/companyinacan/core/modclient"
+	"github.com/dodwmd/companyinacan/core/server/rbac"
 )
 
 type fakePeople map[string]string // sso_subject -> person id
@@ -34,6 +35,7 @@ func TestEquityGrantApprovalThroughTheEngine(t *testing.T) {
 		"user:hana": "pers_000000000000000000000001", "user:bea": "pers_000000000000000000000002",
 		"user:bob": "pers_000000000000000000000003", "user:temp": "pers_000000000000000000000004",
 		"user:holly": "pers_000000000000000000000005",
+		"user:olive": "pers_000000000000000000000006",
 	}
 	svc, err := equity.Open(filepath.Join(t.TempDir(), "equity.db"), equity.Options{Keyring: kr, Directory: dir})
 	if err != nil {
@@ -120,4 +122,25 @@ func TestEquityGrantApprovalThroughTheEngine(t *testing.T) {
 		t.Fatalf("grant = %v", got)
 	}
 	w.noPersonalDataInCanCore("Holly", dir["user:holly"])
+
+	// The only board member left is granted options: equity knows their account (they confirmed a
+	// holder), excludes it, and the real engine falls back to the owner.
+	if err := w.rb.Revoke(w.ctx, rbac.CLIActor, "user:bob", "equity:board", ""); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := w.db.CreateAdmin(w.ctx, "olive", "x", "y"); err != nil {
+		t.Fatal(err)
+	}
+	w.grant("olive", "owner")
+	own := id(mustCall(t, h, 201, hr, "POST", "/v1/entities/"+ent+"/stakeholders", map[string]any{"kind": "founder", "person_id": dir["user:bea"], "name": "Bea Founder"}))
+	olive := w.token("olive", "equity", boardPerms...)
+	mustCall(t, h, 200, olive, "POST", "/v1/stakeholders/"+own+"/verify-person", nil)
+	stk = own
+	third := pending()
+	apr = inbox()
+	if _, err := w.eng.Decide(w.ctx, apr, "user:bea", "approve", ""); err == nil {
+		t.Fatal("the holder could decide")
+	}
+	decide(apr, "user:olive")
+	mustCall(t, h, 200, olive, "POST", "/v1/grants/"+third+"/approve", nil)
 }

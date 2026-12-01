@@ -29,7 +29,7 @@ POST /v1/approvals            Idempotency-Key: <your key>
   declared, `422` no policy or no approver can be found (the request is refused, not left open).
 - `requester` is `user:<admin username>` or `party:<id>`. `amount` is in minor units.
 - The result arrives as a signed `approval.decided.v1` webhook (outcome `approved`, `rejected`,
-  `cancelled` or `expired`), to your module only. Deduplicate on the event id; confirm with
+  `cancelled` or `expired`), to your module only. `approvers` are listed in the order they voted. Deduplicate on the event id; confirm with
   `GET /v1/approvals/{id}`. `POST /v1/approvals/{id}/cancel` withdraws a pending request.
 - **Verify the envelope, not just the signature.** Check the HMAC headers as for every webhook, then
   check `source == "can-core"` and `type == "approval.decided.v1"` before acting. Modules cannot

@@ -240,7 +240,7 @@ var exportTables = map[string][]table{
 			Sealed:  sealed{"sens_name": idAAD("t.id", "name"), "sens_email": idAAD("t.id", "email"), "sens_tax_id": idAAD("t.id", "tax_id")}},
 		plain("plans", "Equity plans", "id entity_id class_id name authorised adopted_on status created_at"),
 		table{Name: "grants", Description: "Grants (quantities are 1/10000 of a share)",
-			Columns: "id entity_id plan_id stakeholder_id type status version supersedes_id quantity currency strike_minor grant_date vest_start schedule expiry_date ptep_days created_by edited_by submitted_by approved_by approved_on approval_ref activated_on termination_date for_cause terminal_on terminal_reason exercised vested_notified created_at updated_at",
+			Columns: "id entity_id plan_id stakeholder_id type status version supersedes_id quantity currency strike_minor grant_date vest_start schedule expiry_date ptep_days created_by edited_by submitted_by approved_by inbox_approvers approved_on approval_ref activated_on termination_date for_cause terminal_on terminal_reason exercised vested_notified created_at updated_at",
 			Sealed:  sealed{"sens_notes": idAAD("t.id", "notes")}},
 		plain("grant_milestones", "Vesting milestones reached", "id grant_id tranche_idx achieved_on recorded_by created_at"),
 		plain("grant_accel_events", "Acceleration events", "id grant_id trigger occurred_on recorded_by created_at"),

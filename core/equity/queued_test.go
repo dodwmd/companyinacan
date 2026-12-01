@@ -27,6 +27,8 @@ const (
 	apDir2   = "pers_0000000000000000000000d4"
 	apFin    = "pers_0000000000000000000000d5"
 	apTemp   = "pers_0000000000000000000000d6"
+	apDir3   = "pers_0000000000000000000000d7"
+	apOps    = "pers_0000000000000000000000d8"
 )
 
 const eventSecret = "webhook-secret-for-tests-0123456789"
@@ -48,12 +50,13 @@ func newInboxEnv(t *testing.T) *inboxEnv {
 	dir := &fakeDir{subjects: map[string]string{
 		"user:hr": apHR, "user:director1": apDir1, "user:director2": apDir2,
 		"user:fin": apFin, "user:temp": apTemp, "user:holder": apHolder,
+		"user:director3": apDir3, "user:ops": apOps,
 	}}
 	e := &inboxEnv{env: newEnv(t, func(o *Options) { o.Directory = dir }), dir: dir, core: fakecore.New(t, "equity")}
 	if !e.s.UseCore(e.core.Client(t), slog.New(slog.NewTextHandler(io.Discard, nil))) {
 		t.Fatal("not wired")
 	}
-	for _, x := range []string{"user:director1", "user:director2"} {
+	for _, x := range []string{"user:director1", "user:director2", "user:director3"} {
 		e.core.Allow(x, permBoard, true)
 		e.core.Allow(x, permApprove, true)
 	}
@@ -167,8 +170,6 @@ func TestInboxGrantNeedsTheVoteAndThenTheBoardStep(t *testing.T) {
 	}
 	_, err = e.s.ApproveGrant(e.ctx, e.dir2, id)
 	wantErr(t, err, ErrConflict, "approve while open in the inbox")
-	_, err = e.s.RejectGrant(e.ctx, e.dir2, id, "no")
-	wantErr(t, err, ErrConflict, "reject while open in the inbox")
 
 	e.decide(a.ID, "approved", []string{"user:director1"}, nil)
 	// the inbox's approval alone approves nothing: the board step here (with its sign-in check) does
@@ -183,7 +184,8 @@ func TestInboxGrantNeedsTheVoteAndThenTheBoardStep(t *testing.T) {
 	g, err := e.s.ApproveGrant(e.ctx, e.dir2, id)
 	e.must(err)
 	row := m(e.s.loadGrant(e.ctx, e.s.db, id))
-	if g.Status != GrantApproved || row.approvedBy != "user:director1" || g.ApprovalRef != a.ID {
+	// the approver of record is whoever took the step here, as without the inbox; the voter is kept too
+	if g.Status != GrantApproved || row.approvedBy != "user:director2" || !slices.Equal(row.inboxApprovers, []string{"user:director1"}) || g.ApprovalRef != a.ID {
 		t.Fatalf("grant = %+v approved_by %q", g, row.approvedBy)
 	}
 	if n := e.count(`SELECT COUNT(*) FROM approval_queue`); n != 0 {
@@ -218,7 +220,7 @@ func TestInboxGrantVotersAreHeldToTheBoardRules(t *testing.T) {
 			id, a := e.submitted()
 			e.decide(a.ID, "approved", c.approvers, c.onBehalf)
 			v := e.inbox(apGrant, id)
-			if v.Status != modapproval.Rejected || v.MayApprove() || !v.MayDecline() {
+			if v.Status != modapproval.Rejected || v.MayApprove() {
 				t.Fatalf("inbox state = %+v", v)
 			}
 			_, err := e.s.ApproveGrant(e.ctx, e.dir2, id)
@@ -401,8 +403,6 @@ func TestInboxDecidesExercises(t *testing.T) {
 	}
 	_, err := e.s.ApproveExercise(e.ctx, e.finA, ex)
 	wantErr(t, err, ErrConflict, "approve before the vote")
-	_, err = e.s.RejectExercise(e.ctx, e.finA, ex)
-	wantErr(t, err, ErrConflict, "reject while open in the inbox")
 	e.decide(a.ID, "approved", []string{"user:fin"}, nil)
 	got := m(e.s.loadExercise(e.ctx, e.s.db, ex))
 	if got.Status != ExApproved || got.approvedBy != "user:fin" || got.ApprovalRef != a.ID {
@@ -490,7 +490,7 @@ func TestInboxExerciseApprovalKeptWhenItCannotBeApplied(t *testing.T) {
 	wantErr(t, err, ErrApprovalsUnavailable, "can-core down")
 	e.core.SetDown(false)
 	m(e.s.ApproveExercise(e.ctx, e.dir2, ex))
-	if got := m(e.s.loadExercise(e.ctx, e.s.db, ex)); got.Status != ExApproved || got.approvedBy != "user:fin" {
+	if got := m(e.s.loadExercise(e.ctx, e.s.db, ex)); got.Status != ExApproved || got.approvedBy != "user:director2" {
 		t.Fatalf("exercise = %+v", got.Exercise)
 	}
 }
@@ -541,7 +541,8 @@ func TestInboxGrantPage(t *testing.T) {
 	reject := `action="/company/grants/` + id + `/reject"`
 	body := c.get("/company/grants/"+id, 200)
 	has(t, body, uiMessagesEN["inbox.pending"])
-	lacks(t, body, approve, reject)
+	has(t, body, reject) // turning down is this service's too, at any time
+	lacks(t, body, approve)
 	e.decide(a.ID, "approved", []string{"user:director1"}, nil)
 	body = c.get("/company/grants/"+id, 200)
 	has(t, body, uiMessagesEN["inbox.approved"], approve, reject)
@@ -555,5 +556,93 @@ func TestInboxGrantPage(t *testing.T) {
 	}
 	if !strings.Contains(c.get("/company/grants/"+id, 200), id) {
 		t.Fatal("page")
+	}
+}
+
+// Whoever approved a grant, in the inbox (also by delegating) or with the step here, cannot then
+// record what changes its vesting: forfeiture, milestones, acceleration.
+func TestInboxEveryApproverIsBarredFromRecordingVestingFacts(t *testing.T) {
+	e := newInboxEnv(t)
+	in := e.standardInput(e.stk, q(1000))
+	in.Schedule = Schedule{Kind: "tranches", Tranches: []Tranche{{Label: "launch", BasisPoints: 10_000, Milestone: true}},
+		Acceleration: []Acceleration{{Name: "sale", Type: "single", Triggers: []string{"change_of_control"}, PercentBP: 10_000}}}
+	body, _ := json.Marshal(in)
+	id, _, err := e.s.CreateGrant(e.ctx, e.hrA, e.plan.ID, in, "", body)
+	e.must(err)
+	m(e.s.SubmitGrant(e.ctx, e.hrA, id))
+	e.sync()
+	// director1 votes for director2, director3 takes the step here
+	e.decide(e.latest().ID, "approved", []string{"user:director1"}, []string{"user:director2"})
+	person := map[string]string{"user:director1": apDir1, "user:director2": apDir2, "user:director3": apDir3, "user:ops": apOps}
+	admin := func(sub string) Actor {
+		return Actor{Subject: sub, Roles: []string{RoleBoard, RoleAdmin}, PersonID: person[sub], CanCore: true, NeedPerson: true}
+	}
+	m(e.s.ApproveGrant(e.ctx, admin("user:director3"), id))
+	row := m(e.s.loadGrant(e.ctx, e.s.db, id))
+	if row.approvedBy != "user:director3" || !slices.Equal(row.inboxApprovers, []string{"user:director1", "user:director2"}) {
+		t.Fatalf("approved_by %q inbox %v", row.approvedBy, row.inboxApprovers)
+	}
+	m(e.s.ActivateGrant(e.ctx, e.hrA, id, ""))
+	on := e.s.today()
+	for sub := range map[string]bool{"user:director1": true, "user:director2": true, "user:director3": true} {
+		who := admin(sub)
+		_, err := e.s.TerminateGrant(e.ctx, who, id, on, true)
+		wantErr(t, err, ErrSeparation, sub+" forfeits")
+		wantErr(t, e.s.RecordMilestone(e.ctx, who, id, 0, on), ErrSeparation, sub+" records a milestone")
+		wantErr(t, e.s.RecordAcceleration(e.ctx, who, id, "change_of_control", on), ErrSeparation, sub+" records acceleration")
+	}
+	ops := admin("user:ops")
+	e.must(e.s.RecordMilestone(e.ctx, ops, id, 0, on))
+	e.must(e.s.RecordAcceleration(e.ctx, ops, id, "change_of_control", on))
+	m(e.s.TerminateGrant(e.ctx, ops, id, on, true))
+}
+
+// A holder whose account this service knows is not offered the decision, so the policy's fallback can
+// take it.
+func TestInboxExcludesTheHolderWhereKnown(t *testing.T) {
+	e := newInboxEnv(t)
+	// director1 is known from having confirmed a holder; now they are granted options themself
+	own := m(e.s.CreateStakeholder(e.ctx, e.hrA, e.ent.ID, StakeholderInput{Kind: "founder", PersonID: apDir1, Identity: Identity{Name: "Dee Director"}}))
+	m(e.s.VerifyPerson(e.ctx, e.dir2, own.ID))
+	id := e.draft(e.hrA, own.ID, q(100))
+	m(e.s.SubmitGrant(e.ctx, e.hrA, id))
+	e.sync()
+	if a := e.latest(); !slices.Contains(a.Exclude, "user:director1") || !slices.Contains(a.Exclude, "user:hr") || slices.Contains(a.Exclude, "user:director2") {
+		t.Fatalf("exclude = %v", a.Exclude)
+	}
+	// an unknown holder is not excluded: their vote is refused, and the grant can be turned down here
+	other, a := e.submitted()
+	if slices.Contains(a.Exclude, "user:holder") {
+		t.Fatalf("exclude = %v", a.Exclude)
+	}
+	m(e.s.RejectGrant(e.ctx, e.dir2, other, "nobody to decide")) // while open
+	e.sync()
+	if got := e.core.Requests(); got[len(got)-1].Status != "cancelled" {
+		t.Fatalf("request left %s", got[len(got)-1].Status)
+	}
+}
+
+// What the inbox turned down is not asked again because the holder record was edited.
+func TestInboxRejectionSurvivesIdentityEdits(t *testing.T) {
+	e := newInboxEnv(t)
+	id, a := e.submitted()
+	e.decide(a.ID, "rejected", nil, nil)
+	e.must(e.s.SetIdentity(e.ctx, e.hrA, e.stk, Identity{Name: "Jane Holder-Smith"}))
+	m(e.s.VerifyPerson(e.ctx, e.dir1, e.stk))
+	e.sync()
+	if n, v := len(e.core.Requests()), e.inbox(apGrant, id); n != 1 || v.Status != modapproval.Rejected {
+		t.Fatalf("requests %d, state %+v", n, v)
+	}
+	_, err := e.s.ApproveGrant(e.ctx, e.dir2, id)
+	wantErr(t, err, ErrConflict, "approve a turned down grant")
+}
+
+// With more than one voter, the one whose vote decided is the approver of record of an exercise.
+func TestInboxExerciseApproverOfRecordIsTheLastVoter(t *testing.T) {
+	e := newInboxEnv(t)
+	_, ex, a := e.exerciseRequest()
+	e.decide(a.ID, "approved", []string{"user:fin", "user:director1"}, nil)
+	if got := m(e.s.loadExercise(e.ctx, e.s.db, ex)); got.approvedBy != "user:director1" {
+		t.Fatalf("approved_by %q", got.approvedBy)
 	}
 }

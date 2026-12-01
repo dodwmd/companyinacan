@@ -23,12 +23,10 @@
 <p><button type="submit">{{t "ex.approve"}}</button></p>
 </form>
 {{end}}
-{{if $d.Inbox.MayDecline}}
 <form method="post" action="/company/exercises/{{$x.ID}}/reject" class="card">
 {{template "csrf" .}}
 <p><button type="submit">{{t "ex.reject"}}</button></p>
 </form>
-{{end}}
 {{end}}{{end}}
 {{if eq $x.Status "approved"}}{{if .Caps.ExercisePay}}
 <h2>{{t "ex.payment_title"}}</h2>

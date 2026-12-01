@@ -379,7 +379,7 @@ func (s *Service) ApproveExercise(ctx context.Context, a Actor, id string) (*Exe
 		if err := s.requireEstablished(ctx, tx, a, e.StakeholderID); err != nil {
 			return err
 		}
-		return s.markExerciseApproved(ctx, tx, id, deciders[0].Subject, approvalRef)
+		return s.markExerciseApproved(ctx, tx, id, canonSubject(a.Subject), approvalRef)
 	})
 	if err != nil {
 		return nil, err
@@ -392,9 +392,6 @@ func (s *Service) RejectExercise(ctx context.Context, a Actor, id string) (*Exer
 	ex, err := s.exerciseStep(ctx, a, id, ActExerciseApprove, "exercise.reject", nil, func(ctx context.Context, tx *sqlTx, e *exerciseRow, _ *grantRow) error {
 		if e.Status != ExRequested {
 			return conflict("only a requested exercise can be rejected (status is %s)", e.Status)
-		}
-		if err := s.mayDecline(ctx, tx, apExercise, id); err != nil {
-			return err
 		}
 		if _, err := tx.ExecContext(ctx, `UPDATE exercises SET status=?, updated_at=? WHERE id=?`, ExRejected, s.now().Unix(), id); err != nil {
 			return err

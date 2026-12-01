@@ -12,7 +12,8 @@ package equity
 //     grant here (ApproveGrant), so the recent sign-in the web UI asks for still holds.
 //   - An exercise is approved by the inbox's decision itself.
 //   - A rejection, cancellation or expiry changes no record: the event does not say who rejected, so
-//     somebody this service allows to reject does that here.
+//     somebody this service allows to reject does that here. That reject step works at any time,
+//     also while the request is open, and withdraws it.
 
 import (
 	"context"
@@ -78,9 +79,10 @@ func (s *Service) awaitDecision(ctx context.Context, tx *sqlTx, kind, id string,
 }
 
 // askAgain voids what the inbox was asked, or answered, about a holder's waiting grants and
-// exercises, because the holder record changed: the decision would be about somebody else.
+// exercises, because the holder record changed: the decision would be about somebody else. A request
+// the inbox already turned down stays turned down.
 func (s *Service) askAgain(ctx context.Context, tx *sqlTx, stakeholderID string) error {
-	rows, err := tx.QueryContext(ctx, `SELECT kind, item_id, version, requester FROM approval_queue q WHERE status <> 'cancel' AND (
+	rows, err := tx.QueryContext(ctx, `SELECT kind, item_id, version, requester FROM approval_queue q WHERE status NOT IN ('cancel', 'rejected') AND (
 		(kind = 'grant' AND item_id IN (SELECT id FROM grants WHERE stakeholder_id = ?)) OR
 		(kind = 'exercise' AND item_id IN (SELECT id FROM exercises WHERE stakeholder_id = ?)))`, stakeholderID, stakeholderID)
 	if err != nil {
@@ -133,22 +135,6 @@ func withdrawExercises(ctx context.Context, q querier, where, arg string) error 
 	return nil
 }
 
-// mayDecline says whether this service's own reject step may run: not while the request is open in
-// the inbox.
-func (s *Service) mayDecline(ctx context.Context, tx *sqlTx, kind, id string) error {
-	if s.pump == nil {
-		return nil
-	}
-	row, found, err := modapproval.Get(ctx, tx, kind, id)
-	if err != nil {
-		return err
-	}
-	if found && row.Status == modapproval.Pending {
-		return errDecidedInCore
-	}
-	return nil
-}
-
 // InboxState says where a waiting record stands with the approvals inbox, for the web UI.
 type InboxState struct {
 	On           bool // the inbox decides
@@ -157,9 +143,6 @@ type InboxState struct {
 
 // MayApprove: this service's own approve step can work.
 func (v InboxState) MayApprove() bool { return !v.On || v.Status == modapproval.Approved }
-
-// MayDecline: this service's own reject step can work.
-func (v InboxState) MayDecline() bool { return !v.On || v.Status != modapproval.Pending }
 
 // InboxState reads the state of a record the caller has already been allowed to read.
 func (s *Service) InboxState(ctx context.Context, kind, id string) (InboxState, error) {
@@ -262,7 +245,7 @@ func (s *Service) approvalInput(ctx context.Context, row modapproval.Row) (modcl
 	var in modclient.ApprovalInput
 	ctx, cancel := readCtx(ctx)
 	defer cancel()
-	var path string
+	var path, holder string
 	var made []string
 	switch row.Kind {
 	case apGrant:
@@ -273,7 +256,7 @@ func (s *Service) approvalInput(ctx context.Context, row modapproval.Row) (modcl
 		if err != nil {
 			return in, false, err
 		}
-		in.Title, path = "Option grant "+g.ID, "/company/grants/"+g.ID
+		in.Title, path, holder = "Option grant "+g.ID, "/company/grants/"+g.ID, g.StakeholderID
 		made = append([]string{g.createdBy, g.submittedBy}, g.editedBy...)
 	case apExercise:
 		e, err := s.loadExercise(ctx, s.db, row.ItemID)
@@ -283,20 +266,75 @@ func (s *Service) approvalInput(ctx context.Context, row modapproval.Row) (modcl
 		if err != nil {
 			return in, false, err
 		}
-		in.Title, path = "Exercise request "+e.ID, "/company/exercises/"+e.ID
+		in.Title, path, holder = "Exercise request "+e.ID, "/company/exercises/"+e.ID, e.StakeholderID
 		made = []string{e.requestedBy}
 	default:
 		return in, false, nil
 	}
-	// A convenience only: the inbox does not offer these the decision. The rules are applied to the
-	// voters again when the decision arrives, which also covers the holder.
-	in.Exclude = modapproval.Accounts(made...)
+	// The inbox does not offer these the decision, and takes a policy's fallback when nobody else
+	// could decide. The rules are applied to the voters again when the decision arrives, so a holder
+	// whose account is not known here is refused then.
+	accounts, err := s.holderAccounts(ctx, holder)
+	if err != nil {
+		return in, false, err
+	}
+	in.Exclude = modapproval.Accounts(append(accounts, made...)...)
 	if len(in.Exclude) > modapproval.MaxExclude {
 		in.Exclude = in.Exclude[:modapproval.MaxExclude]
 	}
-	var err error
 	in.Payload, err = json.Marshal(map[string]string{"module_path": path})
 	return in, true, err
+}
+
+// maxHolderLookups bounds the directory calls made to find a holder's account (the directory limits
+// requests per token).
+const maxHolderLookups = 20
+
+// holderAccounts is the holder's account where this service can know it. The directory does not say
+// which account a person has, only which person an account is: so the accounts equity has recorded
+// (those who approved, confirmed, wrote or requested something, approvers first) are asked about. A
+// lookup that fails only means the account is not excluded in the inbox.
+func (s *Service) holderAccounts(ctx context.Context, stakeholderID string) ([]string, error) {
+	var person sql.NullString
+	if err := s.db.QueryRowContext(ctx, `SELECT person_id FROM stakeholders WHERE id = ?`, stakeholderID).Scan(&person); err != nil {
+		return nil, err
+	}
+	if person.String == "" || s.directory == nil {
+		return nil, nil
+	}
+	rows, err := s.db.QueryContext(ctx, `SELECT account FROM (
+		SELECT value AS account, 1 AS pri FROM grants, json_each(grants.inbox_approvers)
+		UNION ALL SELECT approved_by, 1 FROM grants
+		UNION ALL SELECT requested_by, 2 FROM exercises WHERE stakeholder_id = ?
+		UNION ALL SELECT person_verified_by, 3 FROM stakeholders
+		UNION ALL SELECT approved_by, 4 FROM exercises
+		UNION ALL SELECT person_linked_by, 5 FROM stakeholders
+		UNION ALL SELECT created_by, 6 FROM stakeholders
+		UNION ALL SELECT submitted_by, 7 FROM grants
+		UNION ALL SELECT requested_by, 8 FROM exercises)
+		WHERE account LIKE 'user:%' GROUP BY account ORDER BY MIN(pri), account LIMIT ?`, stakeholderID, maxHolderLookups)
+	if err != nil {
+		return nil, err
+	}
+	var known []string
+	for rows.Next() {
+		var a string
+		if err := rows.Scan(&a); err != nil {
+			_ = rows.Close()
+			return nil, err
+		}
+		known = append(known, a)
+	}
+	if err := errors.Join(rows.Err(), rows.Close()); err != nil {
+		return nil, err
+	}
+	var out []string
+	for _, a := range known {
+		if p, err := s.personFor(ctx, a); err == nil && p == person.String {
+			out = append(out, a)
+		}
+	}
+	return out, nil
 }
 
 // inboxVoters is who approved a request, as the signed event named them.
@@ -528,11 +566,13 @@ func (s *Service) applyDecision(ctx context.Context, d modapproval.Decision) err
 		if !allSodOK(actors, append(chain, row.Requester, person.String)...) {
 			return refuse(refusedSoD, "inbox_approval_refused")
 		}
+		// The event lists approvers in the order they voted: the last one's vote decided.
+		final := actors[len(voters.Approvers)-1]
 		if row.Kind == apGrant {
 			if err := settle(modapproval.Approved, ""); err != nil {
 				return err
 			}
-			return s.auditIn(ctx, tx, actors[0], "grant.inbox_approved", resource, nil)
+			return s.auditIn(ctx, tx, final, "grant.inbox_approved", resource, nil)
 		}
 		err = s.requireEstablished(ctx, tx, core, holder)
 		if errors.Is(err, ErrConflict) {
@@ -545,9 +585,9 @@ func (s *Service) applyDecision(ctx context.Context, d modapproval.Decision) err
 		if err != nil {
 			return err
 		}
-		if err := s.markExerciseApproved(ctx, tx, row.ItemID, actors[0].Subject, d.ApprovalID); err != nil {
+		if err := s.markExerciseApproved(ctx, tx, row.ItemID, final.Subject, d.ApprovalID); err != nil {
 			return err
 		}
-		return s.auditIn(ctx, tx, actors[0], "exercise.approve", resource, nil)
+		return s.auditIn(ctx, tx, final, "exercise.approve", resource, nil)
 	})
 }

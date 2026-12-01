@@ -34,13 +34,11 @@
 <p><button type="submit">{{t "grant.approve"}}</button></p>
 </form>
 {{end}}
-{{if $d.Inbox.MayDecline}}
 <form method="post" action="/company/grants/{{$g.ID}}/reject" class="card">
 {{template "csrf" .}}
 <p><label for="reason">{{t "grant.reason"}}</label><input id="reason" name="reason" maxlength="500" autocomplete="off"></p>
 <p><button type="submit">{{t "grant.reject"}}</button></p>
 </form>
-{{end}}
 {{end}}
 {{else if eq $g.Status "approved"}}
 {{if .Caps.GrantAdmin}}

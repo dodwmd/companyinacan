@@ -42,17 +42,35 @@ equity applies it:
 - none of them created, edited, submitted or requested the record or is its holder;
 - the decision names at least one approver.
 
-A vote that fails is recorded as "not approved" with the reason; nothing is approved. The first approver is
-the approver of record (`approved_by`), and `approval_ref` holds the can-core request id. For a grant, the
-member who takes the step in equity is also bound by separation of duties; it may be the same member who
-voted.
+A vote that fails is recorded as "not approved" with the reason; nothing is approved.
 
-**Rejection, cancellation, expiry** change no record: the signed event names who approved, not who
-rejected, so a non-board delegate's rejection could not be told from the board's. The record keeps waiting,
-nothing can approve it, and somebody equity allows to reject (board; finance, board or admin for an
-exercise) rejects it there. A rejected grant returns to draft and can be submitted again. While a request is
-open in the inbox, equity's reject step answers 409. Cancelling a grant and withdrawing an exercise work at
-any time and withdraw the request.
+**Who is on record.** For a grant, `approved_by` is whoever took the step in equity, as without the inbox;
+it may be the same member who voted. Everyone who approved in the inbox, and everyone a delegate approved
+for, is kept in `grants.inbox_approvers`. All of them, like the creator, editors, submitter and approver,
+are barred from recording what changes the grant's vesting: termination (including forfeiture for cause),
+milestones and acceleration events. For an exercise, `approved_by` is the voter whose vote decided (the
+event lists approvers in the order they voted), or whoever applied a kept approval in equity.
+`approval_ref` holds the can-core request id.
+
+**Who may approve an exercise changes.** The default `finance|owner` asks the `finance` role, and the
+owners only when no finance holder could decide. `board` and `admin`, who approve exercises in standalone
+equity, are not asked and cannot approve one in equity. To keep them, name them in a company policy for
+`exercise` (each must hold `equity.approve`, which both roles do). They can still reject.
+
+**The holder in the inbox.** A holder who also holds the deciding role (a founder on the board, the only
+finance person) must not be the one who is asked. The directory does not tell equity which account a person
+has, so equity asks about the accounts it has already recorded (approvers, confirmers, requesters,
+writers; at most 20) and excludes the holder's. Then the engine takes the fallback when nobody else could
+decide. A holder equity has never recorded is not excluded: their vote is refused afterwards, and if nobody
+else holds the role, reject the request in equity and either assign the role to another person or name one in
+the policy. Self-approval is refused either way.
+
+**Rejection, cancellation, expiry** in the inbox change no record: the signed event names who approved,
+not who rejected, so a non-board delegate's rejection could not be told from the board's. The record keeps
+waiting, nothing can approve it, and somebody equity allows to reject (board; finance, board or admin for an
+exercise; never the holder of a grant) rejects it there. A rejected grant returns to draft and can be
+submitted again. **Equity's reject step works at any time**, as before, also while the request is open; it
+withdraws the request. So do cancelling a grant and withdrawing an exercise.
 
 **Fail closed.** The submission is written with a row in `approval_queue` and accepted when can-core is
 unreachable; nothing approves it until the inbox has. If can-core or the directory cannot answer when a
@@ -62,7 +80,8 @@ account's break-glass window does not skip the inbox.
 
 **Stale decisions.** A decision applies only to the request it answers. Rejecting, cancelling, or
 resubmitting a record withdraws its request. Grant terms are frozen while pending, but the holder record is
-not: changing its identity or person link voids the votes cast and asks again.
+not: changing its identity or person link voids the votes cast and asks again. A request the inbox already
+turned down, cancelled or let expire is not asked again by such an edit.
 
 **An approved exercise that cannot be applied** (the holder is no longer confirmed) is kept; equity's
 approve step applies it once that is fixed, checking the voters again.
@@ -72,25 +91,29 @@ stored, case-folded subject.
 
 ## What can-core holds
 
-The record id, the requester's account, the accounts excluded (who made the record), and `module_path`. No
-holder, quantity, price, amount or name. So a policy step with an `amount_gte` condition never applies to
-equity. The holder's account is not sent as excluded (equity's lookup credential is not told it): the inbox
-may offer the holder the decision, and equity then refuses the vote.
+The record id, the requester's account, the accounts excluded (who made the record, and the holder where
+known), and `module_path`. No quantity, price, amount or name. So a policy step with an `amount_gte`
+condition never applies to equity. An excluded holder's account is therefore visible to can-core among the
+accounts that may not decide, not marked as the holder.
 
 ## Known limits
 
 - The requester is told "approved" by the inbox when a grant still needs the step in equity. The grant's
   page says so, and the business overview keeps counting it as waiting for approval.
+- A company with nobody but the holder and the writers able to decide cannot approve the grant, with or
+  without the inbox.
 - `board.resolution.passed.v1` (`board` module) is still not connected to grants.
-- Rejection needs two steps (inbox, then equity). A later change could have the engine name who rejected.
+- A rejection in the inbox needs a second step in equity. A later change could have the engine name who
+  rejected.
 
 ## Manifest and versions
 
 equity 0.4.0 (image 0.4.0): default chains `board|owner` and `finance|owner`, subscribes to
 `approval.decided.v1` (`POST /v1/can/events`). The upgrade waits for the operator's approval. Migration
-`core/equity/migrations/006_approval_queue.sql`. A company export (`specs/071-company-export`) leaves
-`approval_queue` out (request bookkeeping, voters included); `approval_ref` on grants and exercises is exported
-as before.
+`core/equity/migrations/006_approval_queue.sql` (the queue and
+`grants.inbox_approvers`). can-core now lists `approvers` of a decided event in the order they voted. A company export (`specs/071-company-export`) leaves
+`approval_queue` out (request bookkeeping); `approval_ref` and `grants.inbox_approvers` (part of the approval
+record, accounts like `approved_by`) are exported.
 
 ## Verification
 

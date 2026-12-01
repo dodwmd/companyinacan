@@ -55,7 +55,7 @@ action gets 403.
 | Entities, share classes, plans | no | no | read | read | write | write |
 | Create, link, confirm and attest stakeholders, change identity | no | no | yes | yes | yes | yes |
 | Request an exercise | own | own | on behalf | on behalf | no | on behalf |
-| Approve or reject an exercise | no | no | no | yes | yes | yes |
+| Approve or reject an exercise ([inbox](#approvals-inbox) changes who approves) | no | no | no | yes | yes | yes |
 | Record exercise payment | no | no | no | yes | no | yes |
 | Issue shares for an exercise | no | no | yes | yes | no | yes |
 | Ledger entries (issue, transfer, cancel) | no | no | no | yes | no | yes |
@@ -208,13 +208,17 @@ submitting a grant (type `grant`) and requesting an exercise (type `exercise`) p
 UI's approvals inbox, under the company's policy (default `board|owner` and `finance|owner`).
 
 - **Grant:** the inbox's approval does not approve the grant. A board member then approves it in equity,
-  with the same rules and, in the web UI, the same recent sign-in as before.
-- **Exercise:** the inbox's decision approves it.
+  with the same rules and, in the web UI, the same recent sign-in as before, and is the approver of record.
+- **Exercise:** the inbox's decision approves it. Under the default `finance|owner` policy, `board` and
+  `admin` can no longer approve exercises (they can still reject); name them in a company policy to keep that.
 - Everyone who voted must hold `equity.board` (grant) or `equity.approve` (exercise); they, and whoever a
   delegate voted for, must be directory persons who neither made, requested nor hold the record. Otherwise
   nothing is approved.
+- Everyone who approved a grant, in the inbox (also by delegating) or in equity, cannot record its
+  termination, milestones or acceleration events.
+- The holder's account is excluded in the inbox where equity knows it (it has recorded that account before).
 - A rejection, cancellation or expiry in the inbox changes no record: reject it in equity (a grant returns
-  to draft and can be submitted again). While the request is open, reject it in the inbox, not in equity.
+  to draft and can be submitted again). Equity's reject step works at any time and withdraws the request.
 - If can-core cannot be reached, submissions are accepted and queued, and nothing can approve them.
 
 Standalone, and under can-core in attestation mode, this service decides by itself: the `board` role
