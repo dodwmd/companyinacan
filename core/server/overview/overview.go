@@ -70,6 +70,9 @@ type Value struct {
 	Figure
 	Count   int64
 	Amounts []modclient.SummaryAmount
+	// Blocked means the module says this person cannot resolve what is counted, whatever their
+	// permissions.
+	Blocked bool
 }
 
 // Module is what one module answered for the viewer.
@@ -77,7 +80,12 @@ type Module struct {
 	ID, Name string
 	// Unavailable means the module did not give a usable answer in time.
 	Unavailable bool
+	// Permissions are what the viewer holds in the module; nil when that could not be read.
+	Permissions []string
 	Values      []Value
+	// Missing are the attention figures the answer should have had for this person and does not:
+	// whether they have something to do is unknown.
+	Missing []Figure
 	// At is when the figures were obtained.
 	At time.Time
 }
@@ -149,8 +157,9 @@ func (s *Service) setup() *http.Client {
 
 // Collect returns the figures of every module that offers a summary and in which subject holds a
 // permission, in the order of Figures. A module that cannot answer is listed as unavailable, and so
-// is one whose record or the person's rights in it cannot be read; a module with nothing to show
-// this person is not listed.
+// is one whose record or the person's rights in it cannot be read; one whose answer leaves out a
+// figure it should have had lists it in Missing; a module with nothing to show this person is not
+// listed.
 func (s *Service) Collect(ctx context.Context, subject string) ([]Module, error) {
 	res, err := s.Registry.Resolve(ctx, modclient.SummaryCapability)
 	if errors.Is(err, registry.ErrNoProvider) {
@@ -194,13 +203,18 @@ func (s *Service) Collect(ctx context.Context, subject string) ([]Module, error)
 		wg.Add(1)
 		go func(i int, id, name string) {
 			defer wg.Done()
-			out[i] = s.shared(ctx, client, subject, id, name, url, key)
+			m := s.shared(ctx, client, subject, id, name, url, key)
+			m.Permissions = perms
+			if !m.Unavailable {
+				m.Missing = missing(m, perms)
+			}
+			out[i] = m
 		}(i, p.ModuleID, name)
 	}
 	wg.Wait()
 	var list []Module
 	for _, m := range out {
-		if m.ID != "" && (m.Unavailable || len(m.Values) > 0) {
+		if m.ID != "" && (m.Unavailable || len(m.Values) > 0 || len(m.Missing) > 0) {
 			list = append(list, m)
 		}
 	}
@@ -341,16 +355,39 @@ func (s *Service) ask(ctx context.Context, client *http.Client, slot chan struct
 	return parse(id, b)
 }
 
+// missing are the figures m should have for someone holding permissions and does not.
+func missing(m Module, permissions []string) []Figure {
+	var out []Figure
+	for _, f := range Figures {
+		if f.Module == m.ID && f.ExpectedBy(permissions) && !slices.ContainsFunc(m.Values, func(v Value) bool { return v.Key == f.Key }) {
+			out = append(out, f)
+		}
+	}
+	return out
+}
+
+// wireSummary is modclient.Summary as it is read: what the schema requires is told apart from zero.
+type wireSummary struct {
+	Version int `json:"version"`
+	Figures []struct {
+		modclient.SummaryFigure
+		Count *int64 `json:"count"`
+	} `json:"figures"`
+}
+
 // parse checks a module's answer. Keys this can-core does not know, or that belong to another
 // module, are dropped (a newer module may report more); anything else out of bounds spoils the
 // whole answer.
 func parse(module string, b []byte) ([]Value, error) {
-	var in modclient.Summary
+	var in wireSummary
 	if err := json.Unmarshal(b, &in); err != nil {
 		return nil, errors.New("the answer is not valid JSON")
 	}
 	if in.Version != modclient.SummaryVersion {
 		return nil, fmt.Errorf("summary version %d is not supported", in.Version)
+	}
+	if in.Figures == nil {
+		return nil, errors.New("the answer has no figures")
 	}
 	if len(in.Figures) > maxFigures {
 		return nil, errors.New("too many figures")
@@ -364,10 +401,13 @@ func parse(module string, b []byte) ([]Value, error) {
 		if _, dup := byPos[pos]; dup {
 			return nil, errors.New("a figure is repeated")
 		}
-		if f.Count < 0 || f.Count > maxCount || len(f.Amounts) > maxAmounts {
+		if f.Count == nil {
+			return nil, errors.New("a figure has no count")
+		}
+		if *f.Count < 0 || *f.Count > maxCount || len(f.Amounts) > maxAmounts {
 			return nil, errors.New("a figure is out of range")
 		}
-		v := Value{Figure: known, Count: f.Count}
+		v := Value{Figure: known, Count: *f.Count, Blocked: f.Actionable != nil && !*f.Actionable}
 		if known.Money {
 			seen := map[string]bool{}
 			for _, a := range f.Amounts {

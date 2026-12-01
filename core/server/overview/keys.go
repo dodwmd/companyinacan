@@ -1,5 +1,7 @@
 package overview
 
+import "slices"
+
 // Figure describes one key of summary.v1 as can-core shows it. Everything a person reads (labels,
 // links) comes from can-core: a module supplies numbers only.
 type Figure struct {
@@ -14,30 +16,67 @@ type Figure struct {
 	Unit string
 	// Path is the page of the module's own UI that shows the records ("" when it has none).
 	Path string
+	// Act lists the module permissions that let a person resolve what an Attention figure counts: it
+	// is in their "needs attention" list only if they hold one of them (specs/073-attention-list).
+	// Empty only for forms, whose leads are worked in the admin UI, which can-core decides.
+	Act []string
+	// With lists the permissions the person must hold as well, all of them: the module maps a set of
+	// permissions to a role, and without these the role that acts is not the person's.
+	With []string
+	// ReportedTo lists the permissions whose holder the module always sends the figure to, where
+	// that is not everyone who can act on it: an answer to such a person without it is incomplete.
+	ReportedTo []string
 }
 
 // Figures are the keys of summary.v1 in display order (modules in the order shown). A test keeps
 // them equal to schemas/capabilities/summary.v1.json.
 var Figures = []Figure{
-	{Key: "leads.new", Module: "forms", Attention: true},
-	{Key: "invoices.overdue", Module: "finance", Attention: true, Money: true, Path: "/invoices"},
+	{Key: "leads.new", Module: "forms", Attention: true, ReportedTo: []string{"leads.read"}},
+	{Key: "invoices.overdue", Module: "finance", Attention: true, Money: true, Path: "/invoices", Act: financeAct},
 	{Key: "invoices.outstanding", Module: "finance", Money: true, Path: "/reports/aging"},
-	{Key: "contracts.awaiting_signature", Module: "finance", Attention: true, Path: "/contracts"},
-	{Key: "contracts.expiring", Module: "finance", Attention: true, Path: "/contracts"},
-	{Key: "work.urgent_overdue", Module: "work", Attention: true, Path: "/"},
+	{Key: "contracts.awaiting_signature", Module: "finance", Attention: true, Path: "/contracts", Act: financeAct},
+	{Key: "contracts.expiring", Module: "finance", Attention: true, Path: "/contracts", Act: financeAct},
+	{Key: "work.urgent_overdue", Module: "work", Attention: true, Path: "/", Act: []string{"work.write", "work.admin"}},
 	{Key: "work.urgent_open", Module: "work", Path: "/"},
 	{Key: "people.headcount", Module: "people", Path: "/people"},
 	{Key: "people.off_today", Module: "people", Path: "/timeoff/calendar"},
 	{Key: "requisitions.open", Module: "jobs", Path: "/jobs"},
-	{Key: "applications.new", Module: "jobs", Attention: true, Path: "/jobs"},
-	{Key: "interviews.due", Module: "jobs", Attention: true, Path: "/interviews"},
-	{Key: "grants.pending_approval", Module: "equity", Attention: true, Path: "/company"},
+	{Key: "applications.new", Module: "jobs", Attention: true, Path: "/jobs", Act: []string{"ats.write"}, With: []string{"jobs.read", "ats.read", "ats.interview"}},
+	{Key: "interviews.due", Module: "jobs", Attention: true, Path: "/interviews", Act: []string{"ats.interview"}},
+	{Key: "grants.pending_approval", Module: "equity", Attention: true, Path: "/company", Act: []string{"equity.board"}, With: []string{"equity.read", "equity.approve", "equity.sensitive-read", "equity.admin"}},
 	{Key: "vesting.upcoming", Module: "equity", Path: "/company"},
 	{Key: "storage.company", Module: "files", Unit: "MiB", Path: "/admin/files"},
 	{Key: "storage.managed", Module: "files", Unit: "MiB", Path: "/"},
-	{Key: "files.retention_ending", Module: "files", Attention: true, Path: "/"},
-	{Key: "filings.overdue", Module: "entity", Attention: true},
-	{Key: "filings.upcoming", Module: "entity", Attention: true},
+	{Key: "files.retention_ending", Module: "files", Attention: true, Path: "/", Act: []string{"files.write", "files.admin"}, ReportedTo: []string{"files.admin"}},
+	{Key: "filings.overdue", Module: "entity", Attention: true, Act: filingAct, With: filingWith},
+	{Key: "filings.upcoming", Module: "entity", Attention: true, Act: filingAct, With: filingWith},
+}
+
+var (
+	financeAct = []string{"finance.write", "finance.admin"}
+	filingAct  = []string{"entity.write"}
+	filingWith = []string{"entity.read"}
+)
+
+// ActionableBy reports whether someone holding permissions in the figure's module can resolve it.
+func (f Figure) ActionableBy(permissions []string) bool {
+	has := func(p string) bool { return slices.Contains(permissions, p) }
+	if slices.ContainsFunc(f.With, func(p string) bool { return !has(p) }) {
+		return false
+	}
+	return len(f.Act) == 0 || slices.ContainsFunc(f.Act, has)
+}
+
+// ExpectedBy reports whether the module's answer to someone holding permissions must carry the
+// figure for "nothing to do" to be believed.
+func (f Figure) ExpectedBy(permissions []string) bool {
+	if !f.Attention {
+		return false
+	}
+	if len(f.ReportedTo) > 0 {
+		return !slices.ContainsFunc(f.ReportedTo, func(p string) bool { return !slices.Contains(permissions, p) })
+	}
+	return f.ActionableBy(permissions)
 }
 
 func figureOf(module, key string) (Figure, int, bool) {
