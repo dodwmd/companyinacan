@@ -1,0 +1,14 @@
+{{define "content"}}
+<h1>{{t "pol.overdue"}}</h1>
+{{if .Data}}
+<div class="scroll">
+<table>
+<caption>{{t "pol.overdue"}}</caption>
+<thead><tr><th scope="col">{{t "pol.person"}}</th><th scope="col">{{t "pol.name"}}</th><th scope="col">{{t "pol.due"}}</th></tr></thead>
+<tbody>{{range .Data}}<tr><th scope="row"><a href="/people/{{.ID}}">{{.Name}}</a></th><td><a href="/policies/versions/{{.VersionID}}/report">{{.Title}}</a></td><td class="overdue">{{.Due}}</td></tr>
+{{end}}</tbody>
+</table>
+</div>
+{{else}}<p class="muted">{{t "pol.overdue_none"}}</p>{{end}}
+<p class="actions"><a href="/policies/manage">{{t "pol.manage"}}</a></p>
+{{end}}

@@ -53,6 +53,24 @@
 </ul>
 {{else}}<p class="muted">{{t "oo.no_actions"}}</p>{{end}}
 {{end}}
+{{define "policy_form"}}
+<form method="post" action="{{.Action}}" class="card">
+<input type="hidden" name="csrf" value="{{.CSRF}}">
+{{if .BaseVersion}}<input type="hidden" name="base_version" value="{{.BaseVersion}}">{{end}}
+<p><label for="title">{{t "pol.f_title"}}</label><input id="title" name="title" type="text" maxlength="200" required value="{{.Title}}"></p>
+<p><label for="body">{{t "pol.f_body"}}</label>
+<textarea id="body" name="body" rows="16" required>
+{{.Body}}</textarea></p>
+<fieldset>
+<legend>{{t "pol.f_audience"}}</legend>
+<p><label for="everyone"><input id="everyone" type="checkbox" name="everyone" value="yes"{{if .Everyone}} checked{{end}}> {{t "pol.f_everyone"}}</label></p>
+{{range .Units}}<p><label for="u-{{.ID}}"><input id="u-{{.ID}}" type="checkbox" name="{{.Field}}" value="{{.ID}}"{{if .Checked}} checked{{end}}> {{.Label}}</label></p>
+{{end}}
+</fieldset>
+<p><label for="due_days">{{t "pol.f_due"}}</label><input id="due_days" name="due_days" type="number" min="0" max="365" required value="{{.DueDays}}"></p>
+<p><button type="submit">{{t "pol.publish"}}</button></p>
+</form>
+{{end}}
 {{define "qfields"}}
 {{range .}}
 {{$val := .Value}}

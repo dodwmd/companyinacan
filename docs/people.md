@@ -220,6 +220,17 @@ rule engine; this is not legal advice.** Units are half days (`halves`; 2 = one 
   the type. **Dates reveal absence**: subscribe only the modules that need them (timesheets, to mark
   non-working days); do not fan them out. The finance module's side is not built.
 
+## Company policies
+
+HR publishes a policy as plain text, for everyone or for named teams and departments, with a number of days to
+acknowledge it. Each publication is an immutable, numbered version with a content hash (SHA-256 of the title, a
+newline and the body). A new version asks everyone it applies to again. Employees read and acknowledge only their own
+(`/policies` in the web UI); the record holds who, which hash and when, and cannot be changed. HR and admin see
+completion, overdue and the evidence of each version. People with a can-core account are told when they are asked and
+once when overdue. Needs the `people.policies.read` and `.ack` (employees) or `.admin` (HR) permissions: **personal
+access tokens issued before them cannot use policies**. Full rules and limits:
+[specs/084-policies](../specs/084-policies/spec.md). Not legal advice.
+
 ## Encryption at rest
 
 Sensitive columns (`people.sens_*`) and 1:1 notes are sealed with XChaCha20-Poly1305. The ciphertext
@@ -287,6 +298,7 @@ also expire by age). Defaults (override in `people.yaml` under `retention:` or i
 | `performance-goals` | sensitive | 2y |
 | `performance-reviews` | sensitive | 2y (closed cycles also expire by age) |
 | `people-timeoff` | sensitive | 7y (review against local payroll and leave record rules) |
+| `people-policy-acks` | standard | 7y (acknowledgements of company policies) |
 
 Syntax is `30d`, `12m`, `7y`, `0` (purge as soon as the person leaves) or `legal` (never purged
 automatically). The sweep runs hourly and on demand (`POST /v1/retention/run`, `can-people retention`).
@@ -294,7 +306,7 @@ automatically). The sweep runs hourly and on demand (`POST /v1/retention/run`, `
 - **Legal hold** (`PUT /v1/people/{id}/legal-hold`, hr or admin) blocks erasure and every retention purge
   for that person.
 - **Erasure** (`POST /v1/people/{id}/erasure`, hr or admin) works only on former people and candidates
-  and is refused (409) under a legal hold. It purges all five classes, blanks the record into a
+  and is refused (409) under a legal hold. It purges every class, blanks the record into a
   tombstone (the row stays, status `former`, names replaced, SSO link removed), and records
   `(subject, class, date)` for each class. The **subject is the person's own random id**
   (`pers_<24 hex>`): opaque, and it satisfies the E08 ledger's subject and class patterns

@@ -17,7 +17,8 @@
         "performance-oneonone": {"type": "string", "pattern": "^(0|legal|[1-9][0-9]{0,4}[dmy])$", "description": "30d, 12m, 7y, 0 (delete at once) or legal (keep). Default 2y.", "x-can": {"config": "retention.performance-oneonone", "widens": "retention", "unset": "2y", "risk": "data of this class is deleted sooner"}},
         "performance-goals": {"type": "string", "pattern": "^(0|legal|[1-9][0-9]{0,4}[dmy])$", "description": "30d, 12m, 7y, 0 (delete at once) or legal (keep). Default 2y.", "x-can": {"config": "retention.performance-goals", "widens": "retention", "unset": "2y", "risk": "data of this class is deleted sooner"}},
         "performance-reviews": {"type": "string", "pattern": "^(0|legal|[1-9][0-9]{0,4}[dmy])$", "description": "30d, 12m, 7y, 0 (delete at once) or legal (keep). Default 2y.", "x-can": {"config": "retention.performance-reviews", "widens": "retention", "unset": "2y", "risk": "data of this class is deleted sooner"}},
-        "people-timeoff": {"type": "string", "pattern": "^(0|legal|[1-9][0-9]{0,4}[dmy])$", "description": "30d, 12m, 7y, 0 (delete at once) or legal (keep). Default 7y.", "x-can": {"config": "retention.people-timeoff", "widens": "retention", "unset": "7y", "risk": "data of this class is deleted sooner"}}
+        "people-timeoff": {"type": "string", "pattern": "^(0|legal|[1-9][0-9]{0,4}[dmy])$", "description": "30d, 12m, 7y, 0 (delete at once) or legal (keep). Default 7y.", "x-can": {"config": "retention.people-timeoff", "widens": "retention", "unset": "7y", "risk": "data of this class is deleted sooner"}},
+        "people-policy-acks": {"type": "string", "pattern": "^(0|legal|[1-9][0-9]{0,4}[dmy])$", "description": "30d, 12m, 7y, 0 (delete at once) or legal (keep). Default 7y.", "x-can": {"config": "retention.people-policy-acks", "widens": "retention", "unset": "7y", "risk": "data of this class is deleted sooner"}}
       }
     },
     "reviews": {

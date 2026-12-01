@@ -22,10 +22,11 @@ const (
 	ClassGoals      = "performance-goals"
 	ClassReviews    = "performance-reviews" // review cycles' per-person content: self, manager, calibration, feedback
 	ClassTimeOff    = "people-timeoff"      // leave requests, balances ledger
+	ClassPolicyAcks = "people-policy-acks"  // acknowledgements of company policies
 )
 
 // Classes lists every data class in purge order.
-var Classes = []string{ClassSensitive, ClassOneOnOne, ClassGoals, ClassReviews, ClassTimeOff, ClassChecklists, ClassBasic}
+var Classes = []string{ClassSensitive, ClassOneOnOne, ClassGoals, ClassReviews, ClassTimeOff, ClassPolicyAcks, ClassChecklists, ClassBasic}
 
 // RetentionRule is a parsed retention period. Legal means "as required by law": never purged
 // automatically. Zero Days with !Legal means purge as soon as the trigger (leaving) happens.
@@ -66,6 +67,7 @@ func DefaultRetention() map[string]RetentionRule {
 		ClassGoals:      {Days: 2 * 365},
 		ClassReviews:    {Days: 2 * 365},
 		ClassTimeOff:    {Days: 7 * 365},
+		ClassPolicyAcks: {Days: 7 * 365},
 	}
 }
 
@@ -112,6 +114,9 @@ func (s *Service) purgeClass(ctx context.Context, q querier, id, class string) e
 			`UPDATE review_templates SET created_by='erased' WHERE created_by=?`,
 			`UPDATE review_cycles SET created_by='erased' WHERE created_by=?`,
 			`UPDATE blackouts SET created_by='erased' WHERE created_by=?`,
+			`UPDATE policies SET created_by='erased' WHERE created_by=?`,
+			`UPDATE policies SET archived_by='erased' WHERE archived_by=?`,
+			`UPDATE policy_versions SET published_by='erased' WHERE published_by=?`,
 		}
 	case ClassSensitive:
 		stmts = []string{`UPDATE people SET sens_dob=NULL, sens_national_id=NULL, sens_address=NULL, sens_phone=NULL, sens_salary=NULL WHERE id=?`}
@@ -140,6 +145,15 @@ func (s *Service) purgeClass(ctx context.Context, q querier, id, class string) e
 			`DELETE FROM outbox WHERE type IN ('timeoff.requested.v1', 'timeoff.decided.v1') AND EXISTS (SELECT 1 FROM leave_requests r WHERE r.person_id=? AND instr(outbox.payload, r.id) > 0)`,
 			`DELETE FROM leave_requests WHERE person_id=?`,
 			`DELETE FROM outbox WHERE type IN ('timeoff.approved.v1', 'timeoff.cancelled.v1') AND instr(payload, '"person_id":"' || ? || '"') > 0`,
+		}
+	case ClassPolicyAcks:
+		stmts = []string{
+			`UPDATE ack_guard SET open=1`,
+			`DELETE FROM policy_acks WHERE person_id=?`,
+			`UPDATE ack_guard SET open=0`,
+			`DELETE FROM policy_assignments WHERE person_id=?`,
+			// queued and delivered notices name the account
+			`DELETE FROM outbox WHERE type IN ('policy.ack_requested.v1', 'policy.ack_overdue.v1') AND instr(payload, '"person_id":"' || ? || '"') > 0`,
 		}
 	case ClassChecklists:
 		stmts = []string{`UPDATE checklist_tasks SET assignee_id=NULL WHERE assignee_id=?`, `DELETE FROM checklists WHERE person_id=?`}

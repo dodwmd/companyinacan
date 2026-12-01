@@ -1,0 +1,27 @@
+{{define "content"}}
+<h1>{{t "pol.title"}}</h1>
+{{if .Data.Manage}}<p class="actions">
+<a href="/policies/manage">{{t "pol.manage"}}</a>
+<a href="/policies/overdue">{{t "pol.overdue"}}</a>
+</p>{{end}}
+
+<section aria-labelledby="h-todo">
+<h2 id="h-todo">{{t "pol.todo"}}</h2>
+{{if .Data.Todo}}
+<ul class="list">
+{{range .Data.Todo}}<li><a href="/policies/versions/{{.VersionID}}">{{.Title}}</a> <span class="muted">{{t "pol.version_n" .Version}}</span> <span class="muted{{if .Overdue}} overdue{{end}}">{{t "home.due" .Due}}{{if .Overdue}} {{t "home.overdue"}}{{end}}</span></li>
+{{end}}
+</ul>
+{{else}}<p class="muted">{{t "pol.todo_none"}}</p>{{end}}
+</section>
+
+<section aria-labelledby="h-done">
+<h2 id="h-done">{{t "pol.done"}}</h2>
+{{if .Data.Done}}
+<ul class="list">
+{{range .Data.Done}}<li><a href="/policies/versions/{{.VersionID}}">{{.Title}}</a> <span class="muted">{{t "pol.version_n" .Version}}</span> <span class="muted">{{.Acked}}</span></li>
+{{end}}
+</ul>
+{{else}}<p class="muted">{{t "pol.done_none"}}</p>{{end}}
+</section>
+{{end}}

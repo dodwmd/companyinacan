@@ -87,6 +87,7 @@ applications are not in it.
 | Website leads to the support inbox and the newsletter ([specs/069](../specs/069-lead-adapters/spec.md)) | `lead-adapters` on k3d with the pinned FreeScout and Listmonk images and an in-memory mail server | a real mail provider, an upgrade of a real installation, volume |
 | 1:1 action items as work issues | unit tests, and the real `people` and `work` services against each other in-process; the connection against a fake Kubernetes API ([specs/072](../specs/072-oneonone-action-issues/spec.md)) | any cluster (the NetworkPolicies and admission pair), the compose stack (not wired), a browser |
 | Hire and leave follow-through ([specs/079](../specs/079-hire-leave/spec.md)): a default offboarding checklist in `people`, and the tracker's list of open issues of people who left | unit tests, and the real `people` service, event bus and tracker together in-process | k3d, the compose stack, a browser. **Equity vesting does not stop by itself** (equity lists leavers for a person to confirm, [specs/080](../specs/080-equity-leavers/spec.md)); assets, final timesheets and expenses are checklist tasks only. The list matches an assignee only when it is the person's `sso_subject` exactly |
+| Company policies in `people` ([specs/084](../specs/084-policies/spec.md)): immutable versions for everyone or named teams and departments, acknowledgement of one content hash by the person only, completion, overdue and evidence views for HR, reminders, retention and erasure (erasing a person removes their records); the upgrade waits for approval | unit and contract tests in process, rendered pages included | k3d, the compose stack, a browser, a real notification, an upgrade of an installed system. No required training, attachments or manager view. Whether the record has legal weight was not reviewed |
 | Contracts signed by emailed link | unit tests; signed in a browser through the compose SMTP sink | a real relay, legal review |
 | Outbound email | fake relays and the compose sink | a real relay, deliverability |
 | Support inbox mail (`company.yaml`) | `support-mail` on k3d: a message in an in-memory IMAP server becomes a ticket, a reply reaches its SMTP side ([specs/059](../specs/059-support-mailbox/spec.md)) | a real mail provider or relay (the job shows an untrusted relay certificate refused), STARTTLS fetch |
@@ -205,6 +206,9 @@ These were built one way and flagged for review, or left open.
 - **Newsletter list and consent wording** ([PR 94](https://github.com/dodwmd/companyinacan/pull/94)): changing
   `default_list` or the consent wording of an installed module is applied without approval, because it opens no new
   flow of data. Confirm, or make a change of list wait for approval.
+- **Company policies** ([specs/084](../specs/084-policies/spec.md)): they live in `people`, not in a module of their
+  own; erasing a person removes their acknowledgements unless a legal hold stops the erasure. Confirm, or make these
+  records survive an erasure.
 - **Offboarding in `provisioning`** ([PR 109](https://github.com/dodwmd/companyinacan/pull/109)): webhook receivers no
   longer get `account.active` on updates, and nothing is given back automatically after an offboarding is called off.
   Confirm.

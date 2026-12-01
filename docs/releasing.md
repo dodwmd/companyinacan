@@ -308,6 +308,17 @@ can-core (specs/081-outbound-webhooks). Say this in the release notes:
   An older script copies the key that seals the webhook secrets into the backup.
 - A restore switches every webhook off.
 
+## Upgrade note: company policies
+
+people 0.9.0, image 0.7.0 (specs/084-policies). Say this in the release notes:
+
+- The upgrade **waits for your approval**: new permissions, two events and the notification rules that tell people
+  what to acknowledge.
+- Personal access tokens issued before do not carry the `people.policies.*` permissions. Issue new ones to use
+  policies through them.
+- A new data class, `people-policy-acks` (7 years after a person leaves). Review it with
+  `modules.people.retention.people-policy-acks`. **Erasing a person removes their acknowledgements.**
+
 ## Cutting a release
 
 ```sh

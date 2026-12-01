@@ -34,6 +34,8 @@ var builtinTemplates = map[string]tmpl{
 	"timesheet.decided":    {"Your timesheet was decided", "Timesheet {{.timesheet_id}} was approved or sent back. See Finance."},
 	"timeoff.requested":    {"Time off waiting for approval", "Time off request {{.request_id}} is waiting for a decision. See People."},
 	"timeoff.decided":      {"Your time off request was decided", "Time off request {{.request_id}} was approved or refused. See People."},
+	"policy.ack_requested": {"A company policy is waiting for you", "A policy version ({{.version_id}}) needs your acknowledgement. See People, Policies."},
+	"policy.ack_overdue":   {"A company policy is overdue", "Your acknowledgement of a policy version ({{.version_id}}) is overdue. See People, Policies."},
 	"application.received": {"New job application", "Application {{.application_id}} arrived for job {{.job_id}}. See Jobs."},
 	"work.issue.p0":        {"P0 issue: {{.issue_id}}", "Issue {{.issue_id}} is priority P0. See Work."},
 	"entity.filing.due": {"{{if .count}}Filings coming due{{else}}Filing coming due{{end}}",

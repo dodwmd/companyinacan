@@ -115,6 +115,7 @@ type homeData struct {
 	Tasks          []taskRow
 	Meetings       []meetingRow
 	Goals          []goalRow
+	Policies       []policyRow // still to acknowledge
 	ApprovalsWired bool
 	Approvals      []ApprovalItem
 }
@@ -135,6 +136,9 @@ func (u *UI) home(c *uiCtx) error {
 			}
 			d.Tasks = append(d.Tasks, row)
 		}
+	}
+	if l, err := u.Svc.MyPolicies(ctx, c.a); err == nil {
+		d.Policies = u.openPolicies(l)
 	}
 	rows, err := u.upcoming(c, n)
 	if err != nil {

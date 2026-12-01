@@ -92,6 +92,15 @@ const (
 	ActLeaveCalendar Action = "leave.calendar" // the "who is out" calendar (only "out", never why)
 )
 
+// Actions. Company policies (specs/084-policies). Fact.Assigned says the version is asked of the
+// actor, or was acknowledged by them.
+const (
+	ActPolicyManage Action = "policy.manage" // publish and archive
+	ActPolicyReport Action = "policy.report" // completion, overdue and evidence of everyone
+	ActPolicyRead   Action = "policy.read"   // the text of a version
+	ActPolicyAck    Action = "policy.ack"    // acknowledge, for oneself only
+)
+
 // Fact is what the service knows about the relationship between the actor and the thing
 // acted on (a person, or the owner/report of a goal or 1:1).
 type Fact struct {
@@ -162,6 +171,9 @@ var actionPerm = map[Action]string{
 	ActLeaveWrite: "people.timeoff.write", ActLeaveCancel: "people.timeoff.write",
 	ActLeaveRead: "people.timeoff.read", ActLeaveBalance: "people.timeoff.read", ActLeaveCalendar: "people.timeoff.read",
 	ActLeaveDecide: "people.timeoff.approve",
+
+	ActPolicyManage: "people.policies.admin", ActPolicyReport: "people.policies.admin",
+	ActPolicyRead: "people.policies.read", ActPolicyAck: "people.policies.ack",
 }
 
 func (a Actor) has(role string) bool {
@@ -296,6 +308,13 @@ func Decide(a Actor, act Action, f Fact) bool {
 			return a.staff() || a.hrAdmin()
 		}
 		return false
+
+	case ActPolicyManage, ActPolicyReport:
+		return a.hrAdmin()
+	case ActPolicyRead:
+		return a.hrAdmin() || (a.staff() && f.Assigned)
+	case ActPolicyAck:
+		return a.staff() && f.Assigned
 	}
 	return decideE14b(a, act, f)
 }

@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#1f4e79">
+<title>Publish and follow up - Company in a Can: People</title>
+<link rel="stylesheet" href="/static/people.css">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" href="/static/icon.svg" type="image/svg+xml">
+</head>
+<body>
+<a class="skip" href="#main">Skip to main content</a>
+<header class="top">
+<p class="brand">Company in a Can: People</p>
+
+<nav aria-label="Main">
+<ul>
+<li><a href="/">Home</a></li>
+<li><a href="/me">My profile</a></li>
+<li><a href="/people">Directory</a></li>
+<li><a href="/org">Org chart</a></li>
+<li><a href="/team">My team</a></li>
+<li><a href="/oneonones">1:1s</a></li>
+<li><a href="/goals">Goals</a></li>
+<li><a href="/timeoff">Time off</a></li>
+<li><a href="/reviews">Reviews</a></li>
+<li><a href="/feedback">Feedback requests</a></li>
+<li><a href="/policies" aria-current="page">Policies</a></li>
+
+<li><a href="http://admin.localhost/notifications">Notifications</a></li>
+</ul>
+</nav>
+<form method="post" action="/logout" class="logout">
+<input type="hidden" name="csrf" value="CSRF">
+<button type="submit">Log out</button>
+</form>
+
+</header>
+<main id="main">
+
+
+<h1>Publish and follow up</h1>
+<p class="actions"><a href="/policies">Company policies</a>
+<a href="/policies/overdue">Overdue acknowledgements</a></p>
+
+<section aria-labelledby="h-all">
+<h2 id="h-all">All policies</h2>
+
+<div class="scroll">
+<table>
+<caption>All policies</caption>
+<thead><tr><th scope="col">Policy</th><th scope="col">Version</th><th scope="col">Acknowledged of required</th><th scope="col">Overdue</th></tr></thead>
+<tbody><tr><th scope="row"><a href="/policies/manage/ID">Code of conduct</a></th><td>1</td><td><a href="/policies/versions/ID/report">0 of 2</a></td><td>0</td></tr>
+<tr><th scope="row"><a href="/policies/manage/ID">Handbook</a></th><td>1</td><td><a href="/policies/versions/ID/report">1 of 4</a></td><td>0</td></tr>
+</tbody>
+</table>
+</div>
+
+</section>
+
+<section aria-labelledby="h-new">
+<h2 id="h-new">New policy</h2>
+
+<form method="post" action="/policies/manage" class="card">
+<input type="hidden" name="csrf" value="CSRF">
+
+<p><label for="title">Title</label><input id="title" name="title" type="text" maxlength="200" required value=""></p>
+<p><label for="body">Text (plain text)</label>
+<textarea id="body" name="body" rows="16" required>
+</textarea></p>
+<fieldset>
+<legend>Who must acknowledge</legend>
+<p><label for="everyone"><input id="everyone" type="checkbox" name="everyone" value="yes"> Everyone</label></p>
+<p><label for="u-ID"><input id="u-ID" type="checkbox" name="team_id" value="ID"> Team: Core</label></p>
+
+</fieldset>
+<p><label for="due_days">Days to acknowledge</label><input id="due_days" name="due_days" type="number" min="0" max="365" required value="14"></p>
+<p><button type="submit">Publish</button></p>
+</form>
+
+</section>
+
+</main>
+<footer>
+<p>Company in a Can people self-service. Apache-2.0. A tool, not legal or HR advice.</p>
+</footer>
+</body>
+</html>

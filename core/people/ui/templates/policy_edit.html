@@ -1,0 +1,29 @@
+{{define "content"}}
+<h1>{{.Data.Title}}</h1>
+<p class="actions"><a href="/policies/manage">{{t "pol.manage"}}</a></p>
+
+<section aria-labelledby="h-versions">
+<h2 id="h-versions">{{t "pol.versions"}}</h2>
+<ul class="list">
+{{range .Data.Versions}}<li><a href="/policies/versions/{{.ID}}">{{t "pol.version_n" .Version}}</a> <span class="muted">{{t "pol.published" .Published}}</span> <a href="/policies/versions/{{.ID}}/report">{{t "pol.report"}}</a></li>
+{{end}}
+</ul>
+</section>
+
+{{if .Data.Archived}}<p class="notice">{{t "pol.archived"}}</p>{{else}}
+<section aria-labelledby="h-next">
+<h2 id="h-next">{{t "pol.new_version"}}</h2>
+<p class="hint">{{t "pol.new_version_why"}}</p>
+{{template "policy_form" .Data.Form}}
+</section>
+
+<section aria-labelledby="h-archive">
+<h2 id="h-archive">{{t "pol.archive"}}</h2>
+<p class="hint">{{t "pol.archive_why"}}</p>
+<form method="post" action="/policies/manage/{{.Data.ID}}/archive" class="inline">
+{{template "csrf" .}}
+<button type="submit">{{t "pol.archive"}}</button>
+</form>
+</section>
+{{end}}
+{{end}}

@@ -54,6 +54,8 @@ var Catalogue = []string{
 	// Reminders and attention items (specs/060-reminders).
 	"invoice.overdue.v1", "contract.declined.v1", "expense.submitted.v1", "expense.decided.v1", "timesheet.submitted.v1", "timesheet.decided.v1",
 	"work.issue.p0.v1", "timeoff.requested.v1", "timeoff.decided.v1",
+	// Company policies (specs/084-policies).
+	"policy.ack_requested.v1", "policy.ack_overdue.v1",
 }
 
 var typeRe = regexp.MustCompile(`^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)+\.v[1-9][0-9]*$`)

@@ -40,6 +40,8 @@ var peopleEvents = map[string][]byte{
 	"timeoff.requested.v1":        events.TimeOffRequestedV1,
 	"timeoff.decided.v1":          events.TimeOffDecidedV1,
 	"timeoff.cancelled.v1":        events.TimeOffCancelledV1,
+	"policy.ack_requested.v1":     events.PolicyAckRequestedV1,
+	"policy.ack_overdue.v1":       events.PolicyAckOverdueV1,
 }
 
 func TestPeopleManifest(t *testing.T) {
@@ -352,6 +354,17 @@ func TestServiceEventsMatchSchemas(t *testing.T) {
 		_, err = s.ChangeStatus(ctx, hr, rep.ID, st, "", "")
 		must(err)
 	}
+	// company policies: one for everyone, acknowledged late by nobody yet
+	acct, err := s.CreatePerson(ctx, hr, people.PersonInput{Kind: "employee", Status: people.StActive, GivenName: "Pat", FamilyName: "Example", SSOSubject: "user:pat"})
+	must(err)
+	_, err = s.CreatePolicy(ctx, hr, people.PolicyInput{Title: "Handbook", Body: "Be kind.", Everyone: true})
+	must(err)
+	if acct.ID == "" {
+		t.Fatal("no person")
+	}
+	clock = clock.AddDate(0, 0, 30)
+	_, err = s.SweepPolicies(ctx)
+	must(err)
 	// Erasure also purges the person's review and leave events from the outbox, so read them first.
 	before, err := s.AllEvents(ctx)
 	must(err)

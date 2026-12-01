@@ -2340,6 +2340,264 @@ paths:
           "$ref": "#/components/responses/Forbidden"
         "401":
           "$ref": "#/components/responses/Unauthenticated"
+  "/v1/policies":
+    get:
+      summary: "Every policy with its completion"
+      description: "Who: hr or admin (people.policies.admin)."
+      tags:
+        - "policies"
+      responses:
+        "200":
+          description: "ok"
+          content:
+            "application/json":
+              schema:
+                type: "object"
+                properties:
+                  items:
+                    type: "array"
+                    items:
+                      "$ref": "#/components/schemas/PolicySummary"
+        "401":
+          "$ref": "#/components/responses/Unauthenticated"
+        "403":
+          "$ref": "#/components/responses/Forbidden"
+    post:
+      summary: "Publish a new policy"
+      description: "Who: hr or admin (people.policies.admin)."
+      tags:
+        - "policies"
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              "$ref": "#/components/schemas/PolicyInput"
+      responses:
+        "201":
+          description: "ok"
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/PolicyVersion"
+        "400":
+          description: "invalid"
+        "401":
+          "$ref": "#/components/responses/Unauthenticated"
+        "403":
+          "$ref": "#/components/responses/Forbidden"
+  "/v1/policies/mine":
+    get:
+      summary: "What the caller is asked to acknowledge and has acknowledged"
+      description: "Who: a person, for their own."
+      tags:
+        - "policies"
+      responses:
+        "200":
+          description: "ok"
+          content:
+            "application/json":
+              schema:
+                type: "object"
+                properties:
+                  items:
+                    type: "array"
+                    items:
+                      "$ref": "#/components/schemas/MyPolicy"
+        "401":
+          "$ref": "#/components/responses/Unauthenticated"
+        "403":
+          "$ref": "#/components/responses/Forbidden"
+  "/v1/policies/overdue":
+    get:
+      summary: "Late acknowledgements"
+      description: "Who: hr or admin (people.policies.admin). Audited."
+      tags:
+        - "policies"
+      responses:
+        "200":
+          description: "ok"
+          content:
+            "application/json":
+              schema:
+                type: "object"
+                properties:
+                  items:
+                    type: "array"
+                    items:
+                      "$ref": "#/components/schemas/PolicyOverdue"
+        "401":
+          "$ref": "#/components/responses/Unauthenticated"
+        "403":
+          "$ref": "#/components/responses/Forbidden"
+  "/v1/policies/{id}/versions":
+    get:
+      summary: "Versions of a policy, newest first"
+      description: "Who: hr or admin (people.policies.admin)."
+      tags:
+        - "policies"
+      parameters:
+        - name: "id"
+          in: "path"
+          required: true
+          schema:
+            type: "string"
+      responses:
+        "200":
+          description: "ok"
+          content:
+            "application/json":
+              schema:
+                type: "object"
+                properties:
+                  items:
+                    type: "array"
+                    items:
+                      "$ref": "#/components/schemas/PolicyVersion"
+        "401":
+          "$ref": "#/components/responses/Unauthenticated"
+        "403":
+          "$ref": "#/components/responses/Forbidden"
+        "404":
+          "$ref": "#/components/responses/NotFound"
+    post:
+      summary: "Publish the next version; everyone in its audience is asked again"
+      description: "Who: hr or admin (people.policies.admin). base_version names the version it replaces."
+      tags:
+        - "policies"
+      parameters:
+        - name: "id"
+          in: "path"
+          required: true
+          schema:
+            type: "string"
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              "$ref": "#/components/schemas/PolicyInput"
+      responses:
+        "201":
+          description: "ok"
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/PolicyVersion"
+        "400":
+          description: "invalid"
+        "401":
+          "$ref": "#/components/responses/Unauthenticated"
+        "403":
+          "$ref": "#/components/responses/Forbidden"
+        "404":
+          "$ref": "#/components/responses/NotFound"
+        "409":
+          description: "conflict"
+  "/v1/policies/{id}/archive":
+    post:
+      summary: "Withdraw a policy; acknowledgements are kept"
+      description: "Who: hr or admin (people.policies.admin)."
+      tags:
+        - "policies"
+      parameters:
+        - name: "id"
+          in: "path"
+          required: true
+          schema:
+            type: "string"
+      responses:
+        "204":
+          description: "ok"
+        "401":
+          "$ref": "#/components/responses/Unauthenticated"
+        "403":
+          "$ref": "#/components/responses/Forbidden"
+        "404":
+          "$ref": "#/components/responses/NotFound"
+  "/v1/policy-versions/{id}":
+    get:
+      summary: "The text of a version"
+      description: "Who: the people it is asked of or who acknowledged it, hr and admin; everyone else gets 404."
+      tags:
+        - "policies"
+      parameters:
+        - name: "id"
+          in: "path"
+          required: true
+          schema:
+            type: "string"
+      responses:
+        "200":
+          description: "ok"
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/PolicyVersion"
+        "401":
+          "$ref": "#/components/responses/Unauthenticated"
+        "404":
+          "$ref": "#/components/responses/NotFound"
+  "/v1/policy-versions/{id}/acknowledge":
+    post:
+      summary: "Acknowledge a version"
+      description: "Who: a person asked to, for themselves only; nobody acknowledges for another. Idempotent. 409 when the hash differs or a newer version was published."
+      tags:
+        - "policies"
+      parameters:
+        - name: "id"
+          in: "path"
+          required: true
+          schema:
+            type: "string"
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              "$ref": "#/components/schemas/PolicyAckIn"
+      responses:
+        "200":
+          description: "ok"
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/PolicyAck"
+        "400":
+          description: "invalid"
+        "401":
+          "$ref": "#/components/responses/Unauthenticated"
+        "403":
+          "$ref": "#/components/responses/Forbidden"
+        "404":
+          "$ref": "#/components/responses/NotFound"
+        "409":
+          description: "conflict"
+  "/v1/policy-versions/{id}/report":
+    get:
+      summary: "Completion and evidence of a version"
+      description: "Who: hr or admin (people.policies.admin). Audited."
+      tags:
+        - "policies"
+      parameters:
+        - name: "id"
+          in: "path"
+          required: true
+          schema:
+            type: "string"
+      responses:
+        "200":
+          description: "ok"
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/PolicyReport"
+        "401":
+          "$ref": "#/components/responses/Unauthenticated"
+        "403":
+          "$ref": "#/components/responses/Forbidden"
+        "404":
+          "$ref": "#/components/responses/NotFound"
 components:
   securitySchemes:
     bearer:
@@ -3218,3 +3476,95 @@ components:
       type: "object"
       properties:
         entries: { type: "integer" }
+    PolicyInput:
+      type: "object"
+      required: ["title", "body"]
+      description: "Either everyone, or at least one team or department."
+      properties:
+        title: { type: "string", maxLength: 200 }
+        body: { type: "string", description: "plain text, at most 60000 bytes" }
+        everyone: { type: "boolean" }
+        team_ids: { type: "array", items: { type: "string" } }
+        department_ids: { type: "array", items: { type: "string" } }
+        due_days: { type: "integer", minimum: 0, maximum: 365 }
+        base_version: { type: "integer", description: "required for a new version: the newest one" }
+    PolicyVersion:
+      type: "object"
+      properties:
+        id: { type: "string" }
+        policy_id: { type: "string" }
+        version: { type: "integer" }
+        title: { type: "string" }
+        body: { type: "string" }
+        sha256: { type: "string", description: "SHA-256 of the title, a newline and the body" }
+        everyone: { type: "boolean" }
+        team_ids: { type: "array", items: { type: "string" } }
+        department_ids: { type: "array", items: { type: "string" } }
+        due_days: { type: "integer" }
+        published_at: { type: "string" }
+        current: { type: "boolean" }
+        archived: { type: "boolean" }
+        my_status: { enum: ["pending", "overdue", "acknowledged"] }
+        my_due_date: { type: "string" }
+        my_acknowledged_at: { type: "string" }
+    PolicySummary:
+      type: "object"
+      properties:
+        policy_id: { type: "string" }
+        version_id: { type: "string" }
+        version: { type: "integer" }
+        title: { type: "string" }
+        archived: { type: "boolean" }
+        required: { type: "integer" }
+        acknowledged: { type: "integer" }
+        overdue: { type: "integer" }
+    MyPolicy:
+      type: "object"
+      properties:
+        policy_id: { type: "string" }
+        version_id: { type: "string" }
+        version: { type: "integer" }
+        title: { type: "string" }
+        status: { enum: ["pending", "overdue", "acknowledged"] }
+        due_date: { type: "string" }
+        acknowledged_at: { type: "string" }
+    PolicyAckIn:
+      type: "object"
+      required: ["sha256"]
+      properties:
+        sha256: { type: "string", description: "the hash of the text the person read" }
+    PolicyAck:
+      type: "object"
+      properties:
+        id: { type: "string" }
+        version_id: { type: "string" }
+        person_id: { type: "string" }
+        sha256: { type: "string" }
+        acknowledged_at: { type: "string" }
+    PolicyReport:
+      type: "object"
+      properties:
+        version: { "$ref": "#/components/schemas/PolicyVersion" }
+        required: { type: "integer" }
+        acknowledged: { type: "integer" }
+        overdue: { type: "integer" }
+        content_intact: { type: "boolean" }
+        people:
+          type: "array"
+          items:
+            type: "object"
+            properties:
+              person_id: { type: "string" }
+              status: { enum: ["pending", "overdue", "acknowledged"] }
+              due_date: { type: "string" }
+              acknowledged_at: { type: "string" }
+              sha256: { type: "string" }
+              required: { type: "boolean" }
+    PolicyOverdue:
+      type: "object"
+      properties:
+        policy_id: { type: "string" }
+        version_id: { type: "string" }
+        title: { type: "string" }
+        person_id: { type: "string" }
+        due_date: { type: "string" }

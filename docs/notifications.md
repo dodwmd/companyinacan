@@ -63,6 +63,8 @@ in the admin UI under access. Each type has its own preference per channel.
 | `application.received` | a job application arrived | the job's hiring manager (if an account), `jobs:recruiter` |
 | `work.issue.p0` (urgent) | an unresolved issue became P0, or a P0 changed hands | the assignee, `work:manager` |
 | `entity.filing.due` | a filing reached a reminder point | `entity:secretary` |
+| `policy.ack_requested` | a company policy version is to be acknowledged ([specs/084](../specs/084-policies/spec.md)) | that person |
+| `policy.ack_overdue` | its due date passed without an acknowledgement (once) | that person |
 | `lead.created` | a website form lead (forms) | `forms:sales` |
 
 **Approvals.** Timesheets, expenses, purchase orders and time off have no reminder rules of their own:

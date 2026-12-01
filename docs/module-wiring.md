@@ -155,6 +155,7 @@ the admin UI preview) lists them as "newly allowed" first.
 | `people` | `retention.performance-goals` | `config.retention.performance-goals` | approval: data of this class is deleted sooner |
 | `people` | `retention.performance-reviews` | `config.retention.performance-reviews` | approval: data of this class is deleted sooner |
 | `people` | `retention.people-timeoff` | `config.retention.people-timeoff` | approval: data of this class is deleted sooner |
+| `people` | `retention.people-policy-acks` | `config.retention.people-policy-acks` | approval: data of this class is deleted sooner |
 | `people` | `reviews.min_responses` | `config.reviews.min_responses` | approval: fewer answers hide who gave feedback |
 | `people` | `ui.idle_minutes` | `config.ui.idle_minutes` | approval: idle web sessions stay signed in longer |
 | `people` | `ui.absolute_hours` | `config.ui.absolute_hours` | approval: web sessions last longer |

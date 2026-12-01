@@ -8,8 +8,10 @@
 schema: 1
 id: people
 name: People and performance
-description: Directory (people records, org chart, employment status with effective dating, onboarding and offboarding checklists), performance (1:1s with shared and private notes, goals and key results, review cycles with self, manager and anonymous peer feedback, calibration and approved release) and time off (leave types and accruals as data, balances ledger, requests approved by the manager, holiday calendars, team calendar showing only out). Per-field access control by role, audited sensitive reads, encrypted sensitive fields, retention, legal hold and erasure tombstones. Not payroll, and not legal or HR advice.
+description: Directory (people records, org chart, employment status with effective dating, onboarding and offboarding checklists), performance (1:1s with shared and private notes, goals and key results, review cycles with self, manager and anonymous peer feedback, calibration and approved release) and time off (leave types and accruals as data, balances ledger, requests approved by the manager, holiday calendars, team calendar showing only out) and company policies (versioned, acknowledged by everyone or named teams and departments, with completion and overdue views). Per-field access control by role, audited sensitive reads, encrypted sensitive fields, retention, legal hold and erasure tombstones. Not payroll, and not legal or HR advice.
 category: people
+# 0.9.0: company policies with acknowledgement (specs/084-policies); new permissions, events and
+# notification rules, so the upgrade waits for the operator's approval (docs/releasing.md).
 # 0.8.0: canpat_ tokens never go to external introspection.
 # 0.7.0: default offboarding checklist; default templates give way to a company's own (specs/079-hire-leave).
 # 0.6.0: 1:1 action items can become work issues (specs/072-oneonone-action-issues).
@@ -17,7 +19,7 @@ category: people
 # upgrade waits for the operator's approval (docs/releasing.md).
 # 0.4.0: time off reminder events and notification rules (specs/060-reminders).
 # 0.3.0: the manager role gained people.team.manage. The new version makes `apply` record the manifest again.
-version: 0.8.0
+version: 0.9.0
 # experimental: unit-, contract- and race-tested, and the chart installs through can-core's installer
 # in unit tests (specs/016-module-wiring); not yet exercised on a cluster, no portal or admin UI.
 # can-core generates the API token and the keyring, introspects personal access tokens and delivers
@@ -37,7 +39,7 @@ runtime:
     service: people-api
     port: 8081
     exact: [/, /manifest.webmanifest]
-    prefixes: [/actions, /feedback, /goals, /key-results, /login, /logout, /me, /meetings, /nominations, /oneonones, /org, /people, /reviews, /static, /tasks, /team, /timeoff]
+    prefixes: [/actions, /feedback, /goals, /key-results, /login, /logout, /me, /meetings, /nominations, /oneonones, /org, /people, /policies, /reviews, /static, /tasks, /team, /timeoff]
     config:
       trust_proxy: true # the API: failed tokens count per client, not per ingress pod
       ui: { enabled: true, trust_proxy: true }
@@ -75,25 +77,32 @@ publishes:
   - { event: timeoff.cancelled.v1, schema: ./events/timeoff.cancelled.v1.json }
   - { event: timeoff.requested.v1, schema: ./events/timeoff.requested.v1.json }
   - { event: timeoff.decided.v1, schema: ./events/timeoff.decided.v1.json }
+  # policy.* name the account to remind (can-core's notification rules below); ids only otherwise.
+  - { event: policy.ack_requested.v1, schema: ./events/policy.ack_requested.v1.json }
+  - { event: policy.ack_overdue.v1, schema: ./events/policy.ack_overdue.v1.json }
 # No notification rules for time off: can-core's approval engine tells the approver and the requester.
 # The hire hand-off from jobs starts a person in onboarding (core/people/hire.go); approval.decided.v1
 # brings back the engine's decision on a time off request.
 subscribes:
   - { event: approval.decided.v1, service: people-api, port: 8081, webhook: /v1/can/events }
   - { event: candidate.hired.v1, service: people-api, port: 8081, webhook: /v1/can/events }
+# Company policies (specs/084-policies): the person asked is told once, and once more when overdue.
+notifications:
+  - { event: policy.ack_requested.v1, recipients: ["field:account"] }
+  - { event: policy.ack_overdue.v1, recipients: ["field:account"] }
 # Coarse permissions gate the capability verbs; the finer rules (self, manager chain, HR, admin, per field)
 # are enforced inside the service by one policy layer (core/people/policy.go).
 # Reviews and time off use distinctive, non-colliding names (people.reviews.*, people.timeoff.*).
 permissions: [people.read, people.write, people.sensitive-read, people.sensitive-write, people.admin, performance.read, performance.write,
   people.reviews.read, people.reviews.write, people.reviews.admin, people.timeoff.read, people.timeoff.write, people.timeoff.approve, people.timeoff.admin,
-  people.team.manage]
+  people.team.manage, people.policies.read, people.policies.ack, people.policies.admin]
 # people.team.manage marks the manager role for personal access tokens and launch sessions: no other role may
 # carry it, so a subset of somebody else's permissions can never look like a manager (core/people/canauth.go).
 roles:
-  employee: [people.read, people.sensitive-read, people.sensitive-write, performance.read, performance.write, people.reviews.read, people.reviews.write, people.timeoff.read, people.timeoff.write]
-  manager: [people.read, performance.read, performance.write, people.reviews.read, people.reviews.write, people.timeoff.read, people.timeoff.approve, people.team.manage]
-  hr: [people.read, people.write, people.sensitive-read, people.sensitive-write, people.admin, people.reviews.read, people.reviews.admin, people.timeoff.read, people.timeoff.approve, people.timeoff.admin]
-  admin: [people.read, people.write, people.sensitive-read, people.sensitive-write, people.admin, people.reviews.read, people.reviews.admin, people.timeoff.read, people.timeoff.approve, people.timeoff.admin]
+  employee: [people.read, people.sensitive-read, people.sensitive-write, performance.read, performance.write, people.reviews.read, people.reviews.write, people.timeoff.read, people.timeoff.write, people.policies.read, people.policies.ack]
+  manager: [people.read, performance.read, performance.write, people.reviews.read, people.reviews.write, people.timeoff.read, people.timeoff.approve, people.team.manage, people.policies.read, people.policies.ack]
+  hr: [people.read, people.write, people.sensitive-read, people.sensitive-write, people.admin, people.reviews.read, people.reviews.admin, people.timeoff.read, people.timeoff.approve, people.timeoff.admin, people.policies.read, people.policies.ack, people.policies.admin]
+  admin: [people.read, people.write, people.sensitive-read, people.sensitive-write, people.admin, people.reviews.read, people.reviews.admin, people.timeoff.read, people.timeoff.approve, people.timeoff.admin, people.policies.read, people.policies.ack, people.policies.admin]
 # Approval types this module registers with can-core's approval engine (E11a). `timeoff` is decided there
 # when the service runs with can-core: by the requester's manager (this module names them), else by HR or
 # the owners. The service applies its own separation-of-duties check on top of the engine's.
@@ -120,6 +129,9 @@ data_classes:
   # Leave requests and the balances ledger. Sick and parental leave can reveal health or family
   # circumstances: the class is sensitive, notes are sealed, and colleagues only ever see "out".
   - { class: people-timeoff, retention: 7y, sensitivity: sensitive }
+  # Who acknowledged which version of a company policy, and when. The policy texts themselves are
+  # company documents, not personal data, and are kept.
+  - { class: people-policy-acks, retention: 7y, sensitivity: standard }
 settings_schema: ./settings.schema.json
 # `can-people backup` and `restore`, run by can-core in this module's own image (specs/043-module-backup-hooks).
 hooks:

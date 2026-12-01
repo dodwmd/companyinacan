@@ -32,6 +32,8 @@ const (
 	EventTimeOffCancelled    = "timeoff.cancelled.v1"
 	EventTimeOffRequested    = "timeoff.requested.v1"
 	EventTimeOffDecided      = "timeoff.decided.v1"
+	EventPolicyAckRequested  = "policy.ack_requested.v1"
+	EventPolicyAckOverdue    = "policy.ack_overdue.v1"
 	eventSource              = "people"
 	maxDeliveryAttempts      = 8
 	// can-core refuses events until it has recorded the manifest that declares them (a module may

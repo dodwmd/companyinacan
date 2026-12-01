@@ -88,6 +88,8 @@ dl.facts { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0; }
 dl.facts dt { color: var(--muted); font-size: .9rem; margin-top: .5rem; }
 dl.facts dd { margin: 0; }
 
+.hash { font-family: ui-monospace, monospace; font-size: .85rem; overflow-wrap: anywhere; }
+
 .scroll { overflow-x: auto; }
 table { border-collapse: collapse; width: 100%; }
 caption { text-align: left; font-weight: 600; padding: .5rem 0; }
