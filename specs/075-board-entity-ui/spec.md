@@ -5,6 +5,9 @@
 **Status**: unit, contract and session-conformance tested, with a headless Chrome test against an in-process
 server. Not in the Compose stack, not run on a cluster, behind TLS, on a real phone or with a screen reader.
 
+**Later**: [specs/077](../077-board-directory-link/spec.md) adds the directory link and the `entity.officer` and
+`entity.director` permissions, which lifts the first two limits under "What the UI cannot do" below.
+
 ## Problem
 
 `core/board` records companies, registers, filing deadlines, boards, meetings, resolutions and minutes, but only

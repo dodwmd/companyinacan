@@ -120,7 +120,7 @@ func (u *UI) shareClassAdd(c *uiCtx) error {
 // ---- statutory registers -------------------------------------------------------------------
 
 type registerData struct {
-	Unlinked              bool // the sign-in names no person, as no can-core one does
+	Unlinked              bool // the sign-in names no person
 	Entity                *LegalEntity
 	Caps                  EntityCaps
 	View                  *RegisterView
@@ -133,7 +133,7 @@ type registerData struct {
 }
 
 func (u *UI) register(c *uiCtx) error {
-	d := registerData{Today: u.Svc.today(), Unlinked: c.a.PersonID == ""}
+	d := registerData{Today: u.Svc.today(), Unlinked: c.a.PersonID == "" && !c.a.NeedPerson}
 	var err error
 	if d.Entity, err = u.Svc.GetLegalEntity(c.ctx(), c.a, c.id()); err != nil {
 		return err

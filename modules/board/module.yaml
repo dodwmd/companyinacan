@@ -13,12 +13,14 @@ description: Boards and committees, meetings, agendas, board packs, quorum and r
 category: governance
 # 0.2.0: the shared can-board image publishes events through can-core (specs/060-reminders).
 # 0.3.0: the web UI (specs/075-board-entity-ui).
-version: 0.3.0
+# 0.4.0: the directory link (specs/077-board-directory-link).
+version: 0.4.0
 # experimental: unit-, contract- and race-tested offline. The chart installs through can-core, which
 # generates the keyring and tokens (CI only waits for Ready on k3d). A server-rendered web UI
 # (specs/075-board-entity-ui) ships in the same binary, off by default (ui.enabled), routed only with
-# expose.ui, tested in-process and not on a cluster. A can-core sign-in names no directory person, so voting
-# and approving minutes are not reachable with it; audit viewers cannot sign in. Token introspection, events and the equity approval seam
+# expose.ui, tested in-process and not on a cluster. A can-core sign-in names a directory person, and can then
+# vote and approve, only with settings identity: directory (specs/077-board-directory-link, unit tests only); audit
+# viewers cannot sign in. Token introspection, events and the equity approval seam
 # are not wired, and `entity` runs as a separate instance. See modules/board/README.md.
 status: experimental
 provider:
@@ -49,6 +51,10 @@ resources:
 provides:
   - { capability: board, schema: board.v1, service: board-api, port: 8082 }
   - { capability: resolutions, schema: resolutions.v1, service: board-api, port: 8082 }
+# Only with company.yaml modules.board.settings.identity: directory (and the people module enabled) does
+# can-core connect board to the directory, with the read-only identity lookup credential
+# (specs/077-board-directory-link).
+consumes: [directory]
 publishes:
   # ids, dates and the result only: never titles, text, votes or minutes
   - { event: board.meeting.scheduled.v1, schema: ./events/board.meeting.scheduled.v1.json }

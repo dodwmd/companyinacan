@@ -99,6 +99,12 @@ type Actor struct {
 	Subject  string
 	Roles    []string
 	PersonID string
+	// CanCore: the credential is a can-core personal access token or launch ticket.
+	CanCore bool
+	// NeedPerson: a directory is configured, so the actions of needsPerson need a linked caller.
+	NeedPerson bool
+	// DirectoryDown: the directory could not say who the caller is.
+	DirectoryDown bool
 }
 
 // Principal is an authenticated caller as the Authenticator reports it.
@@ -106,6 +112,24 @@ type Principal struct {
 	Subject  string
 	Roles    []string
 	PersonID string
+	CanCore  bool // from a can-core personal access token or launch ticket
+	Service  bool // a service account: no person, whatever the directory says
+}
+
+// needsPerson are the actions whose separation of duties rests on knowing which person the caller
+// is: voting and approving, and recording what somebody else must later approve or attest. With a
+// directory they need a linked caller (specs/077-board-directory-link).
+var needsPerson = map[Action]bool{ActVoteCast: true, ActMinutesApprove: true, ActRegisterAttest: true,
+	ActMinutesDraft: true, ActRegisterWrite: true, ActResolutionDraft: true}
+
+// unidentified reports whether act is refused to the actor for want of a person. Without a
+// directory, a can-core credential names none, so it may not attest: nothing could tell that the
+// entry names the person attesting it. Voting and approving need a person in any case.
+func (a Actor) unidentified(act Action) bool {
+	if a.PersonID != "" {
+		return false
+	}
+	return (a.NeedPerson && needsPerson[act]) || (a.CanCore && act == ActRegisterAttest)
 }
 
 func (a Actor) has(role string) bool {
@@ -134,7 +158,7 @@ func (a Actor) sec() bool         { return a.has(RoleSecretary) }
 
 // Decide answers whether the actor may perform the action given the facts.
 func Decide(a Actor, act Action, f Fact) bool {
-	if !a.known() {
+	if !a.known() || a.unidentified(act) {
 		return false
 	}
 	switch act {

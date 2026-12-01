@@ -91,6 +91,10 @@ func (a *API) fail(w http.ResponseWriter, err error) {
 	switch {
 	case errors.As(err, &inv):
 		writeJSON(w, http.StatusBadRequest, apiError{"invalid", inv.Msg})
+	case errors.Is(err, ErrIdentityUnavailable):
+		writeJSON(w, http.StatusServiceUnavailable, apiError{"directory_unavailable", ErrIdentityUnavailable.Error()})
+	case errors.Is(err, ErrIdentityRequired):
+		writeJSON(w, http.StatusForbidden, apiError{"identity_required", ErrIdentityRequired.Error()})
 	case errors.Is(err, ErrNotFound):
 		writeJSON(w, http.StatusNotFound, apiError{"not_found", "not found"})
 	case errors.Is(err, ErrSeparation):

@@ -22,7 +22,7 @@ that declares a sensitive class.
 |---|---|
 | Listener | `:8082`, ClusterIP (the capabilities); the web UI's paths are routed only with `expose.ui` |
 | Data | `/data/board.db` (SQLite, WAL), one persistent volume; sensitive columns sealed |
-| Secrets | `CAN_BOARD_API_TOKEN`, `CAN_BOARD_WEBHOOK_SECRET`, `CAN_BOARD_INTROSPECT_TOKEN`; encryption keyring file from a mounted Secret |
+| Secrets | `CAN_BOARD_API_TOKEN`, `CAN_BOARD_WEBHOOK_SECRET`, `CAN_BOARD_INTROSPECT_TOKEN`, `CAN_BOARD_DIRECTORY_TOKEN` (only with `identity: directory`; can-core supplies it); encryption keyring file from a mounted Secret |
 | Footprint | 20 MB requested, 64 MB limit; measured idle RSS 14.4 MiB: see `specs/029-board-entity/measurements.md` |
 | Data classes | `board-minutes` (legal), `board-resolutions` (legal), `board-packs` (7y), `board-private` (7y), `board-audit` (legal) |
 

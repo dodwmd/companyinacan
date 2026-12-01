@@ -189,6 +189,22 @@ func CompanyDoc(doc *config.Doc, modulesDir string) []problem.Problem {
 		}
 	}
 
+	for _, id := range config.BoardModules {
+		if _, ok := manifests[id]; !ok {
+			continue
+		}
+		identity, err := config.ReadBoardIdentity(c.Modules[id].Settings)
+		if err != nil {
+			add("semantic."+id+"-settings", "/modules/"+id+"/settings", "modules."+id+".settings."+err.Error())
+		}
+		_, people := manifests["people"]
+		primary := c.Primary["directory"]
+		if identity == config.IdentityDirectory && (!people || (primary != "" && primary != "people")) {
+			add("semantic."+id+"-directory", "/modules/"+id+"/settings/"+config.SettingIdentity,
+				id+" is set to identity: directory, which needs the people module enabled and providing the directory: enable people, or set modules."+id+".settings.identity: none")
+		}
+	}
+
 	settingWarnings(c, enabled, manifests, modulesDir, add, func() { ps[len(ps)-1].Severity = problem.Warning })
 
 	// unique subdomains

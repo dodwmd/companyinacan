@@ -84,16 +84,23 @@ func Main(args []string, getenv func(string) string, stdout, stderr io.Writer) i
 		fmt.Fprintf(stderr, "secrets: %v\n", err)
 		return 2
 	}
-	svc, err := Open(cfg.DBPath, Options{Keyring: kr, Retention: rules})
+	opt := Options{Keyring: kr, Retention: rules}
+	if cfg.Directory.URL != "" {
+		opt.Directory = &HTTPDirectory{BaseURL: cfg.Directory.URL, Token: sec.DirectoryToken}
+	}
+	svc, err := Open(cfg.DBPath, opt)
 	if err != nil {
 		fmt.Fprintf(stderr, "start: %v\n", err)
 		return 2
 	}
 	defer func() { _ = svc.Close() }()
+	if cfg.Directory.URL == "" {
+		log.Warn("no people directory: a can-core sign-in names no person, so nobody can vote, approve minutes or attest with one; see modules.<module>.settings.identity: directory in company.yaml (docs/board.md)")
+	}
 
 	st := &StaticTokens{}
-	st.Add(sec.APIToken, Principal{Subject: "svc-can-core", Roles: []string{RoleIntegration}})
-	st.Add(sec.AdminToken, Principal{Subject: "svc-can-core-admin", Roles: []string{RoleAdmin}})
+	st.Add(sec.APIToken, Principal{Subject: "svc-can-core", Roles: []string{RoleIntegration}, Service: true})
+	st.Add(sec.AdminToken, Principal{Subject: "svc-can-core-admin", Roles: []string{RoleAdmin}, Service: true})
 	auth := MultiAuth{st}
 	if cfg.Introspect.URL != "" {
 		auth = append(auth, &IntrospectAuthenticator{URL: cfg.Introspect.URL, Token: sec.IntrospectToken})

@@ -11,10 +11,12 @@ category: operations
 # job builds the image and installs work through can-core (see docs/module-wiring.md for what that
 # proves). `can validate` warns so it is not offered as enable-ready until that is checked.
 status: experimental
+# 0.5.0: hears from people who left, to list their open issues (specs/079-hire-leave); the upgrade is
+# held for the operator's approval (new events received).
 # 0.4.0: issues made from 1:1 action items (specs/072-oneonone-action-issues).
 # 0.3.0: work.issue.priority_changed.v1, project and manager views (specs/065-work-manager). 0.2.0 was the
 # reminders change (specs/060-reminders). The new version makes `apply` record the manifest again.
-version: 0.4.0
+version: 0.5.0
 provider:
   type: inhouse
   name: can-work
@@ -58,6 +60,12 @@ publishes:
 # A P0 reaches its assignee and the managers, e-mail without waiting for quiet hours to end.
 notifications:
   - { event: work.issue.p0.v1, recipients: ["field:assignee", "role:manager"], urgent: true }
+# From the people module, when it is enabled (specs/079-hire-leave): who left, so that the open issues
+# still assigned to them can be listed for an administrator, and who was erased, to forget that.
+# Without the people module nothing is delivered and the list stays empty.
+subscribes:
+  - { event: person.offboarded.v1, service: work, port: 8080, webhook: /v1/can/events }
+  - { event: person.erased.v1, service: work, port: 8080, webhook: /v1/can/events }
 permissions: [work.read, work.write, work.admin]
 roles:
   member: [work.read, work.write]
@@ -74,6 +82,9 @@ data_classes:
   # whatever texts mention. Erasing a person replaces the
   # identifier with a pseudonym (POST /v1/people/erase), writes a tombstone of this class
   # (GET /v1/erasures) and is replayed by a restore with `can-work purge`.
+  # Also in this class: for people the people module reports as left (specs/079-hire-leave), the
+  # directory's opaque id, hashes of the account and the date. Emptied when the person is erased there
+  # or here, and gone after the same period.
   - { class: work-issue, retention: 5y, sensitivity: standard }
   # Admin actions (token and project changes). Never holds secrets.
   - { class: work-audit, retention: 7y, sensitivity: standard }

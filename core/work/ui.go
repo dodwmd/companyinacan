@@ -87,6 +87,8 @@ func (u *webUI) routes() []uiRoute {
 		{UIRoute{"GET", "/ui/team/workload", true, r}, u.workloadPage},
 		{UIRoute{"GET", "/ui/team/ageing", true, r}, u.ageingPage},
 		{UIRoute{"GET", "/ui/team/stale", true, r}, u.stalePage},
+		{UIRoute{"GET", "/ui/team/leavers", true, adm}, u.leaversPage},
+		{UIRoute{"POST", "/ui/team/leavers/dismiss", true, adm}, u.leaverDismiss},
 		{UIRoute{"GET", "/ui/filters", true, r}, u.filtersPage},
 		{UIRoute{"GET", "/ui/filters/{filter}", true, r}, u.filterPage},
 		{UIRoute{"POST", "/ui/filters", true, w}, u.filterCreate},
@@ -371,6 +373,7 @@ type uiBase struct {
 	TeamTab                        string // set on the manager views
 	CanWrite, CanAdmin             bool
 	CanCreateProject               bool
+	LeaversTab                     bool // admins of a tracker that hears who left
 	Nav                            []uiNav
 	D                              any
 }
@@ -381,6 +384,7 @@ func (c *uiCtx) base(title, current string) *uiBase {
 		b.User, b.CSRF, b.CanWrite = c.p.Subject, c.sess.CSRF, c.p.Can(PermWrite)
 		b.CanAdmin = c.p.Can(PermAdmin)
 		b.CanCreateProject = b.CanAdmin && c.p.Unscoped()
+		b.LeaversTab = b.CanAdmin && c.u.a.canEvents != nil
 		if c.sess.SSO() { // a launch-ticket session shows the person's name, not their account id
 			if n := c.u.sessions.Name(c.sess); n != "" {
 				b.User = n
