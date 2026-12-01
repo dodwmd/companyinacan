@@ -84,4 +84,4 @@ Chrome itself is not distributed: CI uses the one on the GitHub runner.
 - Firefox and WebKit.
 - https: `Secure` cookies, the `__Secure-` prefix and separate host names per module.
 - Public invoice links and payment, OIDC sign-in, the setup wizard's apply step.
-- board and entity have no web UI. equity's (`specs/066-equity-ui`) is covered since E17g.
+- board and entity had no web UI (**later:** specs/075; its browser test runs against an in-process server, not compose). equity's (`specs/066-equity-ui`) is covered since E17g.

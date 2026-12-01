@@ -98,9 +98,9 @@ Read these caveats first; they are the honest state of this path:
   `modules:` in `company.yaml` and run `make up` with `IMAGES_FROM=build/images` again. No image is published yet, and
   no business module has run on a real server ([status.md](status.md)).
 - **Set who is emailed about messages.** `can init` puts a contact section on the site
-  ([site-contact.md](site-contact.md)) but cannot know your address or relay. The admin UI's Leads page has no
-  credential on an install, so read messages through the notification email (needs a relay, [email.md](email.md))
-  or the forms API.
+  ([site-contact.md](site-contact.md)) but cannot know your address or relay. Read messages through the notification email
+  (needs a relay, [email.md](email.md)), the forms API, or the admin UI's Leads page, which on an install reads the
+  forms token itself (tested with a fake cluster API only).
 - Backups are optional (`--backup-endpoint`, `--backup-bucket`, `--backup-credentials-file`, passed in `ARGS`) and
   print a recovery kit once. `can restore` runs on a new server and has been exercised on k3d only. `make up`
   installs `can` on the server (built from your checkout), which the backup needs to copy erasures to the bucket

@@ -528,12 +528,14 @@ In the Compose stack the UI is on at `http://equity.localhost:8080/` and, for Ap
 - No per-subject crypto-shredding: erasure pseudonymises and clears; backups keep older data until they expire.
 - Partial can-core wiring: personal access tokens are introspected when the `CAN_API_URL` variables are set
   (so far only exercised in the compose development stack); can-core generates the keyring and installs the
-  chart, but the approval engine adapter is not implemented and events do not go through can-core.
+  chart. In directory mode grants and exercises go to can-core's approvals inbox
+  ([specs/076](../specs/076-equity-approvals/spec.md)) and the directory's events list leavers
+  ([specs/080](../specs/080-equity-leavers/spec.md)); equity's own events do not go through can-core.
 - The vesting event only announces increases seen by a sweep and carries no amounts.
 - Fully diluted figures count approved grants from their approval date; convertibles are shown by the
   what-if model only, not in the cap table; the model is illustrative.
 - A for-cause termination forfeits everything unexercised; real plans differ. Acceleration is data plus
   recorded triggers.
-- No admin UI, no investor or employee portal, the `board` and `entity` modules are separate (E17b, `docs/board.md`, `docs/entity.md`), no
+- The web UI covers part of the API ([specs/066](../specs/066-equity-ui/spec.md)); no investor portal, the `board` and `entity` modules are separate (E17b, `docs/board.md`, `docs/entity.md`), no
   import of Captable files, no PDF export.
-- Not verified on a cluster; no load or soak measurements beyond the RAM figure in the module README.
+- Only installed on a test cluster (CI waits for Ready), not used there; no load or soak measurements beyond the RAM figure in the module README.

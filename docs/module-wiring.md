@@ -451,22 +451,22 @@ whole integration suite including the `work` install): can-core RSS 49.0 MiB, hi
 
 ## What is not done
 
-* **Approvals are partly wired**: jobs requisitions and finance invoices only. Finance timesheets,
-  expenses, purchase orders and voiding, and every other module's approvals, still use their own rule.
+* **Approvals are partly wired** (which types: [approvals.md](approvals.md)). Review releases, board resolutions,
+  manual journals and voiding still use each module's own rule.
 * Invalid token lookups from one module beyond 300 a minute are delayed 200 ms each; valid tokens never.
 * equity has its own authenticator: personal access tokens work, with the roles of [`equity.md`](equity.md).
 
 * **forms** is routed at `/_forms` by can-core ([`module-routing.md`](module-routing.md)) but has no
   durable event outbox: if can-core is down for the four attempts the lead is stored but the
   `lead.created.v1` event is dropped.
-* **finance** wires invoices only. Its public invoice link is routed only with
+* **finance**'s public invoice link is routed only with
   `expose.public: true` ([`module-routing.md`](module-routing.md)).
 * **people** does not fetch the new hire's name and contact details from the `ats` capability; HR
   completes the placeholder record.
 * **Manager and reporting-line facts** cannot ride on a personal access token (see the people mapping).
 * The forms definitions and several settings of the wrapped modules are not applied ([Settings](#settings)).
-* Image digests are placeholders until a release; the images other than `work` have never been built in CI
-  (`work` is built there with the base image digests of the day).
+* Image digests are placeholders until a release. CI builds the in-house images (`modules-k3d`, `make-up-e2e`) but
+  publishes none.
 * A failed rollout after a secret rotation is rolled back to the old pods, which keep the old values
   until the next successful enable; the Secret already holds the new ones.
 * Nothing here encrypts Kubernetes Secrets at rest or protects against someone with `kubectl` access to
