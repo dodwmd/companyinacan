@@ -3,6 +3,7 @@ package equity
 import (
 	"context"
 	"testing"
+	"time"
 )
 
 func TestSummaryCountsPendingGrantsAndVestingDue(t *testing.T) {
@@ -80,5 +81,23 @@ func TestSummarySaysWhetherTheGrantsAreThePersonsToApprove(t *testing.T) {
 	dir.down = true
 	if blocked(e.s, "user:unseen") {
 		t.Error("an unreachable directory hides the waiting grants")
+	}
+}
+
+// stuckDir answers only when the caller gives up.
+type stuckDir struct{ fakeDir }
+
+func (*stuckDir) PersonForSubject(ctx context.Context, _ string) (string, error) {
+	<-ctx.Done()
+	return "", ctx.Err()
+}
+
+// can-core gives a whole summary 2 seconds: a slow directory takes only a small part of them.
+func TestSummaryDoesNotWaitLongForTheDirectory(t *testing.T) {
+	e := newEnv(t, func(o *Options) { o.Directory = &stuckDir{} })
+	start := time.Now()
+	got, err := summaryBuilder(e.s)(context.Background(), "user:bea", []string{"equity.board", "equity.read", "equity.approve", "equity.sensitive-read", "equity.admin"})
+	if took := time.Since(start); err != nil || len(got) != 2 || got[0].Actionable != nil || took > 800*time.Millisecond {
+		t.Errorf("%+v %v after %s", got, err, took)
 	}
 }

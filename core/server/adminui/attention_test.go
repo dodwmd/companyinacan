@@ -26,6 +26,7 @@ import (
 	"github.com/dodwmd/companyinacan/core/server/overview"
 	"github.com/dodwmd/companyinacan/core/server/rbac"
 	"github.com/dodwmd/companyinacan/core/server/reconcile"
+	"github.com/dodwmd/companyinacan/core/server/registry"
 	"github.com/dodwmd/companyinacan/core/server/store"
 	"github.com/dodwmd/companyinacan/core/server/ticket"
 )
@@ -77,6 +78,7 @@ func troubled(t *testing.T) (*pui, int64) {
 	p.ui.Mod = &modmgr.Service{DB: p.db, Now: p.ui.Now, LastDump: func() (backup.DumpRun, error) {
 		return backup.DumpRun{RunID: "r", At: *p.now}, nil // failed
 	}}
+	p.ui.Mod.RecordReconcile(ctx, reconcile.Result{}, nil)
 	return p, dead
 }
 
@@ -145,6 +147,7 @@ func TestAttentionSaysNothingOnlyWhenEverythingWasRead(t *testing.T) {
 	p.ui.Email = p.mailService(t, p.db, "")
 	ran := backup.DumpRun{RunID: "r", At: *p.now, OK: true}
 	p.ui.Mod = &modmgr.Service{DB: p.db, Now: p.ui.Now, LastDump: func() (backup.DumpRun, error) { ran.At = *p.now; return ran, nil }}
+	p.ui.Mod.RecordReconcile(ctx, reconcile.Result{}, nil)
 	got := p.attentionOf(p.loginAs("alice"))
 	if !strings.Contains(got, "Nothing needs your attention") || strings.Contains(got, "may be incomplete") || !strings.Contains(got, "Not checked by this list") {
 		t.Errorf("a healthy installation:\n%s", got)
@@ -407,6 +410,19 @@ func TestAttentionEmailLinkReachesEveryRequeueableMessage(t *testing.T) {
 			break
 		}
 	}
+	// Sending one again from a later page goes back to that page.
+	first := p.do("GET", "/email?status=dead", nil, alice.with()...)
+	next := strings.ReplaceAll(older.FindStringSubmatch(first.body)[1], "&amp;", "&")
+	later := p.do("GET", next, nil, alice.with()...)
+	field := regexp.MustCompile(`name="after" value="([^"]+)"`).FindStringSubmatch(later.body)
+	if field == nil {
+		t.Fatalf("the form does not say which page it is on:\n%s", later.body)
+	}
+	id := form.FindStringSubmatch(later.body)[1]
+	back := p.do("POST", "/email/"+id+"/requeue", url.Values{"csrf": {alice.csrf}, "view": {"dead"}, "after": {field[1]}}, alice.with()...)
+	if want := next + "&flash=flash.email_requeued"; back.StatusCode != http.StatusSeeOther || !strings.EqualFold(back.Header.Get("Location"), want) {
+		t.Errorf("%d %s, want %s", back.StatusCode, back.Header.Get("Location"), want)
+	}
 	// Sending one again goes back to the view it was sent from.
 	r := p.do("POST", "/email/eml_old1000/requeue", url.Values{"csrf": {alice.csrf}, "view": {"dead"}}, alice.with()...)
 	if r.StatusCode != http.StatusSeeOther || r.Header.Get("Location") != "/email?status=dead&flash=flash.email_requeued" {
@@ -515,5 +531,111 @@ func TestAttentionDoesNotCallAFailedDisableAFailedInstall(t *testing.T) {
 	got := p.attentionOf(p.loginAs("alice"))
 	if !strings.Contains(got, "Module wiki") || strings.Contains(got, "install or upgrade") {
 		t.Errorf("a failed disable:\n%s", got)
+	}
+}
+
+// A failed upgrade of a running module is rolled back, and the next run, which only holds the retry,
+// succeeds: the module stays on the list until an upgrade does.
+func TestAttentionKeepsAFailedUpgradeThroughTheHeldRetry(t *testing.T) {
+	p := newPUI(t)
+	ctx := context.Background()
+	must(t, p.rb.Grant(ctx, "root", "user:alice", "operator", ""))
+	fk := reconcile.NewFakeInstaller()
+	rec := reconcile.New(p.db, registry.New(p.db, ""), p.audit, fk)
+	rec.Backoff = true
+	mod := &modmgr.Service{DB: p.db, Now: p.ui.Now, LastDump: func() (backup.DumpRun, error) { return backup.DumpRun{RunID: "r", At: *p.now, OK: true}, nil }}
+	apply := func(version string, permissions ...string) reconcile.Result {
+		t.Helper()
+		man := &config.Module{ID: "work", Version: version, Permissions: permissions}
+		res, err := rec.Apply(ctx, reconcile.Desired{Company: &config.Company{Name: "T", Modules: map[string]config.ModuleEntry{"work": {}}},
+			Manifests: map[string]*config.Module{"work": man}}, reconcile.Options{})
+		mod.RecordReconcile(ctx, res, err)
+		return res
+	}
+	alice := p.loginAs("alice")
+	listed := func(when string, want bool) {
+		t.Helper()
+		for _, m := range []*modmgr.Service{mod, nil} { // with module management, and without
+			p.ui.Mod = m
+			got := p.attentionOf(alice)
+			if strings.Contains(got, "Module work") != want || strings.Contains(got, "The last upgrade failed") != want {
+				t.Errorf("%s (module management %v):\n%s", when, m != nil, got)
+			}
+		}
+	}
+	// held applies the same failing upgrade again: nothing runs and the run records success.
+	held := func(version string, permissions ...string) {
+		t.Helper()
+		res := apply(version, permissions...)
+		h, err := mod.Status(ctx)
+		must(t, err)
+		if len(res.Held) != 1 || res.Held[0].Held != reconcile.HeldRetry || h.Reconcile == nil || !h.Reconcile.OK {
+			t.Fatalf("not a held retry: %+v %+v", res, h.Reconcile)
+		}
+	}
+	apply("1")
+	listed("installed", false)
+	// The installer fails and rolls back.
+	fk.FailEnable["work"] = errors.New("rollout timed out")
+	apply("2")
+	held("2")
+	listed("held after a rollback", true)
+	delete(fk.FailEnable, "work")
+	apply("1") // company.yaml reverted
+	listed("reverted", false)
+	// Refused before anything is installed.
+	apply("2", "platform.view")
+	held("2", "platform.view")
+	listed("held after a refusal", true)
+	apply("1")
+	listed("reverted after a refusal", false)
+	fk.FailEnable["work"] = errors.New("rollout timed out")
+	apply("3")
+	delete(fk.FailEnable, "work")
+	*p.now = p.now.Add(2 * time.Minute) // past the backoff
+	apply("3")
+	alice = p.loginAs("alice")
+	listed("after the retry succeeded", false)
+}
+
+type noCompanyStore struct {
+	modmgr.CompanyStore
+	err error
+}
+
+func (s noCompanyStore) Get(context.Context) (modmgr.Snapshot, error) {
+	return modmgr.Snapshot{}, s.err
+}
+
+func TestAttentionWithNoReconcileRecordedIsUnknownUnlessThereIsNothingToApply(t *testing.T) {
+	p := newPUI(t)
+	must(t, p.rb.Grant(context.Background(), "root", "user:alice", "operator", ""))
+	mod := &modmgr.Service{DB: p.db, Now: p.ui.Now, LastDump: func() (backup.DumpRun, error) { return backup.DumpRun{RunID: "r", At: *p.now, OK: true}, nil }}
+	p.ui.Mod = mod
+	alice := p.loginAs("alice")
+	for name, c := range map[string]struct {
+		store  modmgr.CompanyStore
+		silent bool
+	}{
+		"no company.yaml":    {noCompanyStore{err: modmgr.ErrNoCompany}, true},
+		"a company.yaml":     {noCompanyStore{}, false},
+		"an unreadable one":  {noCompanyStore{err: errors.New("no answer")}, false},
+		"no store to ask in": {nil, false},
+	} {
+		mod.Company = c.store
+		got := p.attentionOf(alice)
+		if strings.Contains(got, "Applying company.yaml") == c.silent || strings.Contains(got, "Nothing needs your attention") != c.silent {
+			t.Errorf("%s:\n%s", name, got)
+		}
+	}
+}
+
+func TestAttentionShowsNoLeadsRowToWhoeverCannotWorkThem(t *testing.T) {
+	p := oneModule(t, "forms", "", "leads.read")
+	// The person's rights in the module cannot be read.
+	p.ui.Tickets.Holds = func(context.Context, string, string) (bool, error) { return false, errors.New("database is locked") }
+	got := p.attentionOf(p.loginAs("carol"))
+	if strings.Contains(got, "No web page for this") || strings.Contains(got, ">Forms<") || !strings.Contains(got, "may be incomplete") {
+		t.Errorf("not an operator:\n%s", got)
 	}
 }

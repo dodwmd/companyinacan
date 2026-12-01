@@ -2,6 +2,7 @@ package adminui
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"slices"
@@ -309,6 +310,8 @@ func (s *Server) statusItems(ctx context.Context) ([]overviewRow, error) {
 		switch {
 		case m.State == store.StateFailed:
 			out = append(out, s.item(area, label, s.msg("att.module_failed_v"), href, area))
+		case upgradeFailed(m.State, m.LastError):
+			out = append(out, s.item(area, label, s.msg("att.module_upgrade_v"), href, area))
 		case m.State == store.StateEnabled && m.Ready == modmgr.ReadyNo:
 			out = append(out, s.item(area, label, s.msg("att.module_unready_v"), href, area))
 		case m.State == store.StateEnabled && m.Ready == modmgr.ReadyUnknown:
@@ -317,7 +320,14 @@ func (s *Server) statusItems(ctx context.Context) ([]overviewRow, error) {
 			out = append(out, row)
 		}
 	}
-	if rec := h.Reconcile; rec != nil {
+	if rec := h.Reconcile; rec == nil {
+		// No run has finished. That is as it should be only while there is nothing to apply.
+		if !s.noCompany(ctx) {
+			row := s.unknown(server, s.statusLink())
+			row.Label = s.msg("att.reconcile")
+			out = append(out, row)
+		}
+	} else {
 		switch {
 		case !rec.OK:
 			out = append(out, s.item(server, s.msg("att.reconcile"), s.msg("att.reconcile_failed"), "/status", status))
@@ -356,6 +366,22 @@ func (s *Server) statusItems(ctx context.Context) ([]overviewRow, error) {
 	return out, nil
 }
 
+// upgradeFailed reports a running module whose last upgrade failed: the previous release is still
+// enabled and only the error says so (as `can-core modules problems` reads it).
+func upgradeFailed(state, lastError string) bool {
+	return state == store.StateEnabled && lastError != ""
+}
+
+// noCompany reports that there is no company.yaml, so nothing to reconcile. One that cannot be read
+// is not known to be absent.
+func (s *Server) noCompany(ctx context.Context) bool {
+	if s.Mod.Company == nil {
+		return false
+	}
+	_, err := s.Mod.Company.Get(ctx)
+	return errors.Is(err, modmgr.ErrNoCompany)
+}
+
 // recordedFailures is the module health without module management: the recorded state.
 func (s *Server) recordedFailures(ctx context.Context) ([]overviewRow, error) {
 	ms, err := s.DB.ListModules(ctx)
@@ -365,9 +391,16 @@ func (s *Server) recordedFailures(ctx context.Context) ([]overviewRow, error) {
 	var out []overviewRow
 	area := s.msg("att.health")
 	for _, m := range ms {
-		if m.State == store.StateFailed {
-			out = append(out, s.item(area, s.msg("att.module_failed", m.ID), s.msg("att.module_failed_v"), "/modules/"+m.ID, area))
+		value := ""
+		switch {
+		case m.State == store.StateFailed:
+			value = s.msg("att.module_failed_v")
+		case upgradeFailed(m.State, m.LastError):
+			value = s.msg("att.module_upgrade_v")
+		default:
+			continue
 		}
+		out = append(out, s.item(area, s.msg("att.module_failed", m.ID), value, "/modules/"+m.ID, area))
 	}
 	return out, nil
 }
@@ -446,8 +479,9 @@ func (s *Server) moduleAttention(m overview.Module, d moduleData, v viewer) []ov
 	}
 	if m.Unavailable {
 		for _, f := range overview.Figures {
-			// With the person's permissions unread, what they could act on cannot be told.
-			if f.Module != m.ID || !f.Attention || (m.Permissions != nil && !can(f)) {
+			// With the person's permissions unread, what they could act on cannot be told. Leads do
+			// not depend on them.
+			if f.Module != m.ID || !f.Attention || ((m.Permissions != nil || f.Module == "forms") && !can(f)) {
 				continue
 			}
 			return []overviewRow{unknown(f)}

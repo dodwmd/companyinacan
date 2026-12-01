@@ -49,8 +49,8 @@ stored state: it is computed on each page load.
 | Filings overdue or due within 30 days | entity summary | `entity.read` and `entity.write` (the secretary) | no web page |
 | Last database dump failed, older than 36 hours, never run, skipped a module, had warnings, or dumps not configured | `LAST-RUN` | operator | `/status` |
 | Upgrade held for approval, one item per module | module records | operator | `/catalogue` |
-| Module failed, or not ready where a readiness probe exists | module records | operator | `/catalogue/{id}` |
-| Last reconcile failed (also before the apply: company store unreadable, company.yaml invalid), or none for an hour | `reconcile_status` | operator | `/status` |
+| Module failed, its last upgrade failed (the previous release still runs), or not ready where a readiness probe exists | module records | operator | `/catalogue/{id}` |
+| Last reconcile failed (also before the apply: company store unreadable, company.yaml invalid), or none for an hour; unknown while no run has been recorded and there is a company.yaml (also during a first apply) | `reconcile_status` | operator | `/status` |
 | can-core's data volume at least 85% full | `statfs` | operator | `/status` |
 | Certificate failed or expiring within 14 days | an ingress reader, **which does not exist yet** | operator | `/status` |
 | Event deliveries given up | `deliveries` | operator | `/events/{id}` of the newest |
@@ -92,7 +92,10 @@ A module record does not say which change failed, so a failed module is worded "
 
 `summary.v1` gains an optional `actionable` per figure; `false` keeps it out of the list. equity sends it for grants
 when the person signed in through can-core could not approve them. With the people directory unreachable it cannot
-tell, and the grants stay listed for the board.
+tell, and the grants stay listed for the board; equity waits 300 ms for it.
+
+A failed upgrade is put on the module record whichever step failed, since the held retry that follows records a
+successful run. The next successful upgrade, a revert of company.yaml included, clears it.
 
 ## Security
 

@@ -19,9 +19,9 @@ import (
 // vestingHorizonDays is how far ahead vesting is "due".
 const vestingHorizonDays = 30
 
-// directoryWait bounds the directory lookup of a summary, well inside the time can-core gives the
-// whole answer.
-const directoryWait = time.Second
+// directoryWait bounds the directory lookup of a summary: a small part of the time can-core gives
+// the whole answer, which a slow directory must not use up.
+const directoryWait = 300 * time.Millisecond
 
 // SummaryCounts counts the grants waiting for approval and the active grants whose vested quantity
 // increases between today and 30 days from now.

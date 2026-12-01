@@ -49,6 +49,7 @@ func init() {
 		"att.module_failed":    "Module %s",
 		"att.module_failed_v":  "Failed: its last change did not complete",
 		"att.module_unready_v": "Not ready",
+		"att.module_upgrade_v": "The last upgrade failed",
 		"att.server":           "Server",
 		"att.reconcile":        "Applying company.yaml",
 		"att.reconcile_failed": "The last run failed",

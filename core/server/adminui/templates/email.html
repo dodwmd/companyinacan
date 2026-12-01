@@ -17,7 +17,8 @@
 {{if $.Data.CanRequeue}}<td>{{if .Requeue}}<form method="post" action="/email/{{.ID}}/requeue" class="inline">
 <input type="hidden" name="csrf" value="{{$.CSRF}}">
 {{if $.Data.Dead}}<input type="hidden" name="view" value="dead">
-{{end}}<button type="submit" aria-label="{{t "mail.requeue_label" .ID}}">{{t "mail.requeue"}}</button>
+{{if $.Data.After}}<input type="hidden" name="after" value="{{$.Data.After}}">
+{{end}}{{end}}<button type="submit" aria-label="{{t "mail.requeue_label" .ID}}">{{t "mail.requeue"}}</button>
 </form>{{end}}</td>{{end}}
 </tr>
 {{end}}</tbody>
