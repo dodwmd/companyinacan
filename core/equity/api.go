@@ -23,6 +23,7 @@ type API struct {
 	Svc  *Service
 	Auth Authenticator
 	Log  *slog.Logger
+	Can  http.Handler // can-core's signed events (POST /v1/can/events); nil standalone
 
 	routes []string
 
@@ -96,6 +97,8 @@ func (a *API) fail(w http.ResponseWriter, err error) {
 		writeJSON(w, http.StatusNotFound, apiError{"not_found", "not found"})
 	case errors.Is(err, ErrIdentityRequired):
 		writeJSON(w, http.StatusForbidden, apiError{"identity_required", ErrIdentityRequired.Error()})
+	case errors.Is(err, ErrApprovalsUnavailable):
+		writeJSON(w, http.StatusServiceUnavailable, apiError{"approvals_unavailable", ErrApprovalsUnavailable.Error()})
 	case errors.Is(err, ErrIdentityUnavailable):
 		writeJSON(w, http.StatusServiceUnavailable, apiError{"directory_unavailable", ErrIdentityUnavailable.Error()})
 	case errors.Is(err, ErrSeparation):
@@ -197,6 +200,9 @@ func (a *API) Handler() http.Handler {
 		writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 	})
 	a.routes = []string{"GET /healthz"}
+	if a.Can != nil { // can-core's signed events: the receiver authenticates them itself
+		mux.Handle("POST /v1/can/events", a.Can)
+	}
 	route := func(pattern string, fn handlerFn) {
 		a.routes = append(a.routes, pattern)
 		mux.HandleFunc(pattern, a.wrap(fn))

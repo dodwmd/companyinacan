@@ -2,9 +2,27 @@ package approvals
 
 import (
 	"context"
+	"strings"
 	"testing"
 	"time"
+
+	"github.com/dodwmd/companyinacan/core/config"
 )
+
+// Approvers are named in the order they voted, so a module can tell whose vote decided.
+func TestDecidedEventNamesApproversInVotingOrder(t *testing.T) {
+	x := newEnv(t)
+	x.policy(config.ApprovalPolicy{Steps: []config.ApprovalStep{{Name: "fin", Quorum: 2, Approvers: []config.Approver{{Role: "finance"}}}}})
+	r := x.create("order", 100)
+	for _, who := range []string{"user:fin2", "user:fin1"} {
+		if err := x.decide(r.ID, who, "approve"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if ev := x.decidedEvents(); len(ev) != 1 || !strings.Contains(ev[0], `"approvers":["user:fin2","user:fin1"]`) {
+		t.Fatalf("decided events = %v", ev)
+	}
+}
 
 // A decided event never leaves without the complete list of who approved and for whom: when that
 // cannot be read, the vote is not recorded and nothing is published.

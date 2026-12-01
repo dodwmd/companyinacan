@@ -291,6 +291,8 @@ func (u *UI) explain(r *http.Request, err error) (int, string, string) {
 		return http.StatusNotFound, "err.not_found_title", u.msg("err.not_found")
 	case errors.Is(err, ErrIdentityRequired):
 		return http.StatusForbidden, "err.identity_title", u.msg("err.identity")
+	case errors.Is(err, ErrApprovalsUnavailable):
+		return http.StatusServiceUnavailable, "err.unavailable_title", u.msg("err.approvals")
 	case errors.Is(err, ErrIdentityUnavailable):
 		return http.StatusServiceUnavailable, "err.unavailable_title", u.msg("err.directory")
 	case errors.Is(err, ErrSeparation):
