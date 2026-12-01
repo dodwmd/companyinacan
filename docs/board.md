@@ -266,8 +266,9 @@ ui:
 Under can-core, `modules.board.expose.ui: true` and `modules.entity.expose.ui: true` turn it on and route
 `https://board.<domain>` and `https://entity.<domain>` ([`module-routing.md`](module-routing.md)); **Open** on the
 Apps page signs a person in. The upgrade to 0.3.0 adds web paths and a sign-in to the module, so it is held for the
-operator's approval. So is the upgrade of `entity` to 0.4.0: the `officer` and `director` roles each gain a permission
-of their own, so whoever holds them can sign in once it is approved.
+operator's approval. So are the upgrades of `board` and `entity` to 0.4.0: both may now use the `directory`
+capability, and the `entity` `officer` and `director` roles each gain a permission of their own, so whoever holds them
+can sign in once it is approved.
 
 - **board** pages: boards, members and terms, meetings, agenda, attendance and quorum, board pack references,
   resolutions (draft, amend, propose, interests, open, vote or sign, close, withdraw), minutes, action items.
