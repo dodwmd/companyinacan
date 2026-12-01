@@ -17,7 +17,8 @@ var hireActor = Actor{Subject: "can-core", Roles: []string{RoleHR}}
 var hireRefRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._:-]{3,63}$`)
 
 // defaultOnboarding is created once, only when no template starts on entering onboarding, so a hire
-// always gets a checklist. HR edits or replaces it like any template.
+// always gets a checklist. Templates cannot be edited or deleted: once the company has another
+// automatic onboarding template, this one is passed over (autoChecklists).
 var defaultOnboarding = TemplateInput{Name: "Onboarding (default)", Kind: "onboarding", AutoStatus: string(StOnboarding), Items: []TemplateItem{
 	{Title: "Complete the new-hire details (name, contact, start date)", AssigneeRole: "hr", DueOffsetDays: -7},
 	{Title: "Create accounts and access", AssigneeRole: "hr", DueOffsetDays: -2, Action: "identity.provision"},

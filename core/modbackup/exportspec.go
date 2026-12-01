@@ -44,6 +44,7 @@ const (
 	whyMigr     = "database schema version"
 	whyChain    = "would let the entries this export leaves out be rebuilt"
 	whyOracle   = "unkeyed hash of something not exported: it would confirm a guess of it"
+	whyLeavers  = "which accounts belong to people who left, by hash, derived from the people module's events; the directory's export holds the status history"
 	whyWorkRef  = "retry reference between a 1:1 action item and the issue made of it; action_items.work_issue_id names the issue"
 	whyFeedback = "peer and upward feedback: who was asked, who answered and what they wrote are not exported, so that no export can tie an answer to a person"
 )
@@ -97,7 +98,7 @@ var exportTables = map[string][]table{
 		table{Name: "audit_log", Description: "Audit log; an erasure does not name who was erased", Columns: "id actor action target detail at",
 			Rewrite: map[string]func(string) string{"target": hideErasureTarget}},
 		skip("api_tokens", whySecret), skip("idempotency", whyReplay), skip("outbox", whyPlumbing), skip("erasures", whyErasure),
-		skip("action_links", whyWorkRef),
+		skip("action_links", whyWorkRef), skip("leavers", whyLeavers),
 	),
 	"can-people": common(
 		plain("departments", "Departments", "id name created_at"),

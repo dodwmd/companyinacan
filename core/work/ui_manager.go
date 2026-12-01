@@ -103,6 +103,30 @@ func (u *webUI) stalePage(c *uiCtx) {
 	c.renderTeam("stale", "stale", msg("stale.title"), &uiStaleView{uiScope: s, S: st})
 }
 
+type uiLeaversView struct {
+	L          *Leavers
+	Listening  bool // events from the people module can arrive
+	CanDismiss bool
+	CSRF       string
+}
+
+func (u *webUI) leaversPage(c *uiCtx) {
+	l, err := u.a.store.Leavers(c.r.Context(), c.p)
+	if err != nil {
+		c.fail(err, "/ui/team/workload")
+		return
+	}
+	c.renderTeam("leavers", "leavers", msg("leavers.title"), &uiLeaversView{L: l, Listening: u.a.canEvents != nil, CanDismiss: c.p.Unscoped(), CSRF: c.sess.CSRF})
+}
+
+func (u *webUI) leaverDismiss(c *uiCtx) {
+	if err := u.a.store.DismissLeaver(c.r.Context(), c.p, c.formStr("party_id")); err != nil {
+		c.fail(err, "/ui/team/leavers")
+		return
+	}
+	c.redirect("/ui/team/leavers", "leaver_dismissed")
+}
+
 // ---- saved filters ------------------------------------------------------------------------
 
 type uiFiltersView struct {
