@@ -1,0 +1,44 @@
+{{define "content"}}
+<h1>{{if .Data.Edit}}{{t "bill.edit"}}{{else}}{{t "bill.new"}}{{end}}</h1>
+{{if not .Data.Edit}}{{template "partysearch" (dict "Path" "/bills/new" "Q" .Data.PQ "More" .Data.More "Hidden" (dict))}}{{end}}
+<form method="post" action="{{if .Data.Edit}}/bills/{{.Data.ID}}{{else}}/bills{{end}}" class="card wide">
+{{template "csrf" .}}
+{{if .Data.Edit}}<input type="hidden" name="version" value="{{.Data.Version}}">{{else}}<input type="hidden" name="idem" value="{{.Data.Idem}}">{{end}}
+{{$vendor := .Data.VendorID}}
+<p><label for="b-vendor">{{t "bill.vendor"}}</label>
+<select id="b-vendor" name="vendor_id" required><option value="">{{t "f.choose"}}</option>{{range .Data.Vendors}}<option value="{{.ID}}"{{if eq .ID $vendor}} selected{{end}}>{{.Name}}</option>{{end}}</select></p>
+<p><label for="b-number">{{t "bill.number"}}</label>
+<input id="b-number" name="supplier_number" value="{{.Data.Number}}" required maxlength="100"></p>
+{{$po := .Data.POID}}{{$names := .Data.Names}}
+<p><label for="b-po">{{t "bill.po"}}</label>
+<select id="b-po" name="po_id"><option value="">{{t "bill.po_none"}}</option>{{range .Data.Orders}}<option value="{{.ID}}"{{if eq .ID $po}} selected{{end}}>{{if .Number}}{{deref .Number}}{{else}}{{t "po.draft_n" .ID}}{{end}}, {{index $names .VendorID}}, {{amt .TotalMinor .Currency}}</option>{{end}}</select></p>
+<p><label for="b-date">{{t "bill.date"}}</label>
+<input id="b-date" name="bill_date" type="date" value="{{.Data.BillDate}}" required></p>
+<p><label for="b-due">{{t "f.due"}}</label>
+<input id="b-due" name="due_date" type="date" value="{{.Data.DueDate}}" required></p>
+<p><label for="b-cur">{{t "f.currency"}}</label>
+<input id="b-cur" name="currency" value="{{.Data.Currency}}" required maxlength="3"></p>
+<p><label for="b-project">{{t "f.project"}}</label>
+<input id="b-project" name="project" value="{{.Data.Project}}" maxlength="10"></p>
+{{template "linerows" .Data}}
+<p><label for="b-total">{{t "bill.total_printed"}}</label>
+<input id="b-total" name="total" value="{{.Data.Total}}" inputmode="decimal" maxlength="24" aria-describedby="b-total-hint"></p>
+<p id="b-total-hint" class="hint">{{t "bill.total_hint"}}</p>
+<p><label for="b-notes">{{t "f.notes"}}</label>
+<textarea id="b-notes" name="notes" rows="3" maxlength="5000">{{.Data.Notes}}</textarea></p>
+<fieldset>
+<legend>{{t "bill.attachment"}}</legend>
+<p class="hint">{{t "bill.attach_hint"}}</p>
+<p><label for="a-name">{{t "receipt.filename"}}</label>
+<input id="a-name" name="attachment_filename" value="{{.Data.AttachmentName}}" maxlength="255"></p>
+<p><label for="a-type">{{t "receipt.type"}}</label>
+{{$type := .Data.AttachmentType}}
+<select id="a-type" name="attachment_type"><option value="">{{t "f.choose"}}</option>{{range .Data.Types}}<option value="{{.}}"{{if eq . $type}} selected{{end}}>{{.}}</option>{{end}}</select></p>
+<p><label for="a-size">{{t "receipt.size"}}</label>
+<input id="a-size" name="attachment_size" value="{{.Data.AttachmentSize}}" inputmode="numeric" maxlength="10"></p>
+<p><label for="a-sha">{{t "receipt.sha256"}}</label>
+<input id="a-sha" name="attachment_sha256" value="{{.Data.AttachmentSHA256Hex}}" maxlength="64" autocomplete="off"></p>
+</fieldset>
+<p><button type="submit">{{t "common.save"}}</button></p>
+</form>
+{{end}}

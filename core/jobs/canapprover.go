@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"slices"
 
+	"github.com/dodwmd/companyinacan/core/modapproval"
 	"github.com/dodwmd/companyinacan/core/modclient"
 )
 
@@ -45,8 +46,9 @@ func (a CoreApprover) Request(ctx context.Context, j *Job, requestedBy string) (
 // ApplyApprovalDecision records the outcome of a can-core approval request on the requisition that
 // asked for it. It is idempotent and ignores requests it does not know or that are no longer
 // pending (a redelivered event, a withdrawn request). approvers are the subjects can-core says
-// approved: if the person who requested the approval is among them the outcome is recorded as
-// rejected, whatever the engine said (defence in depth for separation of duties).
+// approved, and those a delegate approved for: if the person who requested the approval is among
+// them the outcome is recorded as rejected, whatever the engine said (defence in depth for
+// separation of duties).
 func (s *Store) ApplyApprovalDecision(ctx context.Context, approvalID, outcome string, approvers []string) error {
 	state := ApprovalRejected // rejected, cancelled and expired all send the requester back to ask again
 	if outcome == "approved" {
@@ -77,18 +79,13 @@ func (s *Store) CanEventHandler() func(context.Context, modclient.Event) error {
 		if ev.Type != "approval.decided.v1" || ev.Source != "can-core" {
 			return nil
 		}
-		var d struct {
-			RequestID string   `json:"request_id"`
-			Type      string   `json:"type"`
-			Outcome   string   `json:"outcome"`
-			Approvers []string `json:"approvers"`
-		}
-		if err := json.Unmarshal(ev.Data, &d); err != nil || d.RequestID == "" {
+		var d modapproval.Decision
+		if err := json.Unmarshal(ev.Data, &d); err != nil || d.ApprovalID == "" {
 			return nil // malformed: nothing to retry
 		}
 		if d.Type != "requisition" {
 			return nil
 		}
-		return s.ApplyApprovalDecision(ctx, d.RequestID, d.Outcome, d.Approvers)
+		return s.ApplyApprovalDecision(ctx, d.ApprovalID, d.Outcome, d.Everyone())
 	}
 }

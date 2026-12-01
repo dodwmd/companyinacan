@@ -36,6 +36,11 @@ POST /v1/approvals            Idempotency-Key: <your key>
   publish `approval.*` or `notification.*` events (the module API refuses them and manifests that
   declare them are rejected), but receivers should still not act on an event whose source is not
   can-core, and should match `request_id` to a request they created.
+- **Check `on_behalf_of` too.** `approvers` names who voted, `on_behalf_of` whom a delegate voted for.
+  A rule about who may approve applies to both (`modapproval.Decision.Everyone()`). The engine only
+  knows the `requester` and the `exclude` list: a rule it does not know is applied by the module after
+  the vote, which has then already ended the request. A request never ends with an incomplete list: if
+  the engine cannot read who voted, the vote, cancellation or expiry fails and can be repeated.
 - Events carry identifiers only. Titles and payloads stay in can-core and are shown to approvers.
 - Permission checks: `POST /v1/check {"subject":"user:bob","permission":"expenses.approve","resource":""}`
   answers `{"allowed":true|false}`. You may ask about permissions your manifest declares. Errors answer
@@ -50,6 +55,7 @@ POST /v1/approvals            Idempotency-Key: <your key>
 | `invoice` | finance | `finance` | "request approval" on a draft | then approved in finance |
 | `timesheet`, `expense` | finance | `approver\|owner` | on submit | applied in finance |
 | `purchase-order` | finance | `approver\|owner` | "request approval" on a draft | applied in finance |
+| `bill` | finance | `approver\|owner` | "request approval" on a draft supplier bill | applied in finance |
 | `timeoff` | people | `manager\|hr\|owner` | on submit | applied in people |
 | `requisition` | jobs | `admin` | "request approval" | applied in jobs |
 

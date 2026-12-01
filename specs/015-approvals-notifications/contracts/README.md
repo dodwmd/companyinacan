@@ -17,5 +17,7 @@
 
 Same envelope and signature headers as every event (`webhook` package). Data: `request_id`,
 `module_id`, `type`, `ref`, `requester`, `outcome` (`approved rejected cancelled expired`), `approvers`
-(subjects), optional `decided_at`, optional `reason` (`no_approver`). Receivers de-duplicate on the event
-id and may confirm with `GET /v1/approvals/{id}`.
+(subjects), optional `on_behalf_of` (whom a delegate approved for), optional `decided_at`, optional
+`reason` (`no_approver`). Receivers de-duplicate on the event id and may confirm with
+`GET /v1/approvals/{id}`. A receiver's rule about who may approve applies to `approvers` and
+`on_behalf_of` alike.

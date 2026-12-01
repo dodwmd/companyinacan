@@ -4,7 +4,6 @@ package browser
 
 import (
 	"bytes"
-	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -157,14 +156,8 @@ func journey(t *testing.T, vp viewport) {
 			t.Fatalf("signed out, /overview shows %s", s.path())
 		}
 		signIn(s, "admin", secret)
-		var cookies []*network.Cookie
-		s.run(chromedp.ActionFunc(func(ctx context.Context) error {
-			var err error
-			cookies, err = network.GetCookies().WithURLs([]string{adminURL() + "/"}).Do(ctx)
-			return err
-		}))
 		found := false
-		for _, c := range cookies {
+		for _, c := range cookiesFor(s, adminURL()+"/") {
 			if c.Name == "can_session" {
 				found = true
 				if !c.HTTPOnly || c.SameSite != network.CookieSameSiteStrict {
@@ -207,7 +200,7 @@ func journey(t *testing.T, vp viewport) {
 func launch(s *session, module, base string) {
 	s.t.Helper()
 	s.goTo(adminURL() + "/apps")
-	s.navigate(chromedp.Click(`form[action="/apps/`+module+`/launch"] button`, chromedp.ByQuery))
+	s.navigate(chromedp.Click(chromedp.CSS(`form[action="/apps/` + module + `/launch"] button`)))
 	prefix := ""
 	if module == "work" {
 		prefix = "/ui"
@@ -246,16 +239,16 @@ func adminPages(t *testing.T, r *run) {
 	s.goTo(adminURL() + "/tokens")
 	s.fill(`form[action="/tokens"] [name="name"]`, "browser token "+r.u)
 	s.fill(`form[action="/tokens"] [name="module"]`, "work")
-	s.run(chromedp.Click(`form[action="/tokens"] input[value="work.read"]`, chromedp.ByQuery))
+	s.run(chromedp.Click(chromedp.CSS(`form[action="/tokens"] input[value="work.read"]`)))
 	s.submit("/tokens")
 	s.has("canpat_")
 	// Revoke it again: the number of live tokens per person is limited and a run can be repeated.
 	var revoke string
-	s.run(chromedp.Evaluate(fmt.Sprintf(`[...document.querySelectorAll('tbody tr')].find(tr => tr.textContent.includes(%q)).querySelector('form').getAttribute('action')`, "browser token "+r.u), &revoke))
+	s.run(into(&revoke, chromedp.Evaluate[string](fmt.Sprintf(`[...document.querySelectorAll('tbody tr')].find(tr => tr.textContent.includes(%q)).querySelector('form').getAttribute('action')`, "browser token "+r.u))))
 	s.submit(revoke)
 	// A catalogue change up to its preview (the diff is the widest thing the admin UI shows).
 	s.goTo(adminURL() + "/catalogue")
-	s.run(chromedp.Click(`input[name="enable"][value="equity"]`, chromedp.ByQuery))
+	s.run(chromedp.Click(chromedp.CSS(`input[name="enable"][value="equity"]`)))
 	s.submit("/changes")
 	if !strings.HasPrefix(s.path(), "/changes/") {
 		t.Errorf("no change preview: %.300s", s.text())
@@ -271,8 +264,8 @@ func overviewLinks(t *testing.T, r *run) {
 	s.goTo(adminURL() + "/overview")
 	type link struct{ App, Return string }
 	var links []link
-	s.run(chromedp.Evaluate(`[...document.querySelectorAll('form[action$="/launch"]')]
-		.map(f => ({App: f.getAttribute('action').split('/')[2], Return: f.elements['return'].value}))`, &links))
+	s.run(into(&links, chromedp.Evaluate[[]link](`[...document.querySelectorAll('form[action$="/launch"]')]
+		.map(f => ({App: f.getAttribute('action').split('/')[2], Return: f.elements['return'].value}))`)))
 	seen := map[link]bool{}
 	for _, l := range links {
 		if seen[l] {
@@ -284,7 +277,7 @@ func overviewLinks(t *testing.T, r *run) {
 			prefix = "/ui"
 		}
 		s.goTo(adminURL() + "/overview")
-		s.navigate(chromedp.Click(`form[action="/apps/`+l.App+`/launch"]:has(input[name="return"][value="`+l.Return+`"]) button`, chromedp.ByQuery))
+		s.navigate(chromedp.Click(chromedp.CSS(`form[action="/apps/` + l.App + `/launch"]:has(input[name="return"][value="` + l.Return + `"]) button`)))
 		s.waitPath(prefix + "/login/ticket")
 		s.submit(prefix + "/login/ticket")
 		if want := prefix + l.Return; l.Return != "" && l.Return != "/" && s.path() != want {
@@ -304,14 +297,8 @@ func launchBinding(t *testing.T, r *run) {
 	s := r.admin.in(t)
 	launch(s, "work", appURL(1))
 	link := s.rawURL()
-	var cookies []*network.Cookie
-	s.run(chromedp.ActionFunc(func(ctx context.Context) error {
-		var err error
-		cookies, err = network.GetCookies().WithURLs([]string{workURL() + "/login/ticket"}).Do(ctx)
-		return err
-	}))
 	nonce := 0
-	for _, c := range cookies {
+	for _, c := range cookiesFor(s, workURL()+"/login/ticket") {
 		if strings.Contains(c.Name, "launch") {
 			nonce++
 			if !c.HTTPOnly || c.SameSite != network.CookieSameSiteStrict {
@@ -404,7 +391,7 @@ func jobsFlow(t *testing.T, r *run) {
 		t.Fatalf("the open job has no careers link: %.600s", s.text())
 	}
 	var careers string
-	s.run(chromedp.Evaluate(`document.querySelector('dl a[href*="/careers/"]').href`, &careers))
+	s.run(into(&careers, chromedp.Evaluate[string](`document.querySelector('dl a[href*="/careers/"]').href`)))
 	slug := careers[strings.LastIndex(careers, "/")+1:]
 	s.crawl(jobsURL()+"/", 25, skipCrawl)
 
@@ -421,7 +408,7 @@ func jobsFlow(t *testing.T, r *run) {
 	c.fill(`input[name="email"]`, "cand-"+r.u+"@example.test")
 	c.fill(`input[name="phone"]`, "+1 555 0100")
 	c.fill(`textarea[name="cover_letter"]`, "I like building things.")
-	c.run(chromedp.SetUploadFiles(`input[name="resume"]`, []string{resume}, chromedp.ByQuery), chromedp.Click(`input[name="consent"]`, chromedp.ByQuery))
+	c.run(chromedp.SetUploadFiles(chromedp.CSS(`input[name="resume"]`), []string{resume}), chromedp.Click(chromedp.CSS(`input[name="consent"]`)))
 	time.Sleep(3 * time.Second) // a form sent at once is a bot
 	c.submit("/careers/" + slug + "/apply")
 	c.has("received")
@@ -532,7 +519,7 @@ func financeFlow(t *testing.T, r *run) {
 		t.Errorf("downloaded document %q: %.100q", name, doc)
 	}
 	c.fill("#typed", "Cass Counterparty")
-	c.run(chromedp.Click(`input[name="consent"]`, chromedp.ByQuery))
+	c.run(chromedp.Click(chromedp.CSS(`input[name="consent"]`)))
 	c.click(`form:has(input[value="sign"]) button`)
 	c.has("Your signature is recorded")
 	c.allow(`HTTP 404|status of 404`)
@@ -567,7 +554,7 @@ func filesFlow(t *testing.T, r *run) {
 	if err := os.WriteFile(file, content, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	s.run(chromedp.SetUploadFiles("#file", []string{file}, chromedp.ByQuery))
+	s.run(chromedp.SetUploadFiles(chromedp.CSS("#file"), []string{file}))
 	s.fill("#description", "Uploaded by the browser suite")
 	s.submit(spacePath + "/files")
 	s.has(name)
@@ -582,14 +569,14 @@ func filesFlow(t *testing.T, r *run) {
 	}
 
 	// A second version, then a share link opened by somebody without an account.
-	s.run(chromedp.SetUploadFiles(`form[action="`+filePath+`/versions"] input[type="file"]`, []string{file}, chromedp.ByQuery))
+	s.run(chromedp.SetUploadFiles(chromedp.CSS(`form[action="`+filePath+`/versions"] input[type="file"]`), []string{file}))
 	s.submit(filePath + "/versions")
 	s.has(name)
 	if s.exists(`form[action="` + filePath + `/shares"]`) {
 		s.fill("#label", "for the auditor")
 		s.submit(filePath + "/shares")
 		var link string
-		s.run(chromedp.Evaluate(`(document.body.innerText.match(/https?:\/\/\S+\/s\/[A-Za-z0-9_.-]+/)||[""])[0]`, &link))
+		s.run(into(&link, chromedp.Evaluate[string](`(document.body.innerText.match(/https?:\/\/\S+\/s\/[A-Za-z0-9_.-]+/)||[""])[0]`)))
 		if link == "" {
 			t.Fatalf("no share link on the page: %.600s", s.text())
 		}
@@ -688,7 +675,7 @@ func crossSite(t *testing.T, r *run) {
 	for _, from := range []string{"127.0.0.1" /* another site */, "localhost" /* same site, other origin */} {
 		for _, to := range targets {
 			s.navigate(chromedp.Navigate(fmt.Sprintf("http://%s:%d/?to=%s", from, port, to)))
-			s.navigate(chromedp.Click("button", chromedp.ByQuery))
+			s.navigate(chromedp.Click(chromedp.CSS("button")))
 			if st := s.lastStatus(); st != http.StatusForbidden && !strings.HasSuffix(s.path(), "/login") {
 				t.Errorf("a post from %s to %s answered HTTP %d at %s", from, to, st, s.url())
 			}
@@ -727,13 +714,13 @@ func accountSwitch(t *testing.T, r *run) {
 		t.Fatalf("no confirmation before replacing another account's session: %.600s", s.text())
 	}
 	// Without the confirmation the browser does not send the form.
-	s.run(chromedp.Click(`form[action="/ui/login/ticket"] button`, chromedp.ByQuery))
+	s.run(chromedp.Click(chromedp.CSS(`form[action="/ui/login/ticket"] button`)))
 	time.Sleep(500 * time.Millisecond)
 	if s.path() != "/ui/login/ticket" {
 		t.Fatalf("the form was sent without the confirmation")
 	}
 	s.drain()
-	s.run(chromedp.Click("#replace", chromedp.ByQuery))
+	s.run(chromedp.Click(chromedp.CSS("#replace")))
 	s.submit("/ui/login/ticket")
 	s.has(name)
 }

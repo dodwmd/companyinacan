@@ -37,7 +37,7 @@ func equitySignIn(t *testing.T, r *run, token string) *session {
 func stepUp(s *session, action, token string) {
 	s.t.Helper()
 	form := `form[action="` + action + `"] `
-	s.run(chromedp.Click(form+`input[name="confirm"]`, chromedp.ByQuery))
+	s.run(chromedp.Click(chromedp.CSS(form + `input[name="confirm"]`)))
 	s.fill(form+`input[name="token"]`, token)
 	s.submit(action)
 }
@@ -92,7 +92,7 @@ func equityFlow(t *testing.T, r *run) {
 	holder.fill("#quantity", "100.5")
 	holder.submit("/me/grants/" + gid + "/exercise/review")
 	holder.has("125.63 USD") // 100.5 x 1.25 = 125.625, half away from zero
-	holder.run(chromedp.Click("#accept", chromedp.ByQuery))
+	holder.run(chromedp.Click(chromedp.CSS("#accept")))
 	holder.submit("/me/grants/" + gid + "/exercise")
 	holder.has("Your request was sent.", "Requested")
 	holder.goTo(host("equity") + "/me/grants/" + gid + "/statement")

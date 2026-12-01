@@ -106,7 +106,7 @@ func TestFinanceManifest(t *testing.T) {
 	for _, a := range asList(m["approvals"]) {
 		approvals = append(approvals, asStr(asMap(a)["type"]))
 	}
-	if strings.Join(approvals, ",") != "invoice,timesheet,expense,purchase-order" {
+	if strings.Join(approvals, ",") != "invoice,timesheet,expense,purchase-order,bill" {
 		t.Errorf("approvals %v", approvals)
 	}
 	pubs := asList(m["publishes"])

@@ -111,7 +111,19 @@ scope, 403 missing scope or separation of duties, 409 conflict, locked period or
 | `POST /purchase-orders/{id}/request-approval` | yes | write | `RequestPurchaseOrderApproval` | Request approval (installed with can-core) |
 | `POST /purchase-orders/{id}/approve` | yes | approve | `ApprovePurchaseOrder` | Approve |
 | `POST /purchase-orders/{id}/status` | yes | write | `SetPurchaseOrderStatus` | Receive or cancel |
-| `GET /approvals` | yes | approve | `ListInvoices`, `ListTimesheets`, `ListExpenses`, `ListPurchaseOrders` | The approver queue: what the caller could decide (own work left out) |
+| `GET /approvals` | yes | approve | `ListInvoices`, `ListTimesheets`, `ListExpenses`, `ListPurchaseOrders`, `ListBills` | The approver queue: what the caller could decide (own work left out) |
+| `GET /bills` | yes | read | `ListBills`, `PartyNames` | Supplier bills |
+| `GET /bills/due` | yes | read | `BillsDue`, `PartyNames` | Overdue and due within 14 days, totals per currency |
+| `GET /bills/new` | yes | write | `ListParties`, `ListPurchaseOrders`, `ListTaxRates` | Record form |
+| `POST /bills` | yes | write | `CreateBill` | Record, idempotent on `idem` |
+| `GET /bills/{id}` | yes | read | `GetBill`, `PartyNames` | One bill with its purchase order match |
+| `GET /bills/{id}/edit` | yes | write | `GetBill`, `ListParties`, `ListPurchaseOrders`, `ListTaxRates` | Edit a draft |
+| `POST /bills/{id}` | yes | write | `UpdateBill` | Replace a draft |
+| `POST /bills/{id}/request-approval` | yes | write | `RequestBillApproval` | Ask can-core to approve |
+| `POST /bills/{id}/approve` | yes | approve | `ApproveBill` | Approve (without can-core only) |
+| `POST /bills/{id}/pay` | yes | write | `PayBill` | Record as paid; moves no money |
+| `POST /bills/{id}/cancel` | yes | write | `CancelBill` | Cancel a draft |
+| `POST /bills/{id}/void` | yes | approve | `VoidBill` | Void an approved, unpaid bill |
 | `GET /reports/aging` | yes | read | `Aging`, `PartyNames` | Receivables aging, per currency, at most 200 customers per currency |
 | `GET /ledger/accounts` | yes | ledger.read | `ListAccounts` | E15c: the chart of accounts, read-only (`?all=1` adds inactive accounts) |
 | `GET /ledger/journals` | yes | ledger.read | `ListJournals` | E15c: journal entries, newest first, filter `status` and `source`; read-only |

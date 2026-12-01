@@ -69,6 +69,7 @@ applications are not in it.
 
 | Feature | Evidence | Not verified |
 |---|---|---|
+| Supplier bills (accounts payable) in `finance`: record, purchase order match, duplicate refusal, approval, mark paid, due and overdue ([specs/074](../specs/074-supplier-bills/spec.md)) | unit tests, approval against a fake can-core | the real approval engine end to end, the compose and browser suites, a cluster. Attachments are metadata only; bills are not posted to the ledger; no payments are made |
 | Admin login (password and TOTP), audit log, approvals, personal access tokens, Apps sign-in, business overview, forms notification email | compose end-to-end suite (`test/e2e`) and, for most, the browser suite; unit tests | real TokenReview in those suites (k3d tests use real tokens) |
 | Web pages in a browser | `test/browser`: headless Chrome, desktop and 360 px phone size, with basic accessibility checks | https cookies, separate host names, Firefox, WebKit, screen readers, keyboard-only use, a real phone ([spec](../specs/054-browser-e2e/spec.md)) |
 | Website editor (preview, publish, rollback, `can pull`) | unit tests against a fake Kubernetes API; admission policies by dry run on k3d; compose end-to-end and browser suites | publishing from can-core to a site pod on a cluster ([site-editor.md](site-editor.md)) |

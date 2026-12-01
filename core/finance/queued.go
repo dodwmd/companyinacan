@@ -84,7 +84,7 @@ func (s *Store) engineAllows(ctx context.Context, tx *sql.Tx, kind string, id, v
 		}
 		return nil
 	}
-	if !found || row.Status != modapproval.Approved || (kind == apPurchaseOrder && row.Version != version) {
+	if !found || row.Status != modapproval.Approved || ((kind == apPurchaseOrder || kind == apBill) && row.Version != version) {
 		return ErrDecidedInCore
 	}
 	if sameSubject(row.Requester, a.Subject) {
@@ -135,7 +135,8 @@ func (s *Store) queueWaiting(ctx context.Context) error {
 	rows, err := s.db.QueryContext(ctx, `SELECT kind, item_id FROM approval_queue q WHERE status <> 'cancel' AND (
 		(kind = 'timesheet' AND NOT EXISTS (SELECT 1 FROM timesheets t WHERE CAST(t.id AS TEXT) = q.item_id AND t.status = 'submitted')) OR
 		(kind = 'expense' AND NOT EXISTS (SELECT 1 FROM expenses t WHERE CAST(t.id AS TEXT) = q.item_id AND t.status = 'submitted')) OR
-		(kind = 'purchase-order' AND NOT EXISTS (SELECT 1 FROM purchase_orders t WHERE CAST(t.id AS TEXT) = q.item_id AND t.status = 'draft'))) LIMIT 500`)
+		(kind = 'purchase-order' AND NOT EXISTS (SELECT 1 FROM purchase_orders t WHERE CAST(t.id AS TEXT) = q.item_id AND t.status = 'draft')) OR
+		(kind = 'bill' AND NOT EXISTS (SELECT 1 FROM bills t WHERE CAST(t.id AS TEXT) = q.item_id AND t.status = 'draft'))) LIMIT 500`)
 	if err != nil {
 		return err
 	}
@@ -201,6 +202,27 @@ func (s *Store) approvalInput(ctx context.Context, r modapproval.Row) (modclient
 		in.Title, in.Amount = fmt.Sprintf("Purchase order draft %d", id), po.TotalMinor
 		in.Exclude = modapproval.Accounts(po.CreatedBy, po.updatedBy)
 		payload = map[string]string{"currency": po.Currency, "module_path": fmt.Sprintf("/purchase-orders/%d", id)}
+	case apBill:
+		b, err := s.loadBill(ctx, s.db, &Principal{}, id)
+		if errors.Is(err, ErrNotFound) || (err == nil && (b.Status != BillDraft || b.Version != r.Version)) {
+			return in, false, nil
+		}
+		if err == nil {
+			err = s.billDetail(ctx, s.db, &Principal{}, b)
+		}
+		if err != nil {
+			return in, false, err
+		}
+		in.Title, in.Amount = fmt.Sprintf("Supplier bill draft %d", id), b.TotalMinor
+		in.Exclude = modapproval.Accounts(b.involved()...)
+		// Ids, dates and amounts only: no vendor name, supplier number or free text.
+		payload = map[string]string{"currency": b.Currency, "due_date": b.DueDate, "module_path": fmt.Sprintf("/bills/%d", id)}
+		if m := b.PurchaseOrder; m != nil {
+			payload["purchase_order"] = m.Number
+			if m.Over {
+				payload["over_purchase_order"] = "yes"
+			}
+		}
 	default:
 		return in, false, nil
 	}
@@ -379,6 +401,25 @@ func (s *Store) applyDecision(ctx context.Context, d modapproval.Decision) error
 				return s.audit(ctx, tx, by, "purchase_order.rejected", fmt.Sprint(id), map[string]any{"approval_id": d.ApprovalID})
 			}
 			if err := s.applyPO(ctx, tx, po, by); err != nil {
+				return fail(err)
+			}
+		case apBill:
+			b, err := s.loadBill(ctx, tx, &Principal{}, id)
+			if errors.Is(err, ErrNotFound) || (err == nil && (b.Status != BillDraft || b.Version != row.Version)) {
+				return modapproval.Drop(ctx, tx, row.Ref)
+			}
+			if err != nil {
+				return err
+			}
+			sentBack(b.involved()...)
+			if !approve {
+				// As for a purchase order: the draft stays until approval is asked again.
+				if err := modapproval.Settle(ctx, tx, row.Ref, modapproval.Rejected, reason); err != nil {
+					return err
+				}
+				return s.audit(ctx, tx, by, "bill.rejected", fmt.Sprint(id), map[string]any{"approval_id": d.ApprovalID})
+			}
+			if err := s.applyBillApproval(ctx, tx, b, by); err != nil {
 				return fail(err)
 			}
 		default:

@@ -251,13 +251,36 @@ An expense has an amount, currency, category, date, optional project and **recei
 (file name, type, size, SHA-256; the module stores no file bytes: keep the file in `files`).
 Workflow: `draft` -> `submitted` -> `approved` or `rejected`, then `reimbursed`. Nobody approves or
 reimburses their own claim. A **purchase order** to a vendor is drafted, approved by someone other
-than its creator (which numbers it `PO-00001`), then marked received or cancelled. Bills,
-three-way matching and vendor portals are later work.
+than its creator (which numbers it `PO-00001`), then marked received or cancelled. Three-way
+matching and vendor portals are later work.
+
+## Supplier bills (accounts payable)
+
+A bill is what a supplier asks to be paid ([specs/074](../specs/074-supplier-bills/spec.md)):
+`draft` -> `approved` -> `paid`, or `cancelled` (a draft) and voided (approved, unpaid).
+
+* **Record** (`POST /v1/bills`, web page Bills): vendor, the supplier's invoice number, dates, currency,
+  lines, optionally a purchase order, and the attachment's name, type, size and SHA-256 (the file itself
+  is kept elsewhere). `total_minor` may give the printed total when the supplier rounds differently (at
+  most one minor unit per line).
+* **Duplicates**: a vendor's invoice number can be recorded once, however it is spaced or capitalised.
+  A different number with the same date and total is flagged, not refused.
+* **Purchase order**: only an approved or received order of the same vendor and currency. The bill shows
+  ordered, billed and what is left; billing more is flagged, not refused.
+* **Approve**: with can-core, `POST /v1/bills/{id}/request-approval`, then the decision in the admin UI's
+  approvals inbox approves it ([Approvals with can-core](#approvals-with-can-core)). Without can-core,
+  `/approve` with `finance.approve`. Either way, nobody who asked, created or edited the bill approves it.
+* **Paid** (`/pay`): a record of a payment made elsewhere. No money is moved. Nobody who recorded or edited
+  the bill can record it, and a bill whose purchase order was cancelled cannot be marked paid.
+* **Due and overdue**: `GET /v1/reports/payables`, or Bills, "Due and overdue".
+
+Bills are **not posted to the ledger**: enter them as manual journals
+([accounting.md](accounting.md#supplier-bills-are-not-posted)).
 
 ## Approvals with can-core
 
-Installed with can-core, timesheets, expenses and purchase orders are decided in the approvals inbox of
-the admin UI, not by `finance.approve` here (specs/070-approvals-inbox; standalone nothing changes).
+Installed with can-core, timesheets, expenses, purchase orders and supplier bills are decided in the
+approvals inbox of the admin UI, not by `finance.approve` here (specs/070-approvals-inbox; standalone nothing changes).
 
 * Submitting a timesheet or expense sends it; a draft purchase order needs **Request approval**
   (`POST /v1/purchase-orders/{id}/request-approval`). The default approvers are `finance:approver`, else
@@ -278,7 +301,7 @@ Every request needs `Authorization: Bearer <token>`.
 |---|---|
 | `finance.read` | read everything in scope |
 | `finance.write` | create and edit, send, record payments (implies read) |
-| `finance.approve` | approve invoices, timesheets, expenses, purchase orders; void (implies read, **not** write) |
+| `finance.approve` | approve invoices, timesheets, expenses, purchase orders, supplier bills (without can-core); void (implies read, **not** write) |
 | `finance.admin` | tax rates, tokens, audit log, erasure, period locks, recurring runs (implies all) |
 
 A token can be limited to **parties** (customers and vendors by id) and **projects**. Scope applies
@@ -345,6 +368,11 @@ parties that no record refers to any more. When a purge cannot delete an erased 
 unpaid invoice or a record still inside its retention refers to it, the purge report says so
 (`erased_parties_kept`) and the party is retried every hour. Set it to what your jurisdiction requires, or `0` to keep
 everything. `audit_retention_days` must be at least 365.
+
+**Supplier bills** of an erased vendor: bills never approved are deleted; approved and paid ones are
+accounting records, kept `retention_years` from the latest of the bill, approval and payment dates (unpaid
+ones until paid) with the name,
+address and tax id frozen at approval, their notes cleared.
 
 ## Importing customers and suppliers
 

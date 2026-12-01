@@ -664,6 +664,7 @@ func (e *Engine) Decide(ctx context.Context, id, actor, decision, comment string
 	}
 
 	now := e.now().Unix()
+	var v voters
 	err = e.db.InTx(ctx, func(tx *sql.Tx) error {
 		var status string
 		var expires int64
@@ -714,6 +715,12 @@ func (e *Engine) Decide(ctx context.Context, id, actor, decision, comment string
 		if final != "" {
 			detail["outcome"] = final
 		}
+		if final != "" {
+			var err error
+			if v, err = readVoters(ctx, tx, id); err != nil {
+				return err
+			}
+		}
 		_, err := e.audit.AppendTx(ctx, tx, audit.Entry{Actor: actor, Action: "approval." + decision, Target: id, Detail: detail})
 		return err
 	})
@@ -725,7 +732,7 @@ func (e *Engine) Decide(ctx context.Context, id, actor, decision, comment string
 		return Request{}, err
 	}
 	if final != "" {
-		e.finished(ctx, req)
+		e.finished(ctx, req, v)
 	}
 	for _, a := range activate {
 		if final == "" {
@@ -735,40 +742,51 @@ func (e *Engine) Decide(ctx context.Context, id, actor, decision, comment string
 	return req, nil
 }
 
-func (e *Engine) onBehalf(ctx context.Context, id string) []string {
-	rows, err := e.db.QueryContext(ctx, `SELECT DISTINCT on_behalf_of FROM approval_decisions WHERE request_id=? AND kind='approve' AND on_behalf_of<>'' ORDER BY on_behalf_of LIMIT 50`, id)
-	if err != nil {
-		e.d.Log.Error("reading delegated votes failed", "request", id, "error", err)
-		return nil
-	}
-	defer func() { _ = rows.Close() }()
-	var out []string
-	for rows.Next() {
-		var s string
-		if rows.Scan(&s) == nil {
-			out = append(out, s)
-		}
-	}
-	return out
+// querier is *store.DB or *sql.Tx.
+type querier interface {
+	QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error)
 }
 
-// finished publishes the decided event and tells the requester.
-func (e *Engine) finished(ctx context.Context, r Request) {
-	approvers := []string{}
-	rows, err := e.db.QueryContext(ctx, `SELECT DISTINCT actor FROM approval_decisions WHERE request_id=? AND kind='approve' ORDER BY actor LIMIT 50`, r.ID)
-	if err == nil {
-		for rows.Next() {
-			var a string
-			if rows.Scan(&a) == nil {
-				approvers = append(approvers, a)
-			}
+// voters are who approved a request and for whom a delegate approved. A module's rules about who may
+// approve apply to both, so an incomplete list must never be published: any failure is an error, and
+// the lists are not cut short (a policy bounds them: 12 steps of a quorum of at most 10).
+type voters struct{ approvers, onBehalf []string }
+
+func readVoters(ctx context.Context, q querier, id string) (voters, error) {
+	column := func(query string) ([]string, error) {
+		rows, err := q.QueryContext(ctx, query, id)
+		if err != nil {
+			return nil, err
 		}
-		_ = rows.Close()
+		defer func() { _ = rows.Close() }()
+		out := []string{}
+		for rows.Next() {
+			var s string
+			if err := rows.Scan(&s); err != nil {
+				return nil, err
+			}
+			out = append(out, s)
+		}
+		return out, rows.Err()
 	}
-	extra := map[string]any{"outcome": r.Status, "approvers": approvers}
+	var v voters
+	var err error
+	if v.approvers, err = column(`SELECT DISTINCT actor FROM approval_decisions WHERE request_id=? AND kind='approve' ORDER BY actor`); err != nil {
+		return voters{}, fmt.Errorf("reading approvers: %w", err)
+	}
+	if v.onBehalf, err = column(`SELECT DISTINCT on_behalf_of FROM approval_decisions WHERE request_id=? AND kind='approve' AND on_behalf_of<>'' ORDER BY on_behalf_of`); err != nil {
+		return voters{}, fmt.Errorf("reading delegated votes: %w", err)
+	}
+	return v, nil
+}
+
+// finished publishes the decided event and tells the requester. v was read in the transaction that
+// ended the request, so no request ends without a complete list of who approved it.
+func (e *Engine) finished(ctx context.Context, r Request, v voters) {
+	extra := map[string]any{"outcome": r.Status, "approvers": v.approvers}
 	// Whom a delegate approved for: a module's rules about who may approve apply to them too.
-	if behalf := e.onBehalf(ctx, r.ID); len(behalf) > 0 {
-		extra["on_behalf_of"] = behalf
+	if len(v.onBehalf) > 0 {
+		extra["on_behalf_of"] = v.onBehalf
 	}
 	if r.DecidedAt != nil {
 		extra["decided_at"] = r.DecidedAt.UTC().Format(time.RFC3339)
@@ -837,6 +855,7 @@ func (e *Engine) Cancel(ctx context.Context, id, actor, reason string) error {
 // finish ends a pending request without a vote (cancel, expiry).
 func (e *Engine) finish(ctx context.Context, req Request, status, kind, actor, comment string) error {
 	now := e.now().Unix()
+	var v voters
 	err := e.db.InTx(ctx, func(tx *sql.Tx) error {
 		res, err := tx.ExecContext(ctx, `UPDATE approval_requests SET status=?, decided_at=? WHERE id=? AND status='pending'`, status, now, req.ID)
 		if err != nil {
@@ -846,6 +865,9 @@ func (e *Engine) finish(ctx context.Context, req Request, status, kind, actor, c
 			return ErrNotPending
 		}
 		if _, err := tx.ExecContext(ctx, `INSERT INTO approval_decisions(request_id, step_idx, actor, kind, comment, at) VALUES (?,?,?,?,?,?)`, req.ID, -1, actor, kind, comment, now); err != nil {
+			return err
+		}
+		if v, err = readVoters(ctx, tx, req.ID); err != nil {
 			return err
 		}
 		_, err = e.audit.AppendTx(ctx, tx, audit.Entry{Actor: actor, Action: "approval." + kind, Target: req.ID, Detail: map[string]any{"outcome": status}})
@@ -858,7 +880,7 @@ func (e *Engine) finish(ctx context.Context, req Request, status, kind, actor, c
 	if err != nil {
 		return err
 	}
-	e.finished(ctx, done)
+	e.finished(ctx, done, v)
 	return nil
 }
 
