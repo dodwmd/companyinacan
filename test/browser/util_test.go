@@ -10,22 +10,44 @@ import (
 	"time"
 
 	"github.com/chromedp/cdproto/cdp"
+	"github.com/chromedp/cdproto/network"
 	"github.com/chromedp/cdproto/page"
 	"github.com/chromedp/chromedp"
 )
 
-// cdpExecutorBrowser makes a DevTools command go to the browser instead of the tab.
-func cdpExecutorBrowser(ctx context.Context) context.Context {
-	return cdp.WithExecutor(ctx, chromedp.FromContext(ctx).Browser)
+// command is an action that sends a DevTools command to the tab and drops its result.
+func command[P, R any](cmd cdp.Command[P, R], params P) chromedp.Action[chromedp.Void] {
+	return chromedp.Func(func(ctx context.Context, t *chromedp.Target) error {
+		_, err := cdp.Call(ctx, t, cmd, params)
+		return err
+	})
+}
+
+// into is an action that stores the value of a in dst.
+func into[T any](dst *T, a chromedp.Action[T]) chromedp.Action[chromedp.Void] {
+	return chromedp.Func(func(ctx context.Context, t *chromedp.Target) error {
+		v, err := a(ctx, t)
+		if err == nil {
+			*dst = v
+		}
+		return err
+	})
+}
+
+// cookiesFor returns the cookies the browser would send to the address.
+func cookiesFor(s *session, address string) []*network.Cookie {
+	s.t.Helper()
+	var got network.GetCookiesResult
+	s.run(into(&got, func(ctx context.Context, t *chromedp.Target) (network.GetCookiesResult, error) {
+		return cdp.Call(ctx, t, network.GetCookies, network.GetCookiesParams{URLs: []string{address}})
+	}))
+	return got.Cookies
 }
 
 // downloadAddress opens an address that answers with a file.
 func downloadAddress(s *session, address string) (string, []byte) {
 	s.t.Helper()
-	s.run(chromedp.ActionFunc(func(ctx context.Context) error {
-		_, _, _, _, err := page.Navigate(address).Do(ctx)
-		return err
-	}))
+	s.run(command(page.Navigate, page.NavigateParams{URL: address}))
 	end := time.After(15 * time.Second)
 	for {
 		select {
