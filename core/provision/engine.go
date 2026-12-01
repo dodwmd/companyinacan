@@ -682,8 +682,17 @@ func (e *Engine) call(ctx context.Context, run Run, st *stepRow, key string, com
 		if !p.Employed() {
 			return "", "", permanent("not_employed")
 		}
+		// An account this module disabled (compensation, a leaver) is only adopted by
+		// CreateAccount, so it has to be enabled too, but never for someone who is leaving.
+		disabled := state == "disabled"
+		if disabled && p.Status == "offboarding" {
+			return "", "", permanent("offboarding")
+		}
 		created, err := c.CreateAccount(ctx, key, p.Identity())
-		return created, "", err
+		if err != nil || !disabled {
+			return created, "", err
+		}
+		return created, "", c.UpdateAccount(ctx, key+":enable", created, p.Identity())
 	}
 	switch op {
 	case opUpdateAccount:

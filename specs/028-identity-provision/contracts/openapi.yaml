@@ -104,6 +104,7 @@ paths:
     post:
       operationId: retryRun
       summary: Re-queue dead-lettered steps with fresh attempts
+      description: Refused (409) for a compensated joiner or mover run, one whose completed steps were undone, in full or in part. Start a new run with a new Idempotency-Key instead. A leaver run is never compensated.
       x-permission: provision.write
       parameters: [{ $ref: "#/components/parameters/RunID" }]
       responses:

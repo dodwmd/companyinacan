@@ -92,11 +92,23 @@ releases the run at once (removal was never gated; deletion still is). The flag 
   dead-letter the step. Retrying a dead-lettered step (`POST .../retry`) resets its counters and asks
   for a fresh approval if it needs one; permanent failures (4xx, unimplemented, hostile
   responses) stop at once. A stopped step is **dead-lettered**: `provision.failed.v1` is published and
-  the run appears in `GET /v1/provision/dead-letters` until an administrator retries it.
+  the run appears in `GET /v1/provision/dead-letters` until an administrator retries it (a compensated
+  run cannot be retried and stays listed).
 * A failed **joiner or mover** is compensated: completed steps are undone newest first (accounts are
   disabled, not deleted, unless `compensate_with_delete`). A failed **leaver** is never rolled back
   (access is not handed back automatically) and one dead step does not stop the others: the remaining
   accounts are still disabled and the run ends `failed`.
+* A **compensated run cannot be retried** (`POST .../retry` answers 409). This covers a run that ended
+  `compensated`, and one that ended `failed` because part of the compensation failed: a retry would run
+  only the dead steps, not the undone ones, and report success with the access missing. Fix the cause,
+  then start a new run (`POST /v1/provision/runs` with a **new** `Idempotency-Key`; the old key returns
+  the old run). It plans every step again, with new connector keys and new approvals. After a failed
+  compensation, also check the connector named by the `comp_failed` step. A run retried before this
+  rule existed may say `succeeded` with the account still disabled; a new joiner run repairs it.
+* A joiner that finds an account provisioning had disabled (by compensation or by a leaver) enables it:
+  `create_account` (which only adopts an existing account) is followed by `update_account` with
+  `active: true`, under the key `<run id>:<step number>:enable`. For someone who is `offboarding` the
+  step is dead-lettered (`offboarding`) and nothing is enabled. A leaver is never compensated.
 * The task step is optional: a checklist that cannot be created never fails a run.
 
 ### Approvals and separation of duties
@@ -116,10 +128,10 @@ the person or the initiator, so their own `user:` account, or a delegate of it, 
 request and cast the vote. The module then refuses the decision: the step is `rejected`
 (`separation_of_duties`), the privileged action is not run, and the run fails as for any rejected
 approval. Nobody else can vote on that request any more. For a leaver's deletion, `POST .../retry`
-opens a new request. A joiner or mover has been compensated by then, and retry redoes only `dead` and
-`rejected` steps, not compensated ones: check the accounts afterwards. A person with no linked account,
-or with a second account that is not linked, is not recognised, and a run started with the module's
-static API token names no initiator account.
+opens a new request. A joiner or mover that had completed steps has been compensated by then and cannot
+be retried: start a new run, which opens a new request. A person with no linked account, or with a second
+account that is not linked, is not recognised, and a run started with the module's static API token
+names no initiator account.
 
 **Access removal is never gated.** A leaver's group removals, account disables and the can-core kill
 switch run on the last day whatever the state of any approval: a pending, refused or expired approval can

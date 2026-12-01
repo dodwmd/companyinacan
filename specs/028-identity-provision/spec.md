@@ -31,7 +31,7 @@ left.
    urgent, it happens at once. If the person is privileged, a second person approves first.
 5. **Something fails.** A connector times out: the step retries with backoff and the same key. It keeps
    failing: it is dead-lettered, an event is published, and an administrator retries it. A joiner that
-   fails half-way is compensated.
+   fails half-way is compensated; the administrator then starts a new run rather than retrying.
 
 ## Requirements
 
@@ -53,6 +53,11 @@ left.
   stubs with no network access.
 - FR-5 Dry-run and plan mode; per-step retries with backoff and a dead letter; compensation; a state
   machine persisted in SQLite so a crash resumes.
+- FR-5a A compensated joiner or mover run (any completed step undone, or its undo failed) cannot be
+  retried: retrying would redo only the dead steps and report success with access missing. It is refused
+  and a new run is started instead. A joiner's create step enables an account this module had disabled,
+  except for a person who is offboarding. A leaver run is never compensated and its retry is never
+  refused on these grounds.
 - FR-6 Effective-dated leaver (disable on the last day, not before); urgent terminations act at once.
 - FR-7 Approvals gate for sensitive steps via the approvals engine; a privileged leaver needs a second
   person.
