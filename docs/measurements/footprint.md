@@ -120,6 +120,17 @@ page twenty times, and peak RSS rose from 16.0 to 17.8 MiB idle.
 adapters alone, and 21.02 MiB with both (locally, same flags: the adapters add 72 KB to 20.95), over the budget of
 21. Its binary budget went from 21 to 22. Memory budgets are unchanged.
 
+**Later: can-core's peak was a login on top of earlier work** (2026-11-30). In CI the loaded peak RSS of
+can-core rose from 54 to 56 MiB before the website editor to 58 to 62 MiB typically, and three runs reached the
+64 MiB budget or passed it (64.0, 65.1, 65.4). The peak is a sign-in: argon2id's 19 MiB on top of whatever is
+resident when it starts, and after a website publish that included about 10 MiB of garbage and free heap pages.
+Memory is now returned before each hash as well as after it (same parameters, same single hash slot; a second
+forced collection, under 1 ms in a back-to-back timing with 8 MiB of live heap). Locally (can-core alone, release
+flags, `GOMAXPROCS=4`: sign in, visit the admin pages, publish and roll back the website, sign in repeatedly; six
+alternating runs) the process peak went from 50.6 to 57.6 MiB (median 54.7) to 48.4 to 49.6 (median 49.0). The
+budget is unchanged. What remains of the peak is about 19 MiB of resident binary, 14 MiB of anonymous memory and
+the hash itself.
+
 ## Tried and not adopted
 
 | Idea | Result |

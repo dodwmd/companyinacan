@@ -70,17 +70,22 @@ func dummyHash() string {
 	return encode(p, b[:p.SaltLen], b[p.SaltLen:])
 }
 
-// releaseHashMemory returns argon2's working memory to the operating system; otherwise the 19 MiB
-// of one login stays resident in an idle process for a long time. It is a forced, blocking garbage
-// collection plus the return of the pages, and the next hash faults them in again: measured on a
-// development machine (amd64), a verification went from about 13 ms to 17-19 ms, 30 to 45% more,
-// with 8 to 40 MiB of live heap. It is bounded by the hash slot, hidden inside MinLoginTime for a
-// login, and paid only where a password is hashed.
+// releaseHashMemory collects garbage and returns free pages to the operating system. It runs on
+// both sides of every argon2 evaluation. After: otherwise the 19 MiB working memory of one login
+// stays resident in an idle process for a long time. Before: otherwise those 19 MiB can come on top
+// of what earlier work left behind (about 10 MiB after a website publish), and that sum was the
+// process's peak. Each call is a forced, blocking garbage collection, and released pages are faulted
+// in again when next used: measured on a development machine (amd64), the call after the hash took a
+// verification from about 13 ms to 17-19 ms, with 8 to 40 MiB of live heap. The calls are bounded by
+// the hash slot, hidden inside MinLoginTime for a login, and paid only where a password is hashed.
 func releaseHashMemory() {
 	if currentParams.Memory >= 4*1024 { // pointless under TestingParams
-		debug.FreeOSMemory()
+		freeOSMemory()
 	}
 }
+
+// freeOSMemory is replaced by a test.
+var freeOSMemory = debug.FreeOSMemory
 
 type parsed struct {
 	Params
