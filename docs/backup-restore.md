@@ -376,6 +376,8 @@ reaches the bucket; once there is an erasure to record, every run fails with exi
 (exit 22). The frequent sync calls the webhook once per fault, again after a day or after a successful run.
 
 **Servers set up by an earlier release** need `can up` (or `can backup install`) once, for the new script and timer.
+Until then the backup also copies the key that seals the [outbound webhook](../specs/081-outbound-webhooks/spec.md)
+secrets: do this before adding a webhook.
 
 **What is not covered:**
 
@@ -452,8 +454,8 @@ can-core runs a Postgres in `can-data` for modules that need one (today `support
 ## What is and is not in a snapshot
 
 - In: `can-core/state.db`, `can-core/secrets.json`, `company.yaml`, each module hook's dump, the local-path volumes (except can-core's
-  live database, the SQLite files of the modules dumped in that run and the shared Postgres's data directory), a copy of the k3s datastore, node
-  token and encryption key, the erasure ledger copy.
+  live database and webhook sealing key, the SQLite files of the modules dumped in that run and the shared Postgres's data
+  directory), a copy of the k3s datastore, node token and encryption key, the erasure ledger copy.
 - A module without a backup hook that keeps SQLite on a volume is covered only by the raw copy of live files, which
   may be inconsistent. `can backup install` warns. Every shipped module has a hook.
 - Not there: the site's content (it is built from your company repository), database servers' files, the content of an

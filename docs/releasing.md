@@ -267,6 +267,15 @@ equity 0.5.0 (specs/080-equity-leavers). Say this in the release notes:
 - Nothing is terminated by itself. **Only changes after the approval are listed**: for people already
   offboarding or former, record the leaving date on their grants as before.
 
+## Upgrade note: outbound webhooks
+
+can-core (specs/081-outbound-webhooks). Say this in the release notes:
+
+- **Rewrite the backup script before adding the first webhook.** `can upgrade` does not rewrite it: run `can up`
+  with the `--backup-*` flags, or `can backup install --kit <kit file> --enable` on the server, with the new `can`.
+  An older script copies the key that seals the webhook secrets into the backup.
+- A restore switches every webhook off.
+
 ## Upgrade note: paid exercises
 
 equity 0.6.0, migration `008_exercise_refund.sql` (specs/082-equity-paid-exercise). Say this in the release notes:

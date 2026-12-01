@@ -114,6 +114,12 @@ Unauthenticated requests to a session route get `303 /login`. Routes marked step
 | `GET /static/{file}` | no | Embedded stylesheet, icons and the two scripts (`push.js`, and nothing else). Requested with `?v=<content hash>` (as the pages do) the response is `public, max-age=31536000, immutable`; otherwise `public, max-age=3600`. `sw.js` is not served here |
 | `GET /manifest.webmanifest` | no | Web app manifest (id, scope, standalone, theme and background colours equal to the stylesheet's, separate `any` and `maskable` icons, shortcuts to `/approvals` and `/notifications`) |
 | `GET /sw.js` | no | The push-only service worker (E19a): listeners `push` and `notificationclick` only, no request interception, no cache. `Content-Type: text/javascript`, `Cache-Control: no-cache`, `Service-Worker-Allowed: /`, `Content-Security-Policy: default-src 'none'` |
+| `GET /webhooks` | yes (`platform.webhooks`) | Outbound webhooks (`specs/081-outbound-webhooks/`): the subscriptions, their state and the event types and fields that can be sent |
+| `POST /webhooks` | yes (`platform.webhooks`, step-up) | Fields `name`, `url`, `events` (repeated). Shows the signing secret once |
+| `POST /webhooks/{id}/rotate` | yes (`platform.webhooks`, step-up) | New signing secret, shown once |
+| `POST /webhooks/{id}/enable` | yes (`platform.webhooks`, step-up) | Switch on, 303 `/webhooks` |
+| `POST /webhooks/{id}/disable` | yes (`platform.webhooks`, step-up) | Switch off and give up what waits, 303 `/webhooks` |
+| `POST /webhooks/{id}/delete` | yes (`platform.webhooks`, step-up) | Delete with its delivery log, 303 `/webhooks` |
 
 Status codes on pages: 200, 303, 400 (bad form), 403 (CSRF / cross-site), 404, 409 (requeue of a non-dead
 delivery), 429, 502 (leads gateway), 500, 503.
