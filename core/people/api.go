@@ -494,6 +494,7 @@ func (a *API) Handler() http.Handler {
 	})
 
 	a.routesE14b(route)
+	a.routesAssets(route)
 
 	if a.Can != nil {
 		mux.Handle("POST /v1/can/events", a.Can)

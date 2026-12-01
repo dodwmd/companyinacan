@@ -249,6 +249,15 @@ equity, migration `008_exercise_refund.sql` (specs/082-equity-paid-exercise). Sa
 - Grants whose window ended with a paid exercise stayed `active` and stopped the expiry sweep. After the upgrade
   the sweep goes on; check Exercises with status *Payment recorded*.
 
+## Upgrade note: equipment register
+
+people 0.9.0, image `can-people` 0.7.0, migration `010_assets.sql` (specs/083-assets). Say this in the release notes:
+
+- The `people` upgrade **waits for approval**: it keeps a new data class (`people-assets`) and adds the web UI path
+  `/assets`. Until it is approved, nothing else of the new `people` version reaches the server.
+- `hr` and `admin` keep the register; no new permission or role. Employees see their own items.
+- The register starts empty: nothing is imported, and items given out before are entered by hand.
+
 ## Cutting a release
 
 ```sh

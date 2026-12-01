@@ -124,6 +124,8 @@ var exportTables = map[string][]table{
 		plain("goals", "Goals", "id scope owner_id team_id title description period visibility status parent_id created_by created_at updated_at"),
 		plain("key_results", "Key results", "id goal_id title unit start_value target_value current_value created_at"),
 		plain("goal_updates", "Progress updates", "id goal_id kr_id author_id value comment created_at"),
+		plain("assets", "Equipment and asset register", "seq id category name tag serial retired_on retired_by created_at created_by"),
+		plain("asset_assignments", "Who holds and held each item", "seq id asset_id person_id assigned_on assigned_by returned_on returned_by outcome"),
 		plain("review_templates", "Review question templates", "id name questions created_by created_at"),
 		plain("review_cycles", "Review cycles", "id name state template_id questions anonymity min_responses rating_max due_date created_by opened_at calibration_at closed_at created_at"),
 		table{Name: "review_participants", Description: "One review per person and cycle",

@@ -214,6 +214,9 @@ type personView struct {
 	CanSensitive                    bool
 	SensitivePath                   string
 	Phone, PreferredName, WorkPhone string
+	// The equipment register, for those who keep it, about somebody else.
+	ShowAssets, Leaver bool
+	Assets             []assetRow
 }
 
 func (u *UI) personView(c *uiCtx, p *Person) (*personView, *namer) {
@@ -427,6 +430,14 @@ func (u *UI) person(c *uiCtx) error {
 		}
 	}
 	_ = n
+	if !v.Self && u.Svc.CanManageAssets(c.a) {
+		held, err := u.Svc.AssetsOfPerson(c.r.Context(), c.a, id)
+		if err != nil {
+			return err
+		}
+		v.ShowAssets, v.Assets = true, u.personAssetRows(held.Held)
+		v.Leaver = p.Status == StOffboarding || p.Status == StFormer
+	}
 	_, serr := u.Svc.SensitiveFieldsFor(c.r.Context(), c.a, id)
 	v.CanSensitive = serr == nil
 	v.SensitivePath = sensPath(c, id)

@@ -151,6 +151,7 @@ the admin UI preview) lists them as "newly allowed" first.
 | `people` | `retention.directory-basic` | `config.retention.directory-basic` | approval: data of this class is deleted sooner |
 | `people` | `retention.people-sensitive` | `config.retention.people-sensitive` | approval: data of this class is deleted sooner |
 | `people` | `retention.people-checklists` | `config.retention.people-checklists` | approval: data of this class is deleted sooner |
+| `people` | `retention.people-assets` | `config.retention.people-assets` | approval: data of this class is deleted sooner |
 | `people` | `retention.performance-oneonone` | `config.retention.performance-oneonone` | approval: data of this class is deleted sooner |
 | `people` | `retention.performance-goals` | `config.retention.performance-goals` | approval: data of this class is deleted sooner |
 | `people` | `retention.performance-reviews` | `config.retention.performance-reviews` | approval: data of this class is deleted sooner |

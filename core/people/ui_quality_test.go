@@ -33,7 +33,7 @@ func TestUIMessageCatalogueComplete(t *testing.T) {
 			used[m[1]] = e.Name()
 		}
 	}
-	for _, f := range []string{"ui.go", "ui_pages.go", "ui_session.go"} {
+	for _, f := range []string{"ui.go", "ui_pages.go", "ui_session.go", "ui_assets.go"} {
 		b, _ := os.ReadFile(f)
 		for _, m := range goRe.FindAllStringSubmatch(string(b), -1) {
 			used[m[1]] = f
@@ -60,6 +60,9 @@ func TestUIMessageCatalogueComplete(t *testing.T) {
 		{"cadence.", []string{"weekly", "biweekly", "monthly"}},
 		{"mstatus.", []string{"scheduled", "held", "cancelled"}},
 		{"scope.", []string{"person", "team", "company"}},
+		{"asset.cat.", AssetCategories},
+		{"asset.state.", []string{AssetAvailable, AssetAssigned, AssetRetired}},
+		{"asset.outcome.", []string{OutcomeReturned, OutcomeNotReturned}},
 		{"gstatus.", goalStatuses},
 		{"vis.", goalVisibilities},
 		{"goals.", []string{"team", "company"}},
@@ -174,6 +177,27 @@ func renderAllPages(t *testing.T) []shot {
 	add("review-manager-form", cb, "/reviews/"+rid)
 	add("feedback-inbox", u.login(t, benA), "/feedback")
 	add("err-not-found", ca, "/people/bogus")
+	// The equipment register, added last so that it changes none of the pages above.
+	_, hanaA := u.person("Hana", "", RoleEmployee, RoleHR)
+	laptop, err := u.s.CreateAsset(u.ctx, hanaA, AssetInput{Category: "laptop", Name: "Example laptop 14", Tag: "IT-001", Serial: "SN-EXAMPLE-1"})
+	u.must(err)
+	_, err = u.s.AssignAsset(u.ctx, hanaA, laptop.ID, ann.ID, "2026-03-02")
+	u.must(err)
+	phone, err := u.s.CreateAsset(u.ctx, hanaA, AssetInput{Category: "phone", Name: "Example phone"})
+	u.must(err)
+	x, err := u.s.AssignAsset(u.ctx, hanaA, phone.ID, ann.ID, "2026-03-02")
+	u.must(err)
+	_, err = u.s.ReturnAsset(u.ctx, hanaA, phone.ID, x.AssignmentID, "2026-03-05")
+	u.must(err)
+	_, err = u.s.ChangeStatus(u.ctx, u.hr, ann.ID, StOffboarding, "", "")
+	u.must(err)
+	ch := u.login(t, hanaA)
+	add("assets-mine", ca, "/assets")
+	add("assets-register", ch, "/assets")
+	add("asset-assigned", ch, "/assets/"+laptop.ID)
+	add("asset-available", ch, "/assets/"+phone.ID)
+	add("assets-leavers", ch, "/assets/leavers")
+	add("person-leaver", ch, "/people/"+ann.ID)
 	return out
 }
 
