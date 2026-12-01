@@ -26,6 +26,36 @@ func TestRedactKnownSecretsAndPatterns(t *testing.T) {
 	}
 }
 
+func TestRedactURLsCloudKeysJoinTokensAndCutKeys(t *testing.T) {
+	r := NewRedactor()
+	hash := strings.Repeat("0a", 32)
+	const begin = "-----BEGIN OPENSSH PRIVATE KEY-----" // scan-secrets:allow fake key text proving the redactor works
+	cases := map[string]string{
+		"fetch https://bob:hunter22@example.com/x":          "fetch https://" + Redacted + "@example.com/x", // scan-secrets:allow fake credential
+		"clone https://ghp_abcdef@example.com failed":       "clone https://" + Redacted + "@example.com failed",
+		"s3:https://k:p@ss@host:9000/bucket":                "s3:https://" + Redacted + "@host:9000/bucket", // scan-secrets:allow fake credential
+		"https://example.com:443/a@b?c=d@e":                 "https://example.com:443/a@b?c=d@e",
+		"AWS_SECRET_ACCESS_KEY=wJalrXUtnFEMI/K7MDENG next":  "AWS_SECRET_ACCESS_KEY=" + Redacted + " next", // scan-secrets:allow fake credential
+		`aws_secret_access_key = "abcd1234efgh"`:            `aws_secret_access_key = "` + Redacted + `"`,  // scan-secrets:allow fake credential
+		"GET /o?X-Amz-Date=1&X-Amz-Signature=deadbeef0&a=1": "GET /o?X-Amz-Date=1&X-Amz-Signature=" + Redacted + "&a=1",
+		"join K10" + hash + "::server:abc123def now":        "join " + Redacted + " now",
+		"K10" + hash: Redacted,
+		// A key with no END line: its body goes, what follows stays.
+		begin + "\nb3BlbnNzaC1rZXk=\nAAAAB3Nz\nCAN_ERROR: boom":                   begin + " " + Redacted + "\nCAN_ERROR: boom",
+		"  " + begin + "\r\n  Proc-Type: 4,ENCRYPTED\r\n\r\n  MIIEpAIB\r\n  Ab==": "  " + begin + " " + Redacted + "\n",
+		`{"k":"` + begin + `\nMIIEpAIB\nAAAA"}`:                                   `{"k":"` + begin + " " + Redacted + "\n" + `"}`,
+	}
+	for in, want := range cases {
+		got := r.Redact(in)
+		if got != want {
+			t.Errorf("Redact(%q)\n got %q\nwant %q", in, got, want)
+		}
+		if again := r.Redact(got); again != got {
+			t.Errorf("redacting twice changed %q to %q", got, again)
+		}
+	}
+}
+
 func TestRedactErrKeepsChain(t *testing.T) {
 	r := NewRedactor()
 	r.Add("topsecretvalue")

@@ -37,6 +37,45 @@ func TestBootstrapErrorNamesTheStepAndCause(t *testing.T) {
 	}
 }
 
+// An installer error that a retry dealt with must not be given as the cause of what failed later.
+// The log comes from the script's own retry helper, so a reworded warning fails here.
+func TestBootstrapErrorForgetsARetriedDownload(t *testing.T) {
+	exit := errors.New("ssh host: exit status 1")
+	installer := flaky("1", "1", "[ERROR]  Download failed")
+	retried, _, runErr := runRetry(t, "cat >\"$DIR/installer\" <<'END'\n"+installer+"\nEND",
+		`echo "CAN_STEP: k3s"; curl; install_k3s "$DIR/installer" "$DIR/log"`)
+	if runErr != nil || !strings.Contains(retried, "[ERROR]  Download failed") || !strings.Contains(retried, installerRetry) {
+		t.Fatalf("%v\n%s", runErr, retried)
+	}
+	for name, c := range map[string]struct{ after, want string }{
+		"node not ready": {"CAN_STEP: ready\nCAN_ERROR: node did not become Ready\n", "CAN_ERROR: node did not become Ready"},
+		"image checksum": {"CAN_ERROR: checksum mismatch for x.tar\n", "CAN_ERROR: checksum mismatch for x.tar"},
+		"unmarked":       {"CAN_STEP: node-firewall\nError: Could not process rule\n", "Error: Could not process rule"},
+		"same step":      {"Job for k3s.service failed\n" + installerFailed + "\n", installerFailed},
+	} {
+		got := bootstrapError(retried+c.after, exit).Error()
+		if !strings.HasSuffix(got, ": "+c.want) || strings.Contains(got, "Download failed") {
+			t.Errorf("%s: got %q, want it to end %q", name, got, c.want)
+		}
+	}
+	// Without a retry in between, a later CAN_ERROR still wins over an earlier [ERROR].
+	got := bootstrapError("CAN_STEP: k3s\n[ERROR]  something minor\nCAN_ERROR: node did not become Ready\n", exit).Error()
+	if !strings.HasSuffix(got, ": CAN_ERROR: node did not become Ready") {
+		t.Errorf("got %q", got)
+	}
+}
+
+func TestBootstrapErrorIsPrintableAndBounded(t *testing.T) {
+	got := bootstrapError(printable("CAN_STEP: k3s\x1b]0;x\a\n\x1b[31m[ERROR]\x1b[0m\tbad\x00 thing‮\r\n"+installerFailed+"\n"), errors.New("exit")).Error()
+	if want := "bootstrap failed at step k3s (bash " + bootstrapPath + "): exit: [ERROR] bad thing"; got != want {
+		t.Errorf("got %q, want %q", got, want)
+	}
+	got = bootstrapError("CAN_STEP: "+strings.Repeat("s", 5000)+"\nboom\n", errors.New("exit")).Error()
+	if len(got) > 200 || !strings.Contains(got, strings.Repeat("s", maxStep)+"... (bash") {
+		t.Errorf("a long step name must be cut: %q", got)
+	}
+}
+
 func TestSSHCreateBootstrapFailureIsExplainedAndRedacted(t *testing.T) {
 	// The secret straddles the cut: it must be redacted before the line is shortened.
 	const secret = "hunter2-very-secret-value"
