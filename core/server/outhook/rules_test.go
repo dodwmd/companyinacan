@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/dodwmd/companyinacan/core/server/store"
+	"github.com/dodwmd/companyinacan/core/work"
 )
 
 type schema struct {
@@ -48,6 +49,19 @@ func TestAllowListMatchesTheEventSchemas(t *testing.T) {
 				t.Errorf("%s: the schema has no data field %q", e.Type, f)
 			}
 		}
+	}
+}
+
+func TestOnlyDefaultStatusNamesAreSent(t *testing.T) {
+	for _, s := range work.DefaultWorkflow().Statuses {
+		if !status(s.Name) {
+			t.Errorf("default status %q is dropped", s.Name)
+		}
+	}
+	body, err := Payload(store.Event{ID: "evt_1", Type: "work.issue.transitioned.v1", Source: "work",
+		DataJSON: `{"issue_key":"OPS-1","project":"OPS","from":"waiting_on_ann","to":"done","to_category":"done"}`})
+	if err != nil || strings.Contains(string(body), "ann") || !strings.Contains(string(body), `"to":"done"`) {
+		t.Errorf("%s %v", body, err)
 	}
 }
 

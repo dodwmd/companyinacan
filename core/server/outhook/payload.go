@@ -54,7 +54,9 @@ var (
 	number   = pattern(`^[A-Z]{1,6}-[0-9]{5,}$`)
 	project  = pattern(`^[A-Z][A-Z0-9]{1,9}$`)
 	issueKey = pattern(`^[A-Z][A-Z0-9]{1,9}-[1-9][0-9]{0,9}$`)
-	status   = pattern(`^[a-z][a-z0-9_]{0,29}$`)
+	// A project's workflow may name its statuses anything, a person included: only the names of
+	// the default workflow (work.DefaultWorkflow) are sent.
+	status   = oneOf("todo", "in_progress", "in_review", "done", "cancelled")
 	priority = oneOf("P0", "P1", "P2", "P3")
 )
 

@@ -66,6 +66,10 @@ Then, in order:
    `--output json` says `platform_applied`, `modules` (`ok`, `failed`, `pending`, `unknown`, `not-checked`) and
    `upgraded`. With `--module-wait 0` modules are not checked and it says so.
 
+**Rewrite the backup script after upgrading** if it warns that the script is from an older version: run `can up` with
+the `--backup-*` flags, **before adding an [outbound webhook](../specs/081-outbound-webhooks/spec.md)**. An older script
+copies the key that seals the webhook secrets into the backup.
+
 **Module upgrades that widen what a module may do stay held** until you approve them (`can apply --plan`, then
 `--approve <module>=<code>`, or the admin UI). `can upgrade` never approves anything.
 

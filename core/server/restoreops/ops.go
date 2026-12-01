@@ -752,6 +752,9 @@ func (o *Ops) Complete(ctx context.Context) (backup.CompleteReport, error) {
 		{`UPDATE notify_deliveries SET status='suppressed', detail='discarded by restore' WHERE status='queued'`, nil},
 		// Nor is a notice to an outside webhook. It stays in the delivery log, to be requeued by hand.
 		{`UPDATE deliveries SET status='dead' WHERE status='pending' AND module_id LIKE 'webhook:%'`, nil},
+		// A webhook switched off or deleted after the backup would be back, on: the owner switches
+		// each one on again.
+		{`UPDATE outbound_webhooks SET state=?, disabled_reason=? WHERE state=?`, []any{store.WebhookDisabled, store.ReasonRestore, store.WebhookEnabled}},
 		{`DELETE FROM sessions`, nil},
 		// A one-time set-up link in the snapshot may have been used or withdrawn since.
 		{`DELETE FROM user_invites`, nil},

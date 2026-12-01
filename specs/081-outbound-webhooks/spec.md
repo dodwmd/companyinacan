@@ -26,16 +26,20 @@ from the publisher named, only with the data fields listed, and a field only whe
 | `invoice.overdue.v1` | finance | `invoice_id`, `due_date`, `days_overdue`, `count` |
 | `contract.signed.v1` | finance | `contract_id`, `version`, `signed_at` |
 | `contract.declined.v1` | finance | `contract_id`, `version` |
-| `work.issue.created.v1` | work | `issue_key`, `project`, `type`, `priority`, `status`, `created_at` |
+| `work.issue.created.v1` | work | `issue_key`, `project`, `type`, `priority`, `status`*, `created_at` |
 | `work.issue.updated.v1` | work | `issue_key`, `project`, `version`, `updated_at` |
-| `work.issue.transitioned.v1` | work | `issue_key`, `project`, `from`, `to`, `to_category`, `transitioned_at` |
+| `work.issue.transitioned.v1` | work | `issue_key`, `project`, `from`*, `to`*, `to_category`, `transitioned_at` |
 | `work.issue.priority_changed.v1` | work | `issue_key`, `project`, `from`, `to`, `version`, `changed_at` |
 | `job.opened.v1` | jobs | `job_id`, `employment_type`, `remote`, `reopened`, `opened_at` |
+
+\* Only the names of the default workflow (`todo`, `in_progress`, `in_review`, `done`, `cancelled`). A project's own
+status names are free text and are left out; `to_category` still says where an issue went.
 
 No names, addresses, titles, party ids or actors. No events of sign-in, people, leave, time, expenses,
 performance, 1:1s, feedback, equity, board or entity (votes included), applications, approvals or files. Amounts
 and record numbers of invoices are business data and are sent when the owner subscribes to them. There is no way to
-send more: adding a type or field is a code change.
+send more: adding a type or field is a code change. Project keys (in `issue_key` and `project`) and form ids are
+short identifiers somebody chose, and are sent as they are.
 
 ## Request
 
@@ -53,9 +57,18 @@ Stored sealed (AES-256-GCM, bound to the subscription) with a key in `webhook-se
 (mode 0600, made on first use). The key is not in the database, so database dumps, backups and `can export` do not
 give the secrets away; someone who can read can-core's whole data volume has both.
 
-The key is **not backed up**. After a restore onto a new server each subscription is switched off at its first
-delivery ("the secret cannot be opened"): make a new secret, give it to the receiver, switch it on. A restore also
-gives up deliveries that were waiting in the backup.
+The key is **not backed up**: the backup plan excludes `webhook-seal.key` and `webhook-seal.key.tmp` from can-core's
+volume.
+
+**A server whose backup was set up by an older `can` still copies the key** until its backup script is rewritten.
+`can upgrade` does not rewrite it (it warns). Before adding the first webhook, run `can up` with `--backup-endpoint`,
+`--backup-bucket` and `--backup-credentials-file`, or on the server `can backup install --kit <kit file> --enable` with
+the new `can`. If a backup ran with a webhook present under the old script, those snapshots hold the key beside the
+sealed secrets until they expire: after rewriting the script, make a new secret for every webhook.
+
+A restore **switches every webhook off** (one switched off or deleted after the backup would otherwise come back
+on) and gives up deliveries that were waiting in the backup. The owner switches each wanted one on again; on a new
+server, which has no key, make a new secret first and give it to the receiver.
 
 `can export` includes the id, name, event types and state of a subscription, never its address (it may carry a
 token) or secret. The address is plain text in the state database.
@@ -68,6 +81,10 @@ token) or secret. The address is plain text in the state database.
   Private, loopback, link-local (cloud metadata), carrier-grade NAT, multicast, special-purpose ranges, IPv6 outside
   global unicast (NAT64 judged by the embedded address), Azure's `168.63.129.16`, and this server's own addresses
   (`CAN_NODE_IP`, `CAN_PUBLIC_IPS`, interfaces) are refused. Cluster pod and service ranges are private.
+- **A public address behind NAT is not known to can-core.** Where the server's public address is not on an interface
+  or the node address (a cloud 1:1 NAT, a home router), `CAN_PUBLIC_IPS` is what makes it refused, and `can up` does
+  not set it. A webhook could then post to this server's own public hosts on 443, which anyone on the internet can
+  reach too; whether such a request arrives with a pod source address has not been tested.
 - No proxy, no redirects (a 3xx is a failure), no connection reuse. The receiver's response body is not stored.
 
 **NetworkPolicy: unchanged.** `allow-can-core-egress` already lets can-core reach port 443 over IPv4. Receivers
@@ -91,7 +108,7 @@ take these rows; the dispatcher for modules never sees them.
 | Switched off | after 15 failed attempts in a row (more than 5 hours of failures) |
 
 A switched-off subscription gives up what was waiting (dead, can be requeued once it is on again) and, when
-can-core switched it off, is in the "Needs attention" list of those who hold `platform.webhooks`.
+can-core or a restore switched it off, is in the "Needs attention" list of those who hold `platform.webhooks`.
 
 ## Known limits
 

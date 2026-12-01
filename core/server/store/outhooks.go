@@ -20,6 +20,7 @@ const (
 	ReasonOperator = "operator" // someone switched it off
 	ReasonFailures = "failures" // it failed too often
 	ReasonSecret   = "secret"   // its signing secret cannot be opened
+	ReasonRestore  = "restore"  // the server was restored from a backup
 )
 
 // OutboundWebhook is one subscription.

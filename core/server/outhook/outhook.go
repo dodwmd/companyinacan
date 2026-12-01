@@ -230,27 +230,27 @@ func (s *Service) Delete(ctx context.Context, a Actor, id string) error {
 }
 
 // Targets is events.Bus.External: one delivery per enabled subscription to the type, only when the
-// event comes from the publisher the allow-list names.
-func (s *Service) Targets(ctx context.Context, source, eventType string) []store.DeliveryTarget {
+// event comes from the publisher the allow-list names. The function returned counts, once the
+// event is stored, the subscriptions it was not queued for because their queue is full.
+func (s *Service) Targets(ctx context.Context, source, eventType string) ([]store.DeliveryTarget, func(context.Context)) {
 	if r, ok := allowed[eventType]; !ok || r.source != source {
-		return nil
+		return nil, nil
 	}
 	hooks, err := s.db.OutboundWebhooks(ctx)
 	if err != nil {
 		s.log.Error("outbound webhooks: cannot list the subscriptions; the event is not sent outside", "type", eventType, "error", err)
-		return nil
+		return nil, nil
 	}
 	var out []store.DeliveryTarget
+	var full []string
 	for _, w := range hooks {
 		if w.State != store.WebhookEnabled || !slices.Contains(w.Events, eventType) {
 			continue
 		}
 		n, err := s.db.OutboundPending(ctx, w.ID)
 		if err == nil && n >= MaxPending {
-			s.log.Warn("outbound webhooks: queue full; the event is not sent", "webhook", w.ID, "type", eventType)
-			if err = s.db.OutboundDropped(ctx, w.ID); err == nil {
-				continue
-			}
+			full = append(full, w.ID)
+			continue
 		}
 		if err != nil {
 			s.log.Error("outbound webhooks: cannot queue", "webhook", w.ID, "error", err)
@@ -258,7 +258,14 @@ func (s *Service) Targets(ctx context.Context, source, eventType string) []store
 		}
 		out = append(out, store.DeliveryTarget{ModuleID: store.OutboundPrefix + w.ID, URL: urlPrefix + w.ID})
 	}
-	return out
+	return out, func(ctx context.Context) {
+		for _, id := range full {
+			s.log.Warn("outbound webhooks: queue full; the event is not sent", "webhook", id, "type", eventType)
+			if err := s.db.OutboundDropped(ctx, id); err != nil {
+				s.log.Error("outbound webhooks: cannot count a dropped event", "webhook", id, "error", err)
+			}
+		}
+	}
 }
 
 // HandleEvent wakes the workers once an event has been stored (events.Bus.SubscribeAll).

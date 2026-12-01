@@ -61,6 +61,7 @@ var webhookReasons = map[string]string{
 	store.ReasonOperator: "wh.state_off",
 	store.ReasonFailures: "wh.state_failures",
 	store.ReasonSecret:   "wh.state_secret",
+	store.ReasonRestore:  "wh.state_restore",
 }
 
 func (s *Server) webhookActor(sc *sessionCtx) outhook.Actor {
@@ -178,8 +179,8 @@ func (s *Server) webhookChange(flash string, f func(*http.Request, outhook.Actor
 	}
 }
 
-// disabledWebhooks is what outbound webhooks add to the attention list: those can-core switched
-// off itself.
+// disabledWebhooks is what outbound webhooks add to the attention list: those switched off by
+// can-core or a restore, not by a person.
 func (s *Server) disabledWebhooks(ctx context.Context) ([]overviewRow, error) {
 	list, err := s.Webhooks.List(ctx)
 	if err != nil {

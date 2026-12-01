@@ -105,6 +105,11 @@ type Plan struct {
 // postgresVolume is the local-path directory of the managed Postgres (deploy/templates/postgres.yaml).
 const postgresVolume = "pvc-*_can-data_postgres-data"
 
+// WebhookKeyFile is the file beside can-core's database holding the key the signing secrets of the
+// outbound webhooks are sealed with (core/server/outhook). It is never backed up: the dump of the
+// database holds the sealed secrets.
+const WebhookKeyFile = "webhook-seal.key"
+
 // DumpedList is the file can-core writes into the dumps directory naming the modules dumped in
 // the run, one "<id> <database>" line each.
 const DumpedList = "DUMPED"
@@ -122,8 +127,9 @@ func BuildPlan(co *config.Company, mods map[string]*config.Module, s Settings) (
 	}
 	p := &Plan{Sources: []string{s.DumpsDir, s.PVCRoot, s.HostStateDir}}
 	// can-core's own database is covered by its dump (<dumps>/can-core/state.db); the live file
-	// on its volume could be copied mid-write.
-	for _, f := range []string{"state.db", "state.db-wal", "state.db-shm"} {
+	// on its volume could be copied mid-write. The webhook sealing key (and the temporary it is
+	// written through) must not travel with the sealed secrets.
+	for _, f := range []string{"state.db", "state.db-wal", "state.db-shm", WebhookKeyFile, WebhookKeyFile + ".tmp"} {
 		p.Excludes = append(p.Excludes, fmt.Sprintf("%s/pvc-*_can-system_can-core-data/%s", strings.TrimRight(s.PVCRoot, "/"), f))
 	}
 	// The data directory of the Postgres can-core runs (can-data/postgres-data) is never copied: a file

@@ -396,6 +396,39 @@ func TestQueueIsBounded(t *testing.T) {
 	if n, h := f.deliveries("pending"), f.hook(w.ID); n != MaxPending || h.Dropped != 3 {
 		t.Fatalf("%d queued, %d dropped", n, h.Dropped)
 	}
+	// A publisher repeating an event drops it once.
+	for range 3 {
+		if _, _, err := f.bus.PublishOnce(context.Background(), "forms", "lead.created.v1", json.RawMessage(`{}`), "evt_form_1"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if h := f.hook(w.ID); h.Dropped != 4 {
+		t.Errorf("%d dropped after a repeated publish", h.Dropped)
+	}
+}
+
+// Switching off while a request is in flight leaves nothing waiting; a request that still arrives
+// is recorded as delivered.
+func TestSwitchOffDuringARequest(t *testing.T) {
+	for status, want := range map[int]string{http.StatusInternalServerError: store.StatusDead, http.StatusOK: store.StatusDelivered} {
+		f := newFixture(t)
+		ctx := context.Background()
+		w, _ := f.create("one")
+		hold := make(chan struct{})
+		f.rc.hold, f.rc.status = hold, status
+		f.publish()
+		done := make(chan struct{})
+		go func() { f.svc.RunOnce(ctx); close(done) }()
+		<-f.rc.entered
+		if err := f.svc.SetEnabled(ctx, owner, w.ID, false); err != nil {
+			t.Fatal(err)
+		}
+		close(hold)
+		<-done
+		if f.deliveries(want) != 1 || f.deliveries(store.StatusPending) != 0 {
+			t.Errorf("HTTP %d: not recorded as %s", status, want)
+		}
+	}
 }
 
 // A receiver that never answers holds at most `concurrency` requests, one per subscription, and

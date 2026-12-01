@@ -109,8 +109,9 @@ type Bus struct {
 	// Extra adds delivery targets the subscriptions do not list (an adapter that holds a copy of
 	// what an erasure is about); optional. A module already subscribed is not added twice.
 	Extra func(ctx context.Context, eventType string, data json.RawMessage) []store.DeliveryTarget
-	// External adds the delivery targets outside the cluster (outbound webhooks); optional.
-	External func(ctx context.Context, source, eventType string) []store.DeliveryTarget
+	// External adds the delivery targets outside the cluster (outbound webhooks); optional. stored,
+	// when not nil, is called once the event is stored, so not for a repeated PublishOnce.
+	External func(ctx context.Context, source, eventType string) (targets []store.DeliveryTarget, stored func(context.Context))
 }
 
 // AdapterURL prefixes the URL of a delivery an adapter inside can-core takes (webhook.Dispatcher).
@@ -223,8 +224,11 @@ func (b *Bus) publish(ctx context.Context, source, eventType string, data json.R
 			}
 		}
 	}
+	var stored func(context.Context)
 	if b.External != nil && onlyModule == "" {
-		targets = append(targets, b.External(ctx, source, eventType)...)
+		var outside []store.DeliveryTarget
+		outside, stored = b.External(ctx, source, eventType)
+		targets = append(targets, outside...)
 	}
 	id, dup, err := b.db.InsertEventOnce(ctx, store.Event{ID: env.ID, Type: env.Type, Time: env.Time, Source: source, DataJSON: string(env.Data)}, sourceID, targets)
 	if err != nil {
@@ -232,6 +236,9 @@ func (b *Bus) publish(ctx context.Context, source, eventType string, data json.R
 	}
 	if dup {
 		return Envelope{ID: id, Type: eventType, Source: source}, true, nil
+	}
+	if stored != nil {
+		stored(ctx)
 	}
 	b.runHandlers(ctx, env)
 	if len(targets) > 0 {

@@ -93,11 +93,13 @@ func (db *DB) DueDeliveries(ctx context.Context, now time.Time, limit int) ([]De
 	return out, rows.Err()
 }
 
-// RecordAttempt appends to the delivery log and updates the delivery's status and next attempt.
+// RecordAttempt appends to the delivery log and updates the delivery's status and next attempt. A
+// delivery given up while the attempt was in flight (its webhook was switched off) is not made to
+// wait again; one that arrived is recorded as delivered.
 func (db *DB) RecordAttempt(ctx context.Context, deliveryID int64, a Attempt, status string, next time.Time) error {
 	return db.InTx(ctx, func(tx *sql.Tx) error {
-		if _, err := tx.ExecContext(ctx, `UPDATE deliveries SET attempts=attempts+1, status=?, next_attempt_at=? WHERE id=?`,
-			status, next.Unix(), deliveryID); err != nil {
+		if _, err := tx.ExecContext(ctx, `UPDATE deliveries SET attempts=attempts+1, status=CASE WHEN status=? AND ?=? THEN status ELSE ? END, next_attempt_at=? WHERE id=?`,
+			StatusDead, status, StatusPending, status, next.Unix(), deliveryID); err != nil {
 			return err
 		}
 		_, err := tx.ExecContext(ctx, `INSERT INTO delivery_attempts(delivery_id,attempt,at,status_code,error,duration_ms)

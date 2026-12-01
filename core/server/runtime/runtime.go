@@ -326,7 +326,7 @@ func Run(ctx context.Context, cfg Config, log *slog.Logger) error {
 	// outside never holds up a delivery to a module.
 	keyFile := ""
 	if cfg.DBPath != ":memory:" {
-		keyFile = dirOf(cfg.DBPath) + "/webhook-seal.key"
+		keyFile = dirOf(cfg.DBPath) + "/" + backup.WebhookKeyFile // excluded from the host backup
 	}
 	hooks := outhook.New(db, al, outhook.Options{KeyFile: keyFile, OwnAddresses: append(slices.Clone(cfg.PublicIPs), cfg.NodeIP), Log: log})
 	bus.External = hooks.Targets

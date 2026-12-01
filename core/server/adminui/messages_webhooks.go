@@ -25,6 +25,7 @@ func init() {
 		"wh.state_off":      "Switched off",
 		"wh.state_failures": "Switched off after repeated failures",
 		"wh.state_secret":   "Switched off: the secret cannot be opened. Make a new one, then switch it on",
+		"wh.state_restore":  "Switched off by a restore: check that it is still wanted, then switch it on",
 		"wh.rotate":         "New secret",
 		"wh.enable":         "Switch on",
 		"wh.disable":        "Switch off",
