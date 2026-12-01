@@ -87,7 +87,7 @@ func TestUISessionRoutesRequireASession(t *testing.T) {
 func TestUIContractGatesNameRealServiceMethods(t *testing.T) {
 	doc := readRouteContract(t)
 	src := ""
-	for _, f := range []string{"directory.go", "oneonone.go", "goals.go", "checklists.go", "service.go", "reviews.go", "reviews_feedback.go", "timeoff.go"} {
+	for _, f := range []string{"directory.go", "oneonone.go", "actionissues.go", "goals.go", "checklists.go", "service.go", "reviews.go", "reviews_feedback.go", "timeoff.go"} {
 		b, _ := os.ReadFile(f)
 		src += string(b)
 	}

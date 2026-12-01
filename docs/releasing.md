@@ -151,6 +151,16 @@ Say this in the release notes of the first release that has it (specs/070-approv
   decide. A manager disabled later keeps the request: withdraw it in the inbox (it returns to draft) and
   submit again.
 
+## Upgrade note: 1:1 action items as work issues
+
+people 0.6.0 and work 0.4.0 (specs/072-oneonone-action-issues). Say this in the release notes:
+
+- The `people` upgrade **waits for approval**: its manifest now consumes `work`. This is so whether or not the
+  company wants the feature. Until it is approved, nothing else of the new `people` version reaches the server.
+- Apply the new `deploy/base` with the can-core upgrade: without the `people>work:8080` pair in the admission
+  policy, `people` cannot be connected.
+- The feature is off until `modules.work.settings.action_items_project` names a project.
+
 ## Cutting a release
 
 ```sh

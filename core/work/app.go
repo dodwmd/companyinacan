@@ -2,6 +2,7 @@ package work
 
 import (
 	"context"
+	"crypto/sha256"
 	"errors"
 	"io"
 	"log/slog"
@@ -20,17 +21,21 @@ var errEOF = io.EOF
 type Secrets struct {
 	AdminToken    string // bootstrap token with every scope (CAN_WORK_ADMIN_TOKEN, >= 32 characters)
 	WebhookSecret string // HMAC secret for webhook signatures (CAN_WORK_WEBHOOK_SECRET)
+	PeopleToken   string // the people module's credential for 1:1 action items (CAN_WORK_PEOPLE_TOKEN); optional
 }
 
 // SecretsFromEnv loads and sanity-checks the secrets.
 func SecretsFromEnv(getenv func(string) string) (Secrets, error) {
-	s := Secrets{AdminToken: getenv("CAN_WORK_ADMIN_TOKEN"), WebhookSecret: getenv("CAN_WORK_WEBHOOK_SECRET")}
+	s := Secrets{AdminToken: getenv("CAN_WORK_ADMIN_TOKEN"), WebhookSecret: getenv("CAN_WORK_WEBHOOK_SECRET"), PeopleToken: getenv("CAN_WORK_PEOPLE_TOKEN")}
 	var errs []error
 	if len(s.AdminToken) < 32 || distinctBytes(s.AdminToken) < 10 {
 		errs = append(errs, errors.New("CAN_WORK_ADMIN_TOKEN is required, at least 32 characters with at least 10 different ones (for example `openssl rand -base64 32`)"))
 	}
 	if s.WebhookSecret != "" && len(s.WebhookSecret) < 16 {
 		errs = append(errs, errors.New("CAN_WORK_WEBHOOK_SECRET must be at least 16 characters when set"))
+	}
+	if s.PeopleToken != "" && (len(s.PeopleToken) < 32 || distinctBytes(s.PeopleToken) < 10 || s.PeopleToken == s.AdminToken) {
+		errs = append(errs, errors.New("CAN_WORK_PEOPLE_TOKEN must be at least 32 characters with at least 10 different ones and differ from CAN_WORK_ADMIN_TOKEN"))
 	}
 	return s, errors.Join(errs...)
 }
@@ -107,6 +112,11 @@ func NewApp(cfg *Config, sec Secrets, opt Options) (*App, error) {
 	if cfg.authPenalty > 0 {
 		a.penalty = cfg.authPenalty
 	}
+	if sec.PeopleToken != "" {
+		h := sha256.Sum256([]byte(sec.PeopleToken))
+		a.linkHash = &h
+	}
+	a.actionProject = cfg.ActionItems.Project
 	a.forceSecure = cfg.forceSecure(opt.PublicURL)
 	a.tokenLogin = cfg.tokenLogin()
 	if opt.Can != nil {

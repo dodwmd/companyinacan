@@ -1,6 +1,6 @@
 # What works today, what is experimental, what is unverified
 
-As of 2026-11-27. Derived from the code, the module manifests and charts, and the CI workflows, not from other
+As of 2026-11-30. Derived from the code, the module manifests and charts, and the CI workflows, not from other
 documents. **No part of this project has run on a real server, no release has been published, and no real phone or
 https site has been tried in a browser.** Do not put real company data in it yet.
 
@@ -75,6 +75,7 @@ applications are not in it.
 | Website editor (preview, publish, rollback, `can pull`) | unit tests against a fake Kubernetes API; admission policies by dry run on k3d; compose end-to-end and browser suites | publishing from can-core to a site pod on a cluster ([site-editor.md](site-editor.md)) |
 | Users and roles, onboarding wizard, module catalogue | unit tests; the catalogue in compose records state only | enabling a module from the admin UI on a cluster |
 | OIDC single sign-on, Web Push, SCIM, CSV import, accounting | unit tests against fakes | any real identity provider, push service, SCIM client or accounting system |
+| 1:1 action items as work issues | unit tests, and the real `people` and `work` services against each other in-process; the connection against a fake Kubernetes API ([specs/072](../specs/072-oneonone-action-issues/spec.md)) | any cluster (the NetworkPolicies and admission pair), the compose stack (not wired), a browser |
 | Contracts signed by emailed link | unit tests; signed in a browser through the compose SMTP sink | a real relay, legal review |
 | Outbound email | fake relays and the compose sink | a real relay, deliverability |
 | Support inbox mail (`company.yaml`) | `support-mail` on k3d: a message in an in-memory IMAP server becomes a ticket, a reply reaches its SMTP side ([specs/059](../specs/059-support-mailbox/spec.md)) | a real mail provider or relay (the job shows an untrusted relay certificate refused), STARTTLS fetch |

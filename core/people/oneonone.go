@@ -7,6 +7,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/dodwmd/companyinacan/core/worklink"
 )
 
 // Series is a recurring 1:1 between a manager and one direct report.
@@ -26,7 +28,8 @@ type AgendaItem struct {
 	CreatedAt string `json:"created_at"`
 }
 
-// ActionItem is a follow-up from a 1:1. WorkIssueID links it to a `work` issue once one exists.
+// ActionItem is a follow-up from a 1:1. WorkIssueID links it to a `work` issue once one exists;
+// Work is set only for an issue made from here (actionissues.go), never for a link typed in.
 type ActionItem struct {
 	ID          string `json:"id"`
 	MeetingID   string `json:"meeting_id"`
@@ -35,6 +38,9 @@ type ActionItem struct {
 	DueDate     string `json:"due_date,omitempty"`
 	Status      string `json:"status"`
 	WorkIssueID string `json:"work_issue_id,omitempty"`
+
+	Work    *ActionWork `json:"work,omitempty"`
+	workRef string
 }
 
 // Meeting is one occurrence. PrivateNotes is set only for the manager of the series; for
@@ -49,6 +55,7 @@ type Meeting struct {
 	Agenda       []AgendaItem `json:"agenda,omitempty"`
 	Actions      []ActionItem `json:"actions,omitempty"`
 	FollowUps    []ActionItem `json:"follow_ups,omitempty"` // open actions from earlier meetings in the series
+	WorkTracker  bool         `json:"work_tracker"`         // issues can be made from action items
 }
 
 type seriesRow struct {
@@ -264,14 +271,15 @@ func (s *Service) GetMeeting(ctx context.Context, a Actor, meetingID string) (*M
 		m.Agenda = append(m.Agenda, it)
 	}
 	_ = ar.Close()
-	const actCols = `id, meeting_id, text, assignee_id, due_date, status, work_issue_id`
 	for _, q := range []struct {
 		dst  *[]ActionItem
 		sql  string
 		args []any
 	}{
-		{&m.Actions, `SELECT ` + actCols + ` FROM action_items WHERE meeting_id = ? ORDER BY created_at, id`, []any{meetingID}},
-		{&m.FollowUps, `SELECT ` + actCols + ` FROM action_items WHERE status = 'open' AND meeting_id != ? AND meeting_id IN (SELECT id FROM oneonone_meetings WHERE series_id = ? AND scheduled_at <= ?) ORDER BY created_at, id`, []any{meetingID, sid, at}},
+		{&m.Actions, `SELECT ` + actionCols + ` FROM action_items WHERE meeting_id = ? ORDER BY created_at, id`, []any{meetingID}},
+		// Unfinished actions carry over. One with an issue is asked about even when it was done,
+		// because the tracker may have reopened it.
+		{&m.FollowUps, `SELECT ` + actionCols + ` FROM action_items WHERE (status = 'open' OR work_ref != '') AND meeting_id != ? AND meeting_id IN (SELECT id FROM oneonone_meetings WHERE series_id = ? AND scheduled_at <= ?) ORDER BY created_at, id`, []any{meetingID, sid, at}},
 	} {
 		rows, err := s.db.QueryContext(ctx, q.sql, q.args...)
 		if err != nil {
@@ -279,14 +287,28 @@ func (s *Service) GetMeeting(ctx context.Context, a Actor, meetingID string) (*M
 		}
 		for rows.Next() {
 			var it ActionItem
-			if err := rows.Scan(&it.ID, &it.MeetingID, &it.Text, &it.AssigneeID, &it.DueDate, &it.Status, &it.WorkIssueID); err != nil {
+			if err := scanAction(rows, &it); err != nil {
 				_ = rows.Close()
 				return nil, err
 			}
 			*q.dst = append(*q.dst, it)
 		}
-		_ = rows.Close()
+		if err := errors.Join(rows.Err(), rows.Close()); err != nil {
+			return nil, err
+		}
 	}
+	var items []*ActionItem
+	for i := range m.Actions {
+		items = append(items, &m.Actions[i])
+	}
+	for i := range m.FollowUps {
+		items = append(items, &m.FollowUps[i])
+	}
+	if err := s.refreshWork(ctx, items); err != nil {
+		return nil, err
+	}
+	m.FollowUps = slices.DeleteFunc(m.FollowUps, func(it ActionItem) bool { return it.Status != "open" })
+	m.WorkTracker = s.work != nil
 	return m, nil
 }
 
@@ -402,41 +424,56 @@ func (s *Service) AddAction(ctx context.Context, a Actor, meetingID, text, assig
 	return it, s.auditWrite(ctx, a, "write", "meeting:"+meetingID, []string{"actions"})
 }
 
-// UpdateAction sets status and/or the linked work issue. Either participant.
+// UpdateAction sets status and/or the linked work issue. Either participant. An action whose
+// issue was made from here keeps that link, and its status follows the tracker while the tracker
+// has the issue and is connected.
 func (s *Service) UpdateAction(ctx context.Context, a Actor, actionID string, status, workIssue *string) (*ActionItem, error) {
-	var meetingID string
-	err := s.db.QueryRowContext(ctx, `SELECT meeting_id FROM action_items WHERE id = ?`, actionID).Scan(&meetingID)
-	if errors.Is(err, sql.ErrNoRows) {
-		return nil, ErrNotFound
-	}
+	it, err := s.action(ctx, actionID)
 	if err != nil {
 		return nil, err
 	}
+	meetingID := it.MeetingID
 	if _, _, err := s.meetingWrite(ctx, a, meetingID); err != nil {
 		return nil, err
 	}
 	if status == nil && workIssue == nil {
 		return nil, invalid("no fields to change")
 	}
+	if status != nil && *status != "open" && *status != "done" {
+		return nil, invalid("status must be open or done")
+	}
+	if workIssue != nil {
+		if *workIssue != "" && !issueIDRe.MatchString(*workIssue) {
+			return nil, invalid("work_issue_id has an invalid format")
+		}
+		if it.workRef != "" && it.WorkIssueID != "" {
+			return nil, conflict("the issue of this action item was made from here; the link cannot be changed")
+		}
+	}
 	if status != nil {
-		if *status != "open" && *status != "done" {
-			return nil, invalid("status must be open or done")
+		if it.workRef != "" && s.work != nil {
+			if err := s.refreshWork(ctx, []*ActionItem{it}); err != nil {
+				return nil, err
+			}
+			switch it.Work.State {
+			case WorkLinked:
+				return nil, conflict("the status of this action item follows %s: change it in the work tracker", it.WorkIssueID)
+			case WorkUnavailable:
+				return nil, worklink.ErrUnavailable
+			}
 		}
 		if _, err := s.db.ExecContext(ctx, `UPDATE action_items SET status = ? WHERE id = ?`, *status, actionID); err != nil {
 			return nil, err
 		}
 	}
 	if workIssue != nil {
-		if *workIssue != "" && !issueIDRe.MatchString(*workIssue) {
-			return nil, invalid("work_issue_id has an invalid format")
-		}
-		if _, err := s.db.ExecContext(ctx, `UPDATE action_items SET work_issue_id = ? WHERE id = ?`, *workIssue, actionID); err != nil {
+		// A link typed in replaces a request that was never confirmed.
+		if _, err := s.db.ExecContext(ctx, `UPDATE action_items SET work_issue_id = ?1, work_ref = CASE WHEN ?1 = '' THEN work_ref ELSE '' END WHERE id = ?2`, *workIssue, actionID); err != nil {
 			return nil, err
 		}
 	}
-	var it ActionItem
-	if err := s.db.QueryRowContext(ctx, `SELECT id, meeting_id, text, assignee_id, due_date, status, work_issue_id FROM action_items WHERE id = ?`, actionID).Scan(&it.ID, &it.MeetingID, &it.Text, &it.AssigneeID, &it.DueDate, &it.Status, &it.WorkIssueID); err != nil {
+	if it, err = s.action(ctx, actionID); err != nil {
 		return nil, err
 	}
-	return &it, s.auditWrite(ctx, a, "write", "meeting:"+meetingID, []string{"actions"})
+	return it, s.auditWrite(ctx, a, "write", "meeting:"+meetingID, []string{"actions"})
 }
