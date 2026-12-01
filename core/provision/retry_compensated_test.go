@@ -27,6 +27,14 @@ func (h *harness) run(id string) Run {
 	return r
 }
 
+func (h *harness) retry(id string) {
+	h.t.Helper()
+	if err := h.eng.RetryRun(context.Background(), "user:admin", id); err != nil {
+		h.t.Fatal(err)
+	}
+	h.settle()
+}
+
 func (h *harness) wantRetryRefused(id string) {
 	h.t.Helper()
 	before := h.run(id)
@@ -38,6 +46,20 @@ func (h *harness) wantRetryRefused(id string) {
 	h.settle()
 	if after := h.run(id); after.State != before.State || !reflect.DeepEqual(after.Steps, before.Steps) {
 		h.t.Fatalf("a refused retry changed the run: %s %+v", after.State, after.Steps)
+	}
+}
+
+// wantSteps checks the state and code of the steps of one connector, in order.
+func wantSteps(t *testing.T, r Run, connector string, want ...string) {
+	t.Helper()
+	var got []string
+	for _, s := range r.Steps {
+		if s.Connector == connector {
+			got = append(got, strings.TrimSuffix(s.Op+" "+s.State+" "+s.ErrorCode, " "))
+		}
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("%s steps %q, want %q", connector, got, want)
 	}
 }
 
@@ -61,23 +83,23 @@ func compensatedJoiner(t *testing.T, mod func(*Policy)) (*harness, *fakeSCIMServ
 	return h, f, h.run(r.ID)
 }
 
-func scimAccount(t *testing.T, f *fakeSCIMServer) map[string]any {
+func scimAccount(t *testing.T, f *fakeSCIMServer) (string, map[string]any) {
 	t.Helper()
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if len(f.users) != 1 {
 		t.Fatalf("%d downstream accounts: %v", len(f.users), f.users)
 	}
-	for _, u := range f.users {
-		return u
+	for id, u := range f.users {
+		return id, u
 	}
-	return nil
+	return "", nil
 }
 
 func TestACompensatedJoinerIsNotRetried(t *testing.T) {
 	h, f, old := compensatedJoiner(t, nil)
 	h.wantRetryRefused(old.ID)
-	if scimAccount(t, f)["active"] != false {
+	if _, u := scimAccount(t, f); u["active"] != false {
 		t.Fatal("a refused retry touched the account")
 	}
 }
@@ -99,21 +121,76 @@ func TestAPIRefusesToRetryACompensatedRunAndAcceptsAFreshOne(t *testing.T) {
 	}
 }
 
-func TestAFreshRunAfterCompensationEnablesTheAccount(t *testing.T) {
-	h, f, old := compensatedJoiner(t, nil)
-	if scimAccount(t, f)["active"] != false {
-		t.Fatal("compensation did not disable the account")
-	}
+// A new run does not enable what compensation disabled, and does not say it succeeded.
+func TestAFreshRunAfterCompensationAsksForTheAccountToBeEnabled(t *testing.T) {
+	h, f, _ := compensatedJoiner(t, nil)
+	sent := len(f.log)
 	fresh := h.start(KindJoiner, "again-1")
 	h.settle()
-	if r := h.run(fresh.ID); fresh.ID == old.ID || r.State != RunSucceeded {
-		t.Fatalf("fresh run %s %+v", r.State, r.Steps)
+	r := h.run(fresh.ID)
+	if r.State != RunFailed {
+		t.Fatalf("state %s %+v", r.State, r.Steps)
 	}
-	if scimAccount(t, f)["active"] != true {
-		t.Fatal("the run succeeded with the account still disabled")
+	wantSteps(t, r, "idp", "create_account dead enable_account_manually")
+	wantSteps(t, r, "app-b", "create_account done")
+	id, u := scimAccount(t, f)
+	if len(f.log) != sent || u["active"] != false {
+		t.Fatalf("the connector was called: %v, account %v", f.log[sent:], u)
 	}
-	if accts, _ := h.st.activeAccounts(context.Background(), alice); len(accts) != 2 {
+	if dl, _ := h.st.DeadLetters(context.Background(), 10); len(dl) != 2 {
+		t.Fatalf("dead letters %d", len(dl))
+	}
+	// retrying before anything was done by hand changes nothing
+	h.retry(fresh.ID)
+	if r = h.run(fresh.ID); r.State != RunFailed || len(f.log) != sent {
+		t.Fatalf("state %s calls %v", r.State, f.log[sent:])
+	}
+	// a person enables the account, links it and retries
+	u["active"] = true
+	if err := h.st.LinkAccount(context.Background(), "user:admin", alice, "idp", id); err != nil {
+		t.Fatal(err)
+	}
+	h.retry(fresh.ID)
+	if r = h.run(fresh.ID); r.State != RunSucceeded {
+		t.Fatalf("state %s %+v", r.State, r.Steps)
+	}
+	if _, u = scimAccount(t, f); u["active"] != true {
+		t.Fatal("not active")
+	}
+}
+
+// Nothing is sent for a disabled account (a webhook receiver might reactivate on create, and a
+// group is a grant), and the accounts that can be created are left in place.
+func TestADisabledAccountGetsNoCreateOrGroupAndOthersAreNotCompensated(t *testing.T) {
+	h := newHarness(t, nil)
+	h.dir.put(person(alice, "active", "alice@example.com"))
+	h.b.permFail[opCreateAccount] = "http_400"
+	h.mustEvent(EventPersonCreated, created(alice, "active"))
+	h.settle()
+	delete(h.b.permFail, opCreateAccount)
+	h.a.calls, h.b.calls = nil, nil
+	fresh := h.start(KindJoiner, "again-1")
+	h.settle()
+	r := h.run(fresh.ID)
+	if r.State != RunFailed {
+		t.Fatalf("state %s %+v", r.State, r.Steps)
+	}
+	wantSteps(t, r, "app-a", "create_account dead enable_account_manually", "add_group dead enable_account_manually")
+	if got := h.a.ops(); len(got) != 0 {
+		t.Fatalf("app-a was called: %v", got)
+	}
+	if got := h.b.ops(); !reflect.DeepEqual(got, []string{"create_account"}) {
+		t.Fatalf("app-b ops %v", got)
+	}
+	if accts, _ := h.st.activeAccounts(context.Background(), alice); len(accts) != 1 || accts["app-b"] == "" {
 		t.Fatalf("accounts %v", accts)
+	}
+	if err := h.st.LinkAccount(context.Background(), "user:admin", alice, "app-a", "ext-app-a-aaaa"); err != nil {
+		t.Fatal(err)
+	}
+	h.retry(fresh.ID)
+	if got, want := h.a.ops(), []string{"create_account", "add_group:all-staff"}; h.run(fresh.ID).State != RunSucceeded || !reflect.DeepEqual(got, want) {
+		t.Fatalf("state %s ops %v", h.run(fresh.ID).State, got)
 	}
 }
 
@@ -124,38 +201,9 @@ func TestAFreshRunRecreatesAnAccountCompensationDeleted(t *testing.T) {
 	}
 	fresh := h.start(KindJoiner, "again-1")
 	h.settle()
-	if r := h.run(fresh.ID); r.State != RunSucceeded || scimAccount(t, f)["active"] != true {
-		t.Fatalf("fresh run %s %+v", r.State, r.Steps)
-	}
-}
-
-// A connector with no lookup (a webhook) is told to enable, under its own key.
-func TestEnablingADisabledAccountUsesItsOwnIdempotencyKey(t *testing.T) {
-	h := newHarness(t, nil)
-	h.dir.put(person(alice, "active", "alice@example.com"))
-	h.b.permFail[opCreateAccount] = "http_400"
-	h.mustEvent(EventPersonCreated, created(alice, "active"))
-	h.settle()
-	delete(h.b.permFail, opCreateAccount)
-	h.a.calls = nil
-	fresh := h.start(KindJoiner, "again-1")
-	h.settle()
-	if got, want := h.a.ops(), []string{"create_account", "update_account", "add_group:all-staff"}; !reflect.DeepEqual(got, want) {
-		t.Fatalf("ops %v, want %v", got, want)
-	}
-	if c, u := h.a.calls[0].Key, h.a.calls[1].Key; c != fresh.ID+":1" || u != fresh.ID+":1:enable" {
-		t.Fatalf("keys %q %q", c, u)
-	}
-}
-
-func TestAJoinerNeverEnablesTheDisabledAccountOfSomeoneOffboarding(t *testing.T) {
-	h, f, _ := compensatedJoiner(t, nil)
-	fresh := h.start(KindJoiner, "again-1")
-	h.dir.put(person(alice, "offboarding", "alice@example.com"))
-	h.settle()
 	r := h.run(fresh.ID)
-	if r.Steps[0].State != StepDead || r.Steps[0].ErrorCode != "offboarding" || scimAccount(t, f)["active"] != false {
-		t.Fatalf("run %s %+v", r.State, r.Steps)
+	if _, u := scimAccount(t, f); r.State != RunSucceeded || u["active"] != true {
+		t.Fatalf("fresh run %s %+v", r.State, r.Steps)
 	}
 }
 

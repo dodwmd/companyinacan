@@ -104,11 +104,19 @@ releases the run at once (removal was never gated; deletion still is). The flag 
   then start a new run (`POST /v1/provision/runs` with a **new** `Idempotency-Key`; the old key returns
   the old run). It plans every step again, with new connector keys and new approvals. After a failed
   compensation, also check the connector named by the `comp_failed` step. A run retried before this
-  rule existed may say `succeeded` with the account still disabled; a new joiner run repairs it.
-* A joiner that finds an account provisioning had disabled (by compensation or by a leaver) enables it:
-  `create_account` (which only adopts an existing account) is followed by `update_account` with
-  `active: true`, under the key `<run id>:<step number>:enable`. For someone who is `offboarding` the
-  step is dead-lettered (`offboarding`) and nothing is enabled. A leaver is never compensated.
+  rule existed may say `succeeded` with the account still disabled: check the accounts. A leaver is
+  never compensated.
+* **Provisioning never enables a disabled account.** Where it records the account as `disabled` (by
+  compensation or by a leaver), a `create_account` or `add_group` step is dead-lettered with
+  `enable_account_manually` and nothing is sent to the connector (a webhook receiver might reactivate
+  on `create_account`). The run carries on, nothing is compensated because of it, and it ends `failed`.
+  To resolve it:
+  1. enable the account in that system (if it no longer exists there, create it);
+  2. record it as active: `PUT /v1/provision/people/{id}/accounts/{connector}`
+     `{"external_id": "<its id in that system>"}` (`provision.admin`). Do not skip this: a later leaver
+     does not plan a disable for an account still recorded as `disabled`;
+  3. `POST /v1/provision/runs/{id}/retry` on the failed run, which runs the dead steps (and asks again
+     for any approval they need). If that run had also been compensated, start a new run instead.
 * The task step is optional: a checklist that cannot be created never fails a run.
 
 ### Approvals and separation of duties

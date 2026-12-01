@@ -621,9 +621,9 @@ func (e *Engine) execute(ctx context.Context, run Run, st *stepRow) (bool, error
 			if err := e.Store.enqueue(ctx, tx, "provision.failed.v1", failedEvent(run, st, reason, now)); err != nil {
 				return err
 			}
-			if run.Kind == KindLeaver || st.Arg == argUnlinked {
-				// One dead step must not keep the other accounts enabled, and an account nobody has
-				// linked is no reason to undo a mover's other changes; finish marks the run failed.
+			if run.Kind == KindLeaver || st.Arg == argUnlinked || code == codeEnableManually {
+				// One dead step must not keep the other accounts enabled, and an account a person has to
+				// link or enable is no reason to undo the other changes; finish marks the run failed.
 				return nil
 			}
 			return e.failRun(ctx, tx, run)
@@ -671,6 +671,11 @@ func (e *Engine) call(ctx context.Context, run Run, st *stepRow, key string, com
 	if st.Arg == argUnlinked && !comp && acctExt == "" {
 		return e.unlinked(ctx, run, c, key)
 	}
+	// A run never grants anything on an account recorded as disabled, and never reports success: a
+	// person enables it in that system. Nothing is sent, because a receiver may reactivate on create.
+	if !comp && state == "disabled" && (op == opCreateAccount || op == opAddGroup) {
+		return "", "", permanent(codeEnableManually)
+	}
 	if op != opCreateAccount && (acctExt == "" || state == "deleted") {
 		return "", "no_account", nil // nothing to act on: already gone
 	}
@@ -682,17 +687,8 @@ func (e *Engine) call(ctx context.Context, run Run, st *stepRow, key string, com
 		if !p.Employed() {
 			return "", "", permanent("not_employed")
 		}
-		// An account this module disabled (compensation, a leaver) is only adopted by
-		// CreateAccount, so it has to be enabled too, but never for someone who is leaving.
-		disabled := state == "disabled"
-		if disabled && p.Status == "offboarding" {
-			return "", "", permanent("offboarding")
-		}
 		created, err := c.CreateAccount(ctx, key, p.Identity())
-		if err != nil || !disabled {
-			return created, "", err
-		}
-		return created, "", c.UpdateAccount(ctx, key+":enable", created, p.Identity())
+		return created, "", err
 	}
 	switch op {
 	case opUpdateAccount:

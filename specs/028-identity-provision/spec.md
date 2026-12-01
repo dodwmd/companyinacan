@@ -55,9 +55,11 @@ left.
   machine persisted in SQLite so a crash resumes.
 - FR-5a A compensated joiner or mover run (any completed step undone, or its undo failed) cannot be
   retried: retrying would redo only the dead steps and report success with access missing. It is refused
-  and a new run is started instead. A joiner's create step enables an account this module had disabled,
-  except for a person who is offboarding. A leaver run is never compensated and its retry is never
-  refused on these grounds.
+  and a new run is started instead. A leaver run is never compensated and its retry is never refused on
+  these grounds.
+- FR-5b No step enables a disabled account. A create or add-group step for an account recorded as
+  disabled calls nothing, is dead-lettered (`enable_account_manually`) without compensating the run, and
+  the run does not succeed until a person has enabled the account, linked it and retried.
 - FR-6 Effective-dated leaver (disable on the last day, not before); urgent terminations act at once.
 - FR-7 Approvals gate for sensitive steps via the approvals engine; a privileged leaver needs a second
   person.
