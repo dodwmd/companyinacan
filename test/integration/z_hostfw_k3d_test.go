@@ -12,6 +12,7 @@ package integration
 // the integration tests can be run against an isolated node. Not covered: systemd, a reboot, ufw.
 
 import (
+	"fmt"
 	"io"
 	"net/http"
 	"os"
@@ -44,8 +45,9 @@ func docker(t *testing.T, args ...string) string {
 func probeMany(t *testing.T, ns, name, labels, control string, targets ...string) map[string]bool {
 	t.Helper()
 	hp := func(s string) string { return strings.Replace(s, ":", " ", 1) }
-	script := "for i in $(seq 40); do nc -z -w 3 " + hp(control) + " && break; sleep 2; done; " +
-		"nc -z -w 3 " + hp(control) + " || { echo NOCONTROL; exit 0; }; "
+	connect := fmt.Sprintf("nc -z -w %d %s", int(controlTimeout.Seconds()), hp(control))
+	script := fmt.Sprintf("for i in $(seq %d); do %s && break; sleep %d; done; ", controlTries, connect, int(controlPause.Seconds())) +
+		connect + " || { echo NOCONTROL; exit 0; }; "
 	for _, tg := range targets {
 		script += "if nc -z -w 3 " + hp(tg) + "; then echo " + tg + " REACHED; else echo " + tg + " BLOCKED; fi; "
 	}

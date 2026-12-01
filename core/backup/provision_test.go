@@ -117,6 +117,19 @@ func TestHostToolsGiveUpOnADownloadThatKeepsFailing(t *testing.T) {
 	}
 }
 
+func TestHostToolsDoNotRetryAClientError(t *testing.T) {
+	for status, runs := range map[string]string{"404": "x", "403": "x", "408": "x x x x x", "429": "x x x x x", "503": "x x x x x"} {
+		log := t.TempDir()
+		fakes := downloadFakes(log, 0)
+		// curl -w '%{http_code}' prints the status on standard output, also when -f makes it fail.
+		fakes["curl"] = `echo x >>'` + log + `/runs'; printf ` + status + `; exit 22`
+		_, out, err := runInstall(t, fakes)
+		if got := words(t, filepath.Join(log, "runs")); err == nil || got != runs || !strings.Contains(out, "CAN_NO_RESTIC: download of restic") {
+			t.Errorf("%s: %v attempts %q\n%s", status, err, got, out)
+		}
+	}
+}
+
 func TestHostToolsDoNotRetryAWrongDigest(t *testing.T) {
 	log := t.TempDir()
 	_, out, err := runInstall(t, downloadFakes(log, 0))
