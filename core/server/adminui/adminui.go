@@ -101,7 +101,9 @@ type Server struct {
 	// connection for as long as the log is long. A second request while one runs is refused.
 	heavy sync.Mutex
 	once  sync.Once
-	tpl   *lazytmpl.Set // pages are parsed on first use
+	// attnSlots bounds the "needs attention" checks in flight, by source (attention.go).
+	attnSlots sync.Map
+	tpl       *lazytmpl.Set // pages are parsed on first use
 }
 
 type route struct {

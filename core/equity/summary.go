@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"log/slog"
 	"net/http"
+	"slices"
 	"time"
 
 	"github.com/dodwmd/companyinacan/core/modclient"
@@ -17,6 +18,10 @@ import (
 
 // vestingHorizonDays is how far ahead vesting is "due".
 const vestingHorizonDays = 30
+
+// directoryWait bounds the directory lookup of a summary: a small part of the time can-core gives
+// the whole answer, which a slow directory must not use up.
+const directoryWait = 300 * time.Millisecond
 
 // SummaryCounts counts the grants waiting for approval and the active grants whose vested quantity
 // increases between today and 30 days from now.
@@ -117,9 +122,26 @@ func (s *Service) vestingDue(ctx context.Context) (int64, error) {
 	return n, err
 }
 
+// canApproveGrants reports whether this person, signed in through can-core, could take the board
+// step: the board role and a directory person (needsPerson). With the directory unreachable that
+// cannot be told, and the board role alone decides: a waiting grant is better listed than hidden.
+func (s *Service) canApproveGrants(ctx context.Context, subject string, roles []string) bool {
+	if !slices.Contains(roles, RoleBoard) {
+		return false
+	}
+	ctx, cancel := context.WithTimeout(ctx, directoryWait)
+	defer cancel()
+	a, err := s.ResolveActor(ctx, &Principal{Subject: subject, Roles: roles, CanCore: true})
+	if err != nil || a.DirectoryDown {
+		return true
+	}
+	return Decide(a, ActGrantApprove, Fact{})
+}
+
 // summaryBuilder answers for a person as can-core describes them, with the same mapping to roles as
 // their personal access tokens and launch tickets (canRoles): the board only with equity.board. The
-// answer is counts only, and nothing can be approved through it.
+// answer is counts only, and nothing can be approved through it. It says when the grants waiting are
+// not this person's to approve (specs/073-attention-list).
 func summaryBuilder(s *Service) modclient.SummaryBuilder {
 	return func(ctx context.Context, subject string, permissions []string) ([]modclient.SummaryFigure, error) {
 		a := Actor{Subject: subject, Roles: rolesFromPermissions(permissions), CanCore: true}
@@ -130,7 +152,12 @@ func summaryBuilder(s *Service) modclient.SummaryBuilder {
 		if err != nil {
 			return nil, err
 		}
-		return []modclient.SummaryFigure{{Key: "grants.pending_approval", Count: pending}, {Key: "vesting.upcoming", Count: vesting}}, nil
+		waiting := modclient.SummaryFigure{Key: "grants.pending_approval", Count: pending}
+		if !s.canApproveGrants(ctx, subject, a.Roles) {
+			no := false
+			waiting.Actionable = &no
+		}
+		return []modclient.SummaryFigure{waiting, {Key: "vesting.upcoming", Count: vesting}}, nil
 	}
 }
 

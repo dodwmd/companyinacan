@@ -5,17 +5,20 @@
 
 <section aria-labelledby="h-attention">
 <h2 id="h-attention">{{t "ov.attention"}}</h2>
+<p class="hint">{{t "att.help"}}</p>
 {{if .Data.Attention}}<div class="table-wrap" role="region" aria-labelledby="cap-attention" tabindex="0">
 <table class="rows">
 <caption id="cap-attention" class="sr">{{t "ov.attention"}}</caption>
 <thead><tr><th scope="col">{{t "ov.item"}}</th><th scope="col">{{t "ov.area"}}</th><th scope="col">{{t "ov.value"}}</th><th scope="col">{{t "ov.open"}}</th></tr></thead>
 <tbody>
-{{range .Data.Attention}}<tr><th scope="row">{{.Label}}</th><td data-label="{{t "ov.area"}}">{{.Module}}</td><td data-label="{{t "ov.value"}}">{{template "ovvalue" .}}</td><td data-label="{{t "ov.open"}}">{{template "ovlink" .}}</td></tr>
+{{range .Data.Attention}}<tr><th scope="row">{{.Label}}</th><td data-label="{{t "ov.area"}}">{{.Module}}</td><td data-label="{{t "ov.value"}}">{{template "ovvalue" .}}{{if .Unknown}} <span class="badge warn">{{t "att.unknown_badge"}}</span>{{end}}</td><td data-label="{{t "ov.open"}}">{{if .Link}}{{template "ovlink" .}}{{else if .LinkFailed}}{{t "att.link_unavailable"}}{{else}}{{t "att.no_page"}}{{end}}</td></tr>
 {{end}}</tbody>
 </table>
 </div>
 {{else if not .Data.Incomplete}}<p class="empty">{{t "ov.nothing_attention"}}</p>{{end}}
 {{if .Data.Incomplete}}<p class="alert warn">{{t "ov.incomplete"}}</p>{{end}}
+{{if .Data.NotChecked}}<h3>{{t "att.notchecked"}}</h3>
+<ul class="muted">{{range .Data.NotChecked}}<li>{{.}}</li>{{end}}</ul>{{end}}
 </section>
 
 {{range .Data.Sections}}<section aria-labelledby="h-ov-{{.ID}}">

@@ -2,6 +2,7 @@ package runtime
 
 import (
 	"context"
+	"errors"
 	"io"
 	"log/slog"
 	"os"
@@ -160,5 +161,42 @@ func TestPublicIPsEnv(t *testing.T) {
 		return ""
 	}); err == nil {
 		t.Fatal("a bad address was accepted")
+	}
+}
+
+type brokenStore struct{ modmgr.CompanyStore }
+
+func (brokenStore) Get(context.Context) (modmgr.Snapshot, error) {
+	return modmgr.Snapshot{}, errors.New("the API server did not answer")
+}
+
+// A run that fails before anything is applied must not leave the last good result standing.
+func TestReconcileStoredRecordsAFailureBeforeTheApply(t *testing.T) {
+	ctx := context.Background()
+	db, err := store.Open(ctx, ":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+	run := modmgr.NewRunner(reconcile.New(db, registry.New(db, ""), audit.New(db), reconcile.NewFakeInstaller()))
+	svc := &modmgr.Service{DB: db, Runner: run}
+	cfg := Config{ModulesDir: "../../../modules"}
+	for name, cs := range map[string]modmgr.CompanyStore{
+		"unreadable store": brokenStore{},
+		"invalid document": &modmgr.FileStore{Path: writeCompany(t, "schema: 1\nname: A\nprovider: {type: local}\nmodules:\n  ghost: {}\n")},
+	} {
+		svc.RecordReconcile(ctx, reconcile.Result{}, nil)
+		cancelled, cancel := context.WithCancel(ctx)
+		cancel()
+		_ = reconcileStored(cancelled, cfg, cs, run, svc, quiet())
+		if h, err := svc.Status(ctx); err != nil || h.Reconcile == nil || !h.Reconcile.OK {
+			t.Fatalf("%s: a run cut short by a shutdown was recorded: %+v %v", name, h.Reconcile, err)
+		}
+		if err := reconcileStored(ctx, cfg, cs, run, svc, quiet()); err == nil {
+			t.Fatalf("%s: no error", name)
+		}
+		if h, err := svc.Status(ctx); err != nil || h.Reconcile == nil || h.Reconcile.OK || h.Reconcile.Error == "" {
+			t.Errorf("%s: not recorded as failed: %+v %v", name, h.Reconcile, err)
+		}
 	}
 }

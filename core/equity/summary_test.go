@@ -1,6 +1,10 @@
 package equity
 
-import "testing"
+import (
+	"context"
+	"testing"
+	"time"
+)
 
 func TestSummaryCountsPendingGrantsAndVestingDue(t *testing.T) {
 	e := newEnv(t).base()
@@ -48,5 +52,52 @@ func TestSummaryCountsPendingGrantsAndVestingDue(t *testing.T) {
 	e.s.audit = failingAuditor{}
 	if _, err := build(e.ctx, "user:harriet", hr); err == nil {
 		t.Error("figures without an audit record")
+	}
+}
+
+// Only a board member with a directory person can approve, so only they are asked to
+// (specs/073-attention-list); where the directory cannot say, the grant stays listed.
+func TestSummarySaysWhetherTheGrantsAreThePersonsToApprove(t *testing.T) {
+	board := []string{"equity.board", "equity.read", "equity.approve", "equity.sensitive-read", "equity.admin"}
+	blocked := func(s *Service, subject string) bool {
+		t.Helper()
+		got, err := summaryBuilder(s)(context.Background(), subject, board)
+		if err != nil || len(got) != 2 || got[0].Key != "grants.pending_approval" {
+			t.Fatalf("%+v %v", got, err)
+		}
+		return got[0].Actionable != nil && !*got[0].Actionable
+	}
+	if !blocked(newEnv(t).s, "user:bea") {
+		t.Error("without a directory no can-core sign-in may approve")
+	}
+	dir := &fakeDir{subjects: map[string]string{"user:bea": "pers_0000000000000000000000be"}}
+	e := newEnv(t, func(o *Options) { o.Directory = dir })
+	if blocked(e.s, "user:bea") {
+		t.Error("a linked board member may approve")
+	}
+	if !blocked(e.s, "user:nobody") {
+		t.Error("an account the directory links to nobody may not")
+	}
+	dir.down = true
+	if blocked(e.s, "user:unseen") {
+		t.Error("an unreachable directory hides the waiting grants")
+	}
+}
+
+// stuckDir answers only when the caller gives up.
+type stuckDir struct{ fakeDir }
+
+func (*stuckDir) PersonForSubject(ctx context.Context, _ string) (string, error) {
+	<-ctx.Done()
+	return "", ctx.Err()
+}
+
+// can-core gives a whole summary 2 seconds: a slow directory takes only a small part of them.
+func TestSummaryDoesNotWaitLongForTheDirectory(t *testing.T) {
+	e := newEnv(t, func(o *Options) { o.Directory = &stuckDir{} })
+	start := time.Now()
+	got, err := summaryBuilder(e.s)(context.Background(), "user:bea", []string{"equity.board", "equity.read", "equity.approve", "equity.sensitive-read", "equity.admin"})
+	if took := time.Since(start); err != nil || len(got) != 2 || got[0].Actionable != nil || took > 800*time.Millisecond {
+		t.Errorf("%+v %v after %s", got, err, took)
 	}
 }

@@ -107,6 +107,12 @@ func (db *DB) RecordAttempt(ctx context.Context, deliveryID int64, a Attempt, st
 	})
 }
 
+// DeadDeliveries counts the deliveries that were given up and names the newest of them.
+func (db *DB) DeadDeliveries(ctx context.Context) (count int, newest int64, err error) {
+	err = db.QueryRowContext(ctx, `SELECT COUNT(*), COALESCE(MAX(id), 0) FROM deliveries WHERE status=?`, StatusDead).Scan(&count, &newest)
+	return count, newest, err
+}
+
 // ListDeliveries returns the most recent deliveries (newest first) for the delivery log view.
 func (db *DB) ListDeliveries(ctx context.Context, limit int) ([]Delivery, error) {
 	rows, err := db.QueryContext(ctx, `SELECT d.id,d.module_id,d.url,d.status,d.attempts,d.next_attempt_at,e.id,e.type,e.time,e.source,e.data_json
