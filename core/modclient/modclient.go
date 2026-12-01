@@ -309,6 +309,17 @@ type Approval struct {
 // ErrApprovalRefused is a permanent refusal (no policy, no approver, invalid input).
 var ErrApprovalRefused = errors.New("can-core refused the approval request")
 
+// ApprovalConflict is the refusal of an idempotency key already used with a different request.
+// ApprovalID names the request made with it, when can-core says.
+type ApprovalConflict struct{ ApprovalID string }
+
+func (e *ApprovalConflict) Error() string {
+	return "can-core already has a different approval request under this key"
+}
+
+// Unwrap makes a conflict a refusal too.
+func (e *ApprovalConflict) Unwrap() error { return ErrApprovalRefused }
+
 // Approvals is the can-core approvals engine as modules use it; tests substitute a fake.
 type Approvals interface {
 	CreateApproval(ctx context.Context, in ApprovalInput) (Approval, error)
@@ -334,6 +345,13 @@ func (c *Client) CreateApproval(ctx context.Context, in ApprovalInput) (Approval
 	status, b, err := c.do(ctx, http.MethodPost, "/v1/approvals", body, map[string]string{"Idempotency-Key": in.Key})
 	if err != nil {
 		return Approval{}, err
+	}
+	if status == http.StatusConflict {
+		var p struct {
+			ApprovalID string `json:"approval_id"`
+		}
+		_ = json.Unmarshal(b, &p)
+		return Approval{}, &ApprovalConflict{ApprovalID: p.ApprovalID}
 	}
 	if status != http.StatusCreated && status != http.StatusOK {
 		return Approval{}, fmt.Errorf("%w: HTTP %d %s", ErrApprovalRefused, status, problemDetail(b))

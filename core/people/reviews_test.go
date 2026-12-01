@@ -649,7 +649,9 @@ func TestMigrationOnExistingDatabase(t *testing.T) {
 	}
 	p, _ := e.person("Old", "", RoleEmployee)
 	// 005 runs again after 004; its column is dropped only now because creating the person uses it.
-	for _, q := range []string{`DROP INDEX people_external_id`, `ALTER TABLE people DROP COLUMN external_id`, `ALTER TABLE action_items DROP COLUMN work_ref`} {
+	for _, q := range []string{`DROP INDEX people_external_id`, `ALTER TABLE people DROP COLUMN external_id`, `ALTER TABLE action_items DROP COLUMN work_ref`,
+		`ALTER TABLE action_items DROP COLUMN held_ref`, `ALTER TABLE action_items DROP COLUMN work_refused`,
+		`ALTER TABLE action_items DROP COLUMN asked_assignee`, `ALTER TABLE action_items DROP COLUMN asked_due`} {
 		_, err := e.s.db.Exec(q)
 		e.must(err)
 	}

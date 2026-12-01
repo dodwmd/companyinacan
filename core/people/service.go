@@ -97,6 +97,7 @@ type Service struct {
 	audit      Auditor
 	deny       denyLimiter
 	rotateHook func()     // tests: runs between reading a value and its compare-and-swap
+	actionHook func()     // tests: runs between reading an action item and writing its link
 	importing  sync.Mutex // one CSV import at a time (specs/047-csv-import)
 	// importTimeout bounds an import's write transaction (tests on slow runners raise it).
 	importTimeout time.Duration
@@ -108,6 +109,9 @@ type Service struct {
 	pump         *modapproval.Pump
 	minResponses int
 	work         WorkTracker
+	// Each person's own allowance of calls to the tracker, which limits all of this module's
+	// together: nobody can use up what the others need.
+	trackerReads, trackerCreates *rateLimiter
 }
 
 // Open opens (creating if needed) the database at path and applies migrations.
@@ -130,6 +134,8 @@ func Open(path string, opt Options) (*Service, error) {
 	if s.now == nil {
 		s.now = time.Now
 	}
+	s.trackerReads = newRateLimiter(trackerReadBurst, trackerReadBurst/60.0, 10000, s.now)
+	s.trackerCreates = newRateLimiter(trackerCreateBurst, trackerCreateBurst/60.0, 10000, s.now)
 	if s.retention == nil {
 		s.retention = DefaultRetention()
 	}

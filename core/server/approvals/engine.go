@@ -240,8 +240,8 @@ func (r *CreateRequest) validate() error {
 	if r.Manager != "" && !rbac.ValidSubject(r.Manager) {
 		return fmt.Errorf("%w: manager must be user:<name> or party:<id>", ErrInvalid)
 	}
-	if len(r.Exclude) > maxExcluded {
-		return fmt.Errorf("%w: at most %d excluded subjects", ErrInvalid, maxExcluded)
+	if len(r.Exclude) > MaxExcluded {
+		return fmt.Errorf("%w: at most %d excluded subjects", ErrInvalid, MaxExcluded)
 	}
 	for _, x := range r.Exclude {
 		if !rbac.ValidSubject(x) {
@@ -267,7 +267,8 @@ func (r *CreateRequest) validate() error {
 	return nil
 }
 
-const maxExcluded = 20
+// MaxExcluded is the most subjects a request may exclude.
+const MaxExcluded = 20
 
 // The most new approval requests one module may open.
 const (
@@ -276,7 +277,8 @@ const (
 )
 
 // Create opens a request. It is idempotent per (module, key): a repeat of the same request
-// returns the original with created=false; the same key with different content is refused.
+// returns the original with created=false; the same key with different content is refused, with the
+// ID of the original (and nothing else of it).
 func (e *Engine) Create(ctx context.Context, cr CreateRequest) (Request, bool, error) {
 	if err := cr.validate(); err != nil {
 		return Request{}, false, err
@@ -289,7 +291,7 @@ func (e *Engine) Create(ctx context.Context, cr CreateRequest) (Request, bool, e
 	switch {
 	case err == nil:
 		if existingHash != hash {
-			return Request{}, false, ErrIdempotencyConflict
+			return Request{ID: existingID}, false, ErrIdempotencyConflict
 		}
 		r, err := e.loadRequest(ctx, existingID)
 		return r, false, err

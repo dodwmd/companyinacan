@@ -3,7 +3,16 @@ package modapproval
 import (
 	"regexp"
 	"testing"
+
+	"github.com/dodwmd/companyinacan/core/server/approvals"
 )
+
+// What a module may exclude is what can-core takes.
+func TestMaxExcludeIsTheEngines(t *testing.T) {
+	if MaxExclude != approvals.MaxExcluded {
+		t.Fatalf("%d, the engine takes %d", MaxExclude, approvals.MaxExcluded)
+	}
+}
 
 // Whatever a module calls a person, can-core gets a subject it accepts, and only a real account can
 // look like one.

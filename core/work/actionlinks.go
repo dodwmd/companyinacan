@@ -171,7 +171,14 @@ func (a *api) linkGuard(next http.HandlerFunc) http.HandlerFunc {
 			writeError(w, http.StatusUnauthorized, "unauthenticated", "a valid bearer token is required")
 			return
 		}
-		if ok, wait := a.limiter.allow("subject:" + actionItemsSubject); !ok {
+		// Asking how issues stand (every view of a meeting) and making them have separate
+		// allowances, so that reading cannot use up creating. Which person is asking stays in the
+		// people module, which limits each of them.
+		kind := "read"
+		if r.URL.Path == worklink.PathCreate {
+			kind = "create"
+		}
+		if ok, wait := a.limiter.allow("subject:" + actionItemsSubject + ":" + kind); !ok {
 			tooMany(w, wait)
 			return
 		}
