@@ -11,7 +11,8 @@ category: sales
 # A new version makes `apply` record the manifest again and upgrade the release; the image tag in the
 # chart changes with it, so that the pod is replaced.
 # 0.4.0: consent checkboxes (specs/069-lead-adapters).
-version: 0.4.0
+# 0.5.0: export (specs/071-company-export).
+version: 0.5.0
 provider:
   type: inhouse
   name: can-forms

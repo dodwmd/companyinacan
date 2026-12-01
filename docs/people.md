@@ -425,8 +425,8 @@ one-directional. Everything below is read from the code, not run on a cluster.
   (direct reports only). The engine uses neither the report list nor a multi-level chain: one hop per step.
 - **Not wired in the engine.** For time off, `people` names the requester's manager itself
   ([specs/070](../specs/070-approvals-inbox/spec.md)). Otherwise only `party:<person id>` requesters have a manager. Requesters that arrive as SSO
-  users or admin tokens are `user:<name>`, and nothing maps `sso_subject` to a person id until SSO (E11)
-  lands, so today they take the fallback. Leave masking does not apply to the lookup (can-core's service
+  users or admin tokens are `user:<name>`, and the engine does not map `sso_subject` to a person id,
+  so they take the fallback. Leave masking does not apply to the lookup (can-core's service
   account is hr and admin, so it sees the true manager), and the lookup does not check whether that manager is
   active: a former manager has no `manager_id` link on their reports (see Fail closed), but one on leave is still named.
 
@@ -434,10 +434,13 @@ one-directional. Everything below is read from the code, not run on a cluster.
 
 - No published image or digest pin; on a cluster it has only been shown to install and become Ready (k3d, CI):
   the module is marked `experimental`.
-- can-core creates the keyring Secret and collects the erasure feed; `introspect` and the webhook are not wired.
+- Under can-core the keyring, personal access token introspection, the webhook and the erasure feed are wired; they
+  have not been used on a real cluster.
 - Reporting-line approval chains (SPEC.md section 3.7) are only half wired, see "Reporting-line approvals
   seam" below: the directory side exists, the identity mapping and multi-level chains do not.
-- No UI, no portal, no `identity.provision` consumer. (Action items can become `work` issues: see below.)
+- The web UI ([people-ui.md](people-ui.md)) has not been verified on a cluster. `provisioning` reads the directory but
+  cannot yet act on a cluster (connector credentials cannot be supplied). (Action items can become `work` issues: see
+  below.)
 - Reviews (E14b): the `review-release` approval type is declared but not wired to can-core (the
   `ApprovalEngine` seam and a fake exist), so the service decides it itself. Time off is wired
   (above). Accruals do not prorate (use

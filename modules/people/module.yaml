@@ -12,6 +12,7 @@ description: Directory (people records, org chart, employment status with effect
 category: people
 # 0.9.0: equipment and asset register (specs/083-assets); a new data class and web UI path, so the upgrade
 # waits for the operator's approval.
+# 0.8.0: canpat_ tokens never go to external introspection.
 # 0.7.0: default offboarding checklist; default templates give way to a company's own (specs/079-hire-leave).
 # 0.6.0: 1:1 action items can become work issues (specs/072-oneonone-action-issues).
 # 0.5.0: time off is approved through can-core's approval engine (specs/070-approvals-inbox); the

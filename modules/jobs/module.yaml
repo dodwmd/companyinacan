@@ -11,7 +11,7 @@ name: Jobs and recruiting
 description: Job requisitions and postings, public careers pages with Google for Jobs data, XML and JSON feeds, application intake with spam controls and resume upload, an ATS pipeline with scorecards and blind feedback, talent pool, duplicate detection, consent and retention, erasure with tombstones, and the hire hand-off event. Partner API connectors for LinkedIn, Indeed and Glassdoor are documented stubs.
 category: people
 # 0.2.0: reminder events and notification rules (specs/060-reminders). The new version makes `apply` record the manifest again.
-version: 0.2.0
+version: 0.3.0
 # experimental: unit-, contract- and race-tested offline, and the chart installs through can-core's
 # installer in unit tests (specs/016-module-wiring); the image has not been built or run on a
 # cluster, there is no web UI for recruiters and no real virus scanner or board connector.
