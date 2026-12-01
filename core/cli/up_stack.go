@@ -353,7 +353,7 @@ func (t *target) finishStack(ctx context.Context, cmd *cobra.Command, g *globalO
 	o := launch.Options{
 		Dir: t.dir, Company: t.company, CompanyYAML: prep.companyYAML, Images: prep.images, Routes: routes,
 		ACMEEmail: f.acmeEmail, DefaultBundle: !f.noDefaultBundle, ForceCompany: f.forceCompany, SiteBaseURL: base, SiteForms: prep.siteForms, Backup: prep.backup, Mods: prep.mods, SMTP: prep.smtp, IMAP: prep.imap,
-		CLI: prep.cli,
+		CLI: prep.cli, Stamp: platformStamp(prep.cli),
 	}
 	d := launch.Deps{
 		Kube: lifecycle.kube(provider.KubeconfigPath(t.dir), kubeName(t.company.Name)), Loader: launch.SSHImageLoader{Host: host}, Host: host,

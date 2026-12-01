@@ -23,6 +23,7 @@ on:
       - "core/verify/**"
       - "test/integration/verify_k3d_test.go"
       - "core/cli/up*.go"
+      - "test/integration/upgrade_k3d_test.go"
       - "core/provider/**"
       - "core/staticsrv/**"
       - "core/backup/**"

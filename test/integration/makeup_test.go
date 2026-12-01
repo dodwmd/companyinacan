@@ -386,6 +386,12 @@ func TestMakeUpPhasesOnK3d(t *testing.T) {
 	// --- `can verify --server` agrees (its rate limit probe throttles sign-in for a moment) -----
 	verifyOnK3d(t, co.Domain)
 
+	// --- the in-cluster half of `can upgrade` keeps the company working ------------------------
+	upgradeOnK3d(t, opts, deps, siteHost)
+	if loader.loads != 1 {
+		t.Fatalf("an upgrade to the same images loaded them again (%d loads)", loader.loads)
+	}
+
 	// --- backups work: dump, marker, restic snapshot, status, verify, restore of the dumps -------
 	if withBackup {
 		failedInstallOnK3d(t, res2.CompanyYAML)
