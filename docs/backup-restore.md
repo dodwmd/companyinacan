@@ -377,7 +377,8 @@ reaches the bucket; once there is an erasure to record, every run fails with exi
 
 **Servers set up by an earlier release** need `can up` (or `can backup install`) once, for the new script and timer.
 Until then the backup also copies the key that seals the [outbound webhook](../specs/081-outbound-webhooks/spec.md)
-secrets: do this before adding a webhook.
+secrets: do this before adding a webhook. If a backup ran with a webhook present, also replace the sealing key on the
+Webhooks page afterwards and make new secrets ([why](../specs/081-outbound-webhooks/spec.md#secrets)).
 
 **What is not covered:**
 

@@ -25,7 +25,7 @@ func init() {
 		"wh.state_off":      "Switched off",
 		"wh.state_failures": "Switched off after repeated failures",
 		"wh.state_secret":   "Switched off: the secret cannot be opened. Make a new one, then switch it on",
-		"wh.state_restore":  "Switched off by a restore: check that it is still wanted, then switch it on",
+		"wh.state_restore":  "Switched off by a restore: check that it is still wanted, then switch it on. On a new server, first make a new secret and give it to the receiver",
 		"wh.rotate":         "New secret",
 		"wh.enable":         "Switch on",
 		"wh.disable":        "Switch off",
@@ -43,6 +43,12 @@ func init() {
 		"wh.submit":         "Add webhook",
 		"wh.disable_note":   "A webhook is switched off after %d failed attempts in a row. Deliveries are listed under Events, and kept for 7 days.",
 
+		"wh.backup_hint": "If this server was set up by an older can, rewrite its backup script before adding a webhook: run can up with the --backup-* flags, or on the server can backup install --kit <kit file> --enable. An older script copies the key that seals the signing secrets into the backup.",
+
+		"wh.key_title":  "Sealing key",
+		"wh.key_help":   "If a backup ran under an older script while a webhook existed, it holds the sealing key. Rewrite the script, replace the key here, then make a new secret for each webhook (New secret), give it to the receiver and switch the webhook on. A new secret alone is sealed with the same key.",
+		"wh.key_submit": "Replace sealing key (switches every webhook off)",
+
 		"wh.err_name":   "Give a name of 1 to 60 characters.",
 		"wh.err_url":    "The address must be https on port 443, with a public host name and no user name or password.",
 		"wh.err_events": "Choose at least one event type.",
@@ -50,6 +56,8 @@ func init() {
 
 		"att.webhooks": "Outbound webhooks",
 		"att.webhook":  "Webhook %s",
+
+		"flash.webhook_key_replaced": "The sealing key was replaced and every webhook is off. For each: make a new secret, give it to the receiver, then switch it on.",
 
 		"flash.webhook_enabled":  "The webhook was switched on.",
 		"flash.webhook_disabled": "The webhook was switched off.",

@@ -116,6 +116,7 @@ Unauthenticated requests to a session route get `303 /login`. Routes marked step
 | `GET /sw.js` | no | The push-only service worker (E19a): listeners `push` and `notificationclick` only, no request interception, no cache. `Content-Type: text/javascript`, `Cache-Control: no-cache`, `Service-Worker-Allowed: /`, `Content-Security-Policy: default-src 'none'` |
 | `GET /webhooks` | yes (`platform.webhooks`) | Outbound webhooks (`specs/081-outbound-webhooks/`): the subscriptions, their state and the event types and fields that can be sent |
 | `POST /webhooks` | yes (`platform.webhooks`, step-up) | Fields `name`, `url`, `events` (repeated). Shows the signing secret once |
+| `POST /webhooks/replace-key` | yes (`platform.webhooks`, step-up) | Replace the sealing key; every webhook is switched off and needs a new secret, 303 `/webhooks` |
 | `POST /webhooks/{id}/rotate` | yes (`platform.webhooks`, step-up) | New signing secret, shown once |
 | `POST /webhooks/{id}/enable` | yes (`platform.webhooks`, step-up) | Switch on, 303 `/webhooks` |
 | `POST /webhooks/{id}/disable` | yes (`platform.webhooks`, step-up) | Switch off and give up what waits, 303 `/webhooks` |

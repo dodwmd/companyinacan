@@ -72,7 +72,9 @@ on record the run waits (state `scheduled`); with no end date it waits indefinit
   the accounts by hand, link them (below) and re-add what they need. A call-off that arrives after the
   person started offboarding again cancels nothing. While the directory still says `offboarding` the
   event is refused (503) so that can-core delivers it again; a call-off that really was overtaken ends
-  as a dead delivery there, which needs no action.
+  as a dead delivery there, which needs no action. A call-off the directory confirms also clears the
+  urgent flag (also when no leaver is live any more): a later offboarding ends access on its last day
+  unless it is flagged again.
 * **A live leaver is given more steps, never replaced.** A leaver trigger first releases what the run
   already plans (an earlier date or urgent), which needs no directory. Then missing removal steps are
   appended to the same run: after every `person.status_changed.v1` to `offboarding`, each removal the

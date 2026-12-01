@@ -191,14 +191,7 @@ func runRestore(cmd *cobra.Command, g *globalOpts, f *restoreFlags) error {
 	if canErr == nil {
 		fmt.Fprintln(cmd.ErrOrStderr(), canLine)
 	}
-	fmt.Fprintf(cmd.OutOrStdout(), `restore complete.
-THIS SERVER IS NOT BEING BACKED UP YET.
-Next, from a machine that reaches this server: run `+"`can up`"+` in %s (site, admin and module routes, DNS),
-with the --backup-* flags to install the backup timer again (the password is already on this server).
-Check that the old server is really gone: two servers backing up to one repository, or sending mail, is not supported.
-Erasures: only those in the erasure ledger were replayed (people, equity, board, entity, files, finance, forms, jobs and work record theirs;
-other modules do not). See the warning above and repeat any erasure it may have missed.
-`, f.dir)
+	fmt.Fprint(cmd.OutOrStdout(), restoreDone(f.dir))
 	if canErr != nil {
 		fmt.Fprintf(cmd.OutOrStdout(), "NOT INSTALLED: /usr/local/bin/can (%v). `can up` installs it; until then erasures do not reach the bucket.\n", canErr)
 	}
@@ -207,4 +200,18 @@ other modules do not). See the warning above and repeat any erasure it may have 
 			strings.Join(f.acceptUnrestored, ", "), backup.DefaultSettings().RetentionDays)
 	}
 	return nil
+}
+
+// restoreDone is what a finished restore tells the operator to do next.
+func restoreDone(dir string) string {
+	return fmt.Sprintf(`restore complete.
+THIS SERVER IS NOT BEING BACKED UP YET.
+Next, from a machine that reaches this server: run `+"`can up`"+` in %s (site, admin and module routes, DNS),
+with the --backup-* flags to install the backup timer again (the password is already on this server).
+Check that the old server is really gone: two servers backing up to one repository, or sending mail, is not supported.
+Erasures: only those in the erasure ledger were replayed (people, equity, board, entity, files, finance, forms, jobs and work record theirs;
+other modules do not). See the warning above and repeat any erasure it may have missed.
+Outbound webhooks are all switched off. On a new server (it has no sealing key), make a new secret for each webhook
+and give it to the receiver BEFORE switching it on.
+`, dir)
 }

@@ -92,6 +92,10 @@ type Service struct {
 	keys   *sealer
 	disp   *webhook.Dispatcher
 
+	// sealing is held from sealing a secret until it is stored, and while the key is replaced, so
+	// that no new secret is stored under a key being replaced.
+	sealing sync.Mutex
+
 	wake  chan struct{}
 	slots chan struct{}
 	mu    sync.Mutex
@@ -168,6 +172,8 @@ func (s *Service) Create(ctx context.Context, a Actor, name, address string, typ
 	w := store.OutboundWebhook{ID: "wh_" + hex.EncodeToString(random(8)), Name: name, URL: address, Events: types,
 		State: store.WebhookEnabled, CreatedBy: a.Name, CreatedAt: s.now()}
 	secret := newSecret()
+	s.sealing.Lock()
+	defer s.sealing.Unlock()
 	var err error
 	if w.SecretSealed, err = s.keys.seal(secret, w.ID); err != nil {
 		return none, "", err
@@ -195,6 +201,8 @@ func (s *Service) Rotate(ctx context.Context, a Actor, id string) (string, error
 		return "", err
 	}
 	secret := newSecret()
+	s.sealing.Lock()
+	defer s.sealing.Unlock()
 	sealed, err := s.keys.seal(secret, id)
 	if err != nil {
 		return "", err
@@ -203,6 +211,34 @@ func (s *Service) Rotate(ctx context.Context, a Actor, id string) (string, error
 		return "", err
 	}
 	return secret, nil
+}
+
+// ReplaceKey replaces the key the signing secrets are sealed with, for when a copy of it may exist
+// elsewhere (in a backup, say). The secrets sealed with the old one are given up: every webhook
+// that was on is switched off, and each needs a new secret before it can send again.
+func (s *Service) ReplaceKey(ctx context.Context, a Actor) error {
+	if !a.Recent {
+		return ErrStepUp
+	}
+	s.sealing.Lock()
+	defer s.sealing.Unlock()
+	hooks, err := s.db.OutboundWebhooks(ctx)
+	if err != nil {
+		return err
+	}
+	// The key is written last inside the transaction: if it cannot be, nothing is switched off.
+	return s.change(ctx, a.Name, "webhook.replace_key", "webhooks", nil, func(tx *sql.Tx) error {
+		for _, w := range hooks {
+			if w.State != store.WebhookEnabled {
+				continue
+			}
+			// deleted since it was listed: nothing to switch off
+			if err := store.DisableOutboundTx(ctx, tx, w.ID, store.ReasonSecret); err != nil && !errors.Is(err, store.ErrNotFound) {
+				return err
+			}
+		}
+		return s.keys.replace()
+	})
 }
 
 // SetEnabled switches a subscription on or off.

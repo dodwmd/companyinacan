@@ -220,6 +220,7 @@ Say this in the release notes (behaviour: [provisioning.md](provisioning.md)):
 - A compensated joiner or mover run can no longer be retried. One retried before may read `succeeded` with the account
   still disabled: check those accounts.
 - Nothing is given back automatically when an offboarding is called off.
+- provisioning 0.2.1: a call-off now clears the urgent flag. Flag a later offboarding again if it is urgent.
 
 ## Upgrade note: equity 0.4.0
 
@@ -305,7 +306,8 @@ can-core (specs/081-outbound-webhooks). Say this in the release notes:
 
 - **Rewrite the backup script before adding the first webhook.** `can upgrade` does not rewrite it: run `can up`
   with the `--backup-*` flags, or `can backup install --kit <kit file> --enable` on the server, with the new `can`.
-  An older script copies the key that seals the webhook secrets into the backup.
+  An older script copies the key that seals the webhook secrets into the backup. If it did, replace the sealing key on
+  the Webhooks page, then make new secrets.
 - A restore switches every webhook off.
 
 ## Cutting a release

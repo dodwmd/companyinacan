@@ -370,7 +370,7 @@ func (t *target) upgradeChecks(ctx context.Context, warn io.Writer, f *upgradeFl
 			res.Warnings = append(res.Warnings, err.Error())
 		}
 	}
-	if st.Launch.BackupInstalled && st.Launch.BackupVersion < launch.BackupInstallVersion {
+	if launch.BackupScriptOutdated(ctx, p.host, settings, st) {
 		res.Warnings = append(res.Warnings, "the backup script on the server is from an older version and `can upgrade` does not rewrite it: afterwards run `can up` with the --backup-* flags (do this before adding an outbound webhook: an older script copies the webhook sealing key into the backup)")
 	}
 	if st.Launch.BackupInstalled && !st.Launch.KitShown {

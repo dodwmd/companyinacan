@@ -72,6 +72,7 @@ type upgradeHost struct {
 	log              *[]string
 	free             string
 	timer            string
+	generation       string // what the backup script says about itself; "" = no answer
 	verify, snaps    string
 	backupErr, verib error
 }
@@ -79,6 +80,8 @@ type upgradeHost struct {
 func (h *upgradeHost) Run(ctx context.Context, script string) (string, error) {
 	first, _, _ := strings.Cut(script, "\n")
 	switch {
+	case h.generation != "" && strings.Contains(script, "CAN_BACKUP_GEN"):
+		return "CAN_BACKUP_GEN " + h.generation + "\n", nil
 	case strings.HasPrefix(script, "# can: upgrade clock"):
 		return "20261201T015959Z\n", nil
 	case strings.HasPrefix(script, "# can: upgrade disk"):

@@ -133,14 +133,23 @@ func (e *Engine) ignore(ctx context.Context, ev modclient.Event, why string) err
 }
 
 // cancelCalledOffLeaver cancels the live leaver of a person who stayed, whatever it has done so
-// far: nothing is given back, and nothing more is removed or deleted. The directory must agree, so
-// a call-off that arrives late never cancels the leaver of a newer offboarding. While the directory
-// still says "offboarding" (it may be behind) the event is refused, so that it is delivered again.
+// far: nothing is given back, and nothing more is removed or deleted. The urgent flag goes too: it
+// was about the termination called off, and must not end a later one before its last day. The
+// directory must agree, so a call-off that arrives late never cancels the leaver of a newer
+// offboarding. While the directory still says "offboarding" (it may be behind) the event is
+// refused, so that it is delivered again.
 func (e *Engine) cancelCalledOffLeaver(ctx context.Context, party string) error {
 	live, ok, err := e.Store.liveRun(ctx, party, KindLeaver)
-	if err != nil || !ok {
+	if err != nil {
 		return err
 	}
+	urgent, err := e.Store.isUrgent(ctx, party)
+	if err != nil || !ok && !urgent {
+		return err
+	}
+	// A flag raised from here on may be for a newer offboarding than the directory is about to
+	// describe: it stays.
+	asked := e.now().Unix()
 	p, err := e.Dir.Get(ctx, party)
 	if errors.Is(err, ErrNotFound) {
 		return nil
@@ -154,8 +163,23 @@ func (e *Engine) cancelCalledOffLeaver(ctx context.Context, party string) error 
 	if !p.Employed() {
 		return nil
 	}
+	actor := "event:" + EventPersonStatusChanged
 	return e.Store.tx(ctx, func(ctx context.Context, tx *sql.Tx) error {
-		return e.cancelLive(ctx, tx, live.ID, "event:"+EventPersonStatusChanged, "offboarding_called_off")
+		res, err := tx.ExecContext(ctx, `DELETE FROM urgent WHERE party_id=? AND flagged_at<?`, party, asked)
+		if err != nil {
+			return err
+		}
+		if n, err := res.RowsAffected(); err != nil {
+			return err
+		} else if n > 0 {
+			if err := e.Store.audit(ctx, tx, actor, "urgent.clear", party, map[string]any{"why": "offboarding_called_off"}); err != nil {
+				return err
+			}
+		}
+		if !ok {
+			return nil
+		}
+		return e.cancelLive(ctx, tx, live.ID, actor, "offboarding_called_off")
 	})
 }
 
@@ -263,7 +287,7 @@ func (e *Engine) FlagUrgent(ctx context.Context, actor, party string) error {
 		return fmt.Errorf("%w: nobody can flag their own termination", ErrForbidden)
 	}
 	err = e.Store.tx(ctx, func(ctx context.Context, tx *sql.Tx) error {
-		if _, err := tx.ExecContext(ctx, `INSERT OR IGNORE INTO urgent(party_id, flagged_by, flagged_at) VALUES (?,?,?)`, party, actor, e.now().Unix()); err != nil {
+		if _, err := tx.ExecContext(ctx, `INSERT INTO urgent(party_id, flagged_by, flagged_at) VALUES (?,?,?) ON CONFLICT(party_id) DO UPDATE SET flagged_at=excluded.flagged_at`, party, actor, e.now().Unix()); err != nil {
 			return err
 		}
 		return e.Store.audit(ctx, tx, actor, "urgent.flag", party, nil)

@@ -23,6 +23,9 @@ func (s *Server) webhookRoutes() []route {
 	return []route{
 		{"GET /webhooks", s.authedPerm(rbac.PermWebhooks, s.webhooksPage)},
 		{"POST /webhooks", s.authedPerm(rbac.PermWebhooks, s.webhookCreate)},
+		{"POST /webhooks/replace-key", s.authedPerm(rbac.PermWebhooks, s.webhookChange("flash.webhook_key_replaced", func(r *http.Request, a outhook.Actor) error {
+			return s.Webhooks.ReplaceKey(r.Context(), a)
+		}))},
 		{"POST /webhooks/{id}/rotate", s.authedPerm(rbac.PermWebhooks, s.webhookRotate)},
 		{"POST /webhooks/{id}/enable", s.authedPerm(rbac.PermWebhooks, s.webhookChange("flash.webhook_enabled", s.webhookSetter(true)))},
 		{"POST /webhooks/{id}/disable", s.authedPerm(rbac.PermWebhooks, s.webhookChange("flash.webhook_disabled", s.webhookSetter(false)))},
