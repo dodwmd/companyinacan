@@ -644,6 +644,13 @@ func (a *API) Handler() http.Handler {
 		}
 		return svc().RecordPayment(ctx, ac, id, in)
 	})
+	exAction("refund", func(ctx context.Context, ac Actor, id string, r *http.Request) (*Exercise, error) {
+		var in RefundInput
+		if _, err := decode(r, &in); err != nil {
+			return nil, err
+		}
+		return svc().RecordRefund(ctx, ac, id, in)
+	})
 
 	// ledger, cap table, modelling
 	ledgerRoute := func(name string, fn func(ctx context.Context, ac Actor, entity string, in LedgerInput, key string, body []byte) (string, bool, error)) {

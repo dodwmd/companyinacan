@@ -351,6 +351,8 @@ type exerciseData struct {
 	Due      string // the amount due as a plain decimal, as the payment form takes it
 	Today    string
 	Inbox    InboxState
+	// Refunding shows the refund form in place of the share issue: each is confirmed by its own step-up.
+	Refunding bool
 }
 
 func (u *UI) exerciseRender(c *uiCtx, x *Exercise, flash string) error {
@@ -362,7 +364,7 @@ func (u *UI) exerciseRender(c *uiCtx, x *Exercise, flash string) error {
 	if err != nil {
 		return err
 	}
-	d := exerciseData{Entity: *e, Exercise: *x, Holder: names[x.StakeholderID], Due: FormatMinor(x.DueMinor, x.Currency), Today: u.Svc.today()}
+	d := exerciseData{Entity: *e, Exercise: *x, Holder: names[x.StakeholderID], Due: FormatMinor(x.DueMinor, x.Currency), Today: u.Svc.today(), Refunding: c.query("refund") == "yes"}
 	if x.Status == ExRequested {
 		if d.Inbox, err = u.Svc.InboxState(c.ctx(), apExercise, x.ID); err != nil {
 			return err
@@ -440,4 +442,18 @@ func (u *UI) exerciseIssue(c *uiCtx) error {
 	}
 	c.a, c.caps = a, u.Svc.Capabilities(a)
 	return u.exerciseRender(c, x, "flash.exercise_issued")
+}
+
+// exerciseRefund records money returned, which closes the exercise for good.
+func (u *UI) exerciseRefund(c *uiCtx) error {
+	a, err := u.stepUp(c)
+	if err != nil {
+		return err
+	}
+	x, err := u.Svc.RecordRefund(c.ctx(), a, c.id(), RefundInput{RefundedOn: c.form("refunded_on")})
+	if err != nil {
+		return err
+	}
+	c.a, c.caps = a, u.Svc.Capabilities(a)
+	return u.exerciseRender(c, x, "flash.exercise_refunded")
 }

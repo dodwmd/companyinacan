@@ -5,12 +5,13 @@
 <dl class="facts">
 <dt>{{t "grant.holder"}}</dt><dd><a href="/company/stakeholders/{{$x.StakeholderID}}">{{if $d.Holder}}{{$d.Holder}}{{else}}<code>{{$x.StakeholderID}}</code>{{end}}</a></dd>
 <dt>{{t "grant.title"}}</dt><dd><a href="/company/grants/{{$x.GrantID}}"><code>{{$x.GrantID}}</code></a></dd>
-<dt>{{t "grant.status"}}</dt><dd><span class="badge">{{label "xstatus" $x.Status}}</span> {{label "xnext" $x.Status}}</dd>
+<dt>{{t "grant.status"}}</dt><dd><span class="badge">{{label "xstatus" $x.Label}}</span> {{label "xnext" $x.Label}}</dd>
 <dt>{{t "ex.quantity"}}</dt><dd class="num">{{qty $x.Quantity}}</dd>
 <dt>{{t "ex.due"}}</dt><dd class="num">{{money $x.DueMinor $x.Currency}}</dd>
 {{with $x.PaidOn}}<dt>{{t "ex.paid_on"}}</dt><dd>{{date .}}</dd>{{end}}
 {{with $x.PaymentReference}}<dt>{{t "ex.reference"}}</dt><dd>{{.}}</dd>{{end}}
 {{with $x.IssuedOn}}<dt>{{t "ex.issued_on"}}</dt><dd>{{date .}}</dd>{{end}}
+{{with $x.RefundedOn}}<dt>{{t "ex.refunded_on"}}</dt><dd>{{date .}}</dd>{{end}}
 {{with $x.LedgerID}}<dt>{{t "ex.ledger"}}</dt><dd><code>{{.}}</code></dd>{{end}}
 </dl>
 {{if .Caps.NeedsPerson}}<p class="notice">{{t "home.needs_person"}}</p>{{end}}
@@ -39,7 +40,7 @@
 <p><button type="submit">{{t "ex.record_payment"}}</button></p>
 </form>
 {{end}}{{end}}
-{{if eq $x.Status "payment_recorded"}}{{if .Caps.ExerciseIssue}}
+{{if eq $x.Status "payment_recorded"}}{{if and .Caps.ExerciseIssue (not $d.Refunding)}}
 <h2>{{t "ex.issue_title"}}</h2>
 <form method="post" action="/company/exercises/{{$x.ID}}/issue" class="card">
 {{template "csrf" .}}
@@ -47,6 +48,19 @@
 {{template "stepup" .}}
 <p><button type="submit">{{t "ex.issue"}}</button></p>
 </form>
+{{end}}{{end}}
+{{if eq $x.Status "payment_recorded"}}{{if .Caps.ExercisePay}}
+{{if $d.Refunding}}
+<h2>{{t "ex.refund_title"}}</h2>
+<form method="post" action="/company/exercises/{{$x.ID}}/refund" class="card">
+{{template "csrf" .}}
+<p>{{t "ex.refund_what"}}</p>
+<p><label for="refunded_on">{{t "ex.refunded_on"}}</label><input id="refunded_on" type="date" name="refunded_on" required value="{{$d.Today}}"></p>
+{{template "stepup" .}}
+<p><button type="submit">{{t "ex.refund"}}</button></p>
+</form>
+<p><a href="/company/exercises/{{$x.ID}}">{{t "ex.refund_back"}}</a></p>
+{{else}}<p><a href="/company/exercises/{{$x.ID}}?refund=yes">{{t "ex.refund_instead"}}</a></p>{{end}}
 {{end}}{{end}}
 {{if or (eq $x.Status "requested") (eq $x.Status "approved")}}{{if .Caps.ExerciseRequest}}
 <form method="post" action="/company/exercises/{{$x.ID}}/cancel" class="card">

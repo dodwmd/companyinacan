@@ -341,7 +341,7 @@ func (s *Service) RunRetention(ctx context.Context) (*RetentionReport, error) {
 		if err != nil {
 			return rep, err
 		}
-		m, err := s.execCount(ctx, `UPDATE exercises SET sens_payment_ref = NULL WHERE sens_payment_ref IS NOT NULL AND status IN ('issued','rejected','cancelled') AND issued_on <= ?
+		m, err := s.execCount(ctx, `UPDATE exercises SET sens_payment_ref = NULL WHERE sens_payment_ref IS NOT NULL AND status IN ('issued','rejected','cancelled') AND COALESCE(issued_on, refunded_on) <= ?
 			AND stakeholder_id NOT IN (SELECT id FROM stakeholders WHERE legal_hold = 1)`, cutoff)
 		if err != nil {
 			return rep, err

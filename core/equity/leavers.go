@@ -56,6 +56,7 @@ const (
 	WarnStayed          = "recorded_stayed"  // a termination is on record, and the person stayed
 	WarnBeforeVestStart = "before_vesting"   // leaving before vesting starts
 	WarnSAR             = "sar_not_modelled" // SAR settlement is not modelled
+	WarnPaidExercise    = "paid_exercise"    // paid, not issued: for cause and cancelling are refused
 )
 
 const maxLeavers = 200
@@ -74,6 +75,9 @@ type LeaverGrant struct {
 	Quantity      Qty    `json:"quantity"`
 	Exercised     Qty    `json:"exercised"`
 	Reserved      Qty    `json:"reserved"` // in open exercise requests
+	// PaidUnissued is the part of Reserved whose payment is recorded. It survives a termination;
+	// one for cause, and cancelling the grant, are refused until it is issued or refunded.
+	PaidUnissued Qty `json:"paid_unissued"`
 	// TerminationDate is the leaving date the figures assume: the proposed one, or the recorded one.
 	// AsOf is the day they are computed for: today, or that date when it is later. A recorded
 	// acceleration that applies after leaving therefore counts, as it will once the date is recorded.
@@ -82,7 +86,7 @@ type LeaverGrant struct {
 	AsOf             string   `json:"as_of,omitempty"`
 	Vested           Qty      `json:"vested"`
 	Lapsing          Qty      `json:"lapsing"`               // unvested at the date
-	VestedOpen       Qty      `json:"vested_unexercised"`    // vested and not exercised
+	VestedOpen       Qty      `json:"vested_unexercised"`    // vested, not exercised and not paid for
 	ExerciseBy       string   `json:"exercise_by,omitempty"` // proposed last day to exercise VestedOpen
 	ForCauseForfeits Qty      `json:"for_cause_forfeits"`
 	RecordedOn       string   `json:"recorded_termination_date,omitempty"`
@@ -369,7 +373,13 @@ func (s *Service) leaverGrant(ctx context.Context, g *grantRow, l Leaver, on str
 	if v.Reserved, err = s.pendingExerciseQty(ctx, s.db, g.ID); err != nil {
 		return v, err
 	}
+	if v.PaidUnissued, err = paidQty(ctx, s.db, g.ID); err != nil {
+		return v, err
+	}
 	warn := func(w string) { v.Warnings = append(v.Warnings, w) }
+	if v.PaidUnissued > 0 {
+		warn(WarnPaidExercise)
+	}
 	today := s.today()
 	recorded := g.TerminationDate != ""
 	switch {
@@ -411,9 +421,9 @@ func (s *Service) leaverGrant(ctx context.Context, g *grantRow, l Leaver, on str
 		v.Vested = min(v.Vested, g.Exercised) // forfeited
 	}
 	v.Lapsing = g.Quantity - v.Vested
-	v.VestedOpen = max(v.Vested-g.Exercised, 0)
+	v.VestedOpen = max(v.Vested-g.Exercised-v.PaidUnissued, 0)
 	if !recorded {
-		v.ForCauseForfeits = g.Quantity - g.Exercised
+		v.ForCauseForfeits = g.Quantity - g.Exercised - v.PaidUnissued
 		if on > today {
 			warn(WarnFutureDate)
 		}

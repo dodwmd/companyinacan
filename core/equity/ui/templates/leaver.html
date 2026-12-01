@@ -21,10 +21,10 @@
 <input type="hidden" name="grant_revision" value="{{.GrantRevision}}">
 <input type="hidden" name="termination_date" value="{{.TerminationDate}}">
 <p>{{t "leaver.confirm_what" (date .TerminationDate)}} {{t "mine.grant" .Type (qty .Quantity) (date .GrantDate)}} <code>{{.GrantID}}</code></p>
-<p>{{t "leaver.confirm_figures" (qty .Lapsing) (qty .VestedOpen) (qty .ForCauseForfeits)}}</p>
+<p>{{if .PaidUnissued}}{{t "leaver.confirm_figures_paid" (qty .Lapsing) (qty .VestedOpen) (qty .PaidUnissued)}}{{else}}{{t "leaver.confirm_figures" (qty .Lapsing) (qty .VestedOpen) (qty .ForCauseForfeits)}}{{end}}</p>
 {{with .ExerciseBy}}<p>{{t "leaver.exercise_by"}}: {{date .}}</p>{{end}}
 {{range .Warnings}}<p class="notice">{{label "lwarn" .}}</p>{{end}}
-<p><input id="for_cause" type="checkbox" name="for_cause" value="yes"> <label for="for_cause" class="check">{{t "leaver.for_cause"}}</label></p>
+{{if .PaidUnissued}}<p class="notice">{{t "leaver.paid_blocks_cause"}}</p>{{else}}<p><input id="for_cause" type="checkbox" name="for_cause" value="yes"> <label for="for_cause" class="check">{{t "leaver.for_cause"}}</label></p>{{end}}
 {{template "stepup" $}}
 <p><button type="submit">{{t "leaver.confirm"}}</button></p>
 </form>
@@ -42,8 +42,9 @@
 <dt>{{t "leaver.lapsing"}}</dt><dd class="num">{{qty .Lapsing}}</dd>
 <dt>{{t "vest.exercised"}}</dt><dd class="num">{{qty .Exercised}}</dd>
 <dt>{{t "leaver.vested_open"}}</dt><dd class="num">{{qty .VestedOpen}}</dd>
+{{if .PaidUnissued}}<dt>{{t "leaver.paid_unissued"}}</dt><dd class="num">{{qty .PaidUnissued}}</dd>{{end}}
 {{with .ExerciseBy}}<dt>{{t "leaver.exercise_by"}}</dt><dd>{{date .}}</dd>{{end}}
-{{if ne .Action "recorded"}}<dt>{{t "leaver.if_for_cause"}}</dt><dd class="num">{{qty .ForCauseForfeits}}</dd>{{end}}
+{{if and (ne .Action "recorded") (not .PaidUnissued)}}<dt>{{t "leaver.if_for_cause"}}</dt><dd class="num">{{qty .ForCauseForfeits}}</dd>{{end}}
 </dl>
 {{end}}
 {{range .Warnings}}<p class="notice">{{label "lwarn" .}}</p>{{end}}
