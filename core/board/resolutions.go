@@ -704,6 +704,9 @@ type VoteInput struct {
 // CastVote records one vote, signature or secret ballot from a person on the voter list. A person
 // votes once; votes never change. Recused people and the subjects of the resolution are not on the list.
 func (s *Service) CastVote(ctx context.Context, a Actor, id string, in VoteInput) (*Resolution, error) {
+	if err := a.reachable(); err != nil {
+		return nil, err
+	}
 	r, f, err := s.seeResolution(ctx, a, id)
 	if err != nil {
 		return nil, err
@@ -773,9 +776,22 @@ func (s *Service) CastVote(ctx context.Context, a Actor, id string, in VoteInput
 		}
 	}
 	castFn := func(ctx context.Context, tx *sqlTx) error {
+		// One account votes once, even if the directory links it to another person meanwhile.
+		account := canonSubject(a.Subject)
+		again := `SELECT COUNT(*) FROM votes WHERE resolution_id = ? AND voter_ref = ?`
+		if r.Secret {
+			again = `SELECT COUNT(*) FROM receipt_staging WHERE resolution_id = ? AND account = ?`
+		}
+		var n int
+		if err := tx.QueryRowContext(ctx, again, id, account).Scan(&n); err != nil {
+			return err
+		}
+		if n != 0 {
+			return conflict("you have already voted on this resolution")
+		}
 		if r.Secret {
 			// Staged: no timestamp, no audit row per vote. Written to ballots and receipts, shuffled, at close.
-			if _, err := tx.ExecContext(ctx, `INSERT INTO receipt_staging (resolution_id, voter_key, person_id) VALUES (?,?,?)`, id, voterKey(id, a.PersonID), a.PersonID); err != nil {
+			if _, err := tx.ExecContext(ctx, `INSERT INTO receipt_staging (resolution_id, voter_key, person_id, account) VALUES (?,?,?,?)`, id, voterKey(id, a.PersonID), a.PersonID, account); err != nil {
 				return err
 			}
 			var rb [12]byte

@@ -42,7 +42,7 @@ hash that is checked on every open, so a swapped or edited ciphertext is detecte
 ## Roles and access
 
 Roles come from the token; membership comes from the person link (`person_id`), never from the role alone. A
-director token without a person id sees nothing. Roles: `director`, `officer`, `secretary` (the company
+director token without a person id sees nothing (see [the directory link](#the-directory-link)). Roles: `director`, `officer`, `secretary` (the company
 secretary), `admin`, `observer`, `audit-viewer` (`auditor` is reserved for can-core), `employee`,
 `integration` (the can-core service account).
 
@@ -264,7 +264,8 @@ ui:
 Under can-core, `modules.board.expose.ui: true` and `modules.entity.expose.ui: true` turn it on and route
 `https://board.<domain>` and `https://entity.<domain>` ([`module-routing.md`](module-routing.md)); **Open** on the
 Apps page signs a person in. The upgrade to 0.3.0 adds web paths and a sign-in to the module, so it is held for the
-operator's approval.
+operator's approval. So is the upgrade of `entity` to 0.4.0: the `officer` and `director` roles each gain a permission
+of their own, so whoever holds them can sign in once it is approved.
 
 - **board** pages: boards, members and terms, meetings, agenda, attendance and quorum, board pack references,
   resolutions (draft, amend, propose, interests, open, vote or sign, close, withdraw), minutes, action items.
@@ -282,25 +283,71 @@ narrowing a token, or revoking permissions from a role, only ever takes access a
 
 | Sign-in | What works |
 |---|---|
-| can-core, platform `owner` | holds every permission, so is treated as **board and entity secretary**: reads and records everything a secretary does, sealed fields included. (On board also as a director, which adds nothing without a person) |
+| can-core, platform `owner` | holds every permission, so is **secretary and director** on board, and **secretary, officer and director** on entity: everything a secretary does, sealed fields included, and, with a directory link, what that person may do |
 | can-core, `board:secretary` | everything a secretary does; the secretary never votes or approves minutes |
-| can-core, `board:director` | signs in and sees **nothing of the board**: can-core names no directory person, and membership needs one |
+| can-core, `board:director` | the director's rights over the bodies their **linked person** sits on: vote, sign, approve minutes. Without the link: signs in and sees nothing of the board |
 | can-core, `entity:secretary` | everything a secretary does |
+| can-core, `entity:officer` | sees every entity and its registers, marks filings; **attests only with a linked person** |
+| can-core, `entity:director` | signs in. A director's access to an entity is through a body governing it, and the `entity` instance has no board pages or members of its own, so **sees no entity on a stock installation** |
 | can-core, `board:audit-viewer`, `entity:audit-viewer` | **refused**: the role has no permission of its own, its two are part of the director's and the secretary's |
-| can-core, `board:officer`, `observer`, `employee` | refused: no permission of their own, and all they may see needs a directory person |
-| can-core, `entity:officer`, `entity:director` | **refused**: the two roles carry identical permissions, and an officer sees every entity |
+| can-core, `board:officer`, `observer`, `employee` | refused: no permission of their own to be recognised by |
 | can-core, `board:admin`, `entity:admin` | refused: the `admin` role is never granted to a person (it comes from the service token) |
 | a token narrowed below a recognised role | refused |
-| a token your introspection endpoint answers with `person_id` | everything the policy allows that person, voting and approval included |
+| a token your introspection endpoint answers with `person_id` | everything the policy allows that person; with a directory the person must also be the one the directory links to the subject |
+
+**Granting these permissions makes somebody that role.** Roles are recognised from permissions, whatever the role that
+carries them is called. `board.read`, `board.write`, `board.minutes`, `board.sensitive-read` and `board.self-read`
+together are the **board secretary**; `entity.read`, `entity.write` and `entity.sensitive-read` are the **company
+secretary**. So giving `board.minutes` or `entity.write` to a role that holds the rest makes its holders secretary,
+with everything a secretary reads and writes. Likewise `board.vote` and `board.approve` (director), `entity.attest`
+with `entity.officer` or `entity.director`.
 
 **`expose.ui` switches token sign-in off.** Routing the UI sets `ui.token_login` from
 `modules.<id>.expose.token_login`, which is false unless you set it: the way in is then **Open** on the Apps page, and
 pasted tokens are refused.
 
-can-core does not wire token introspection to this module, so **on a stock `can` installation nobody can vote,
-approve minutes or attest a register entry through the web pages** (or through the API). The pages say so where it
-matters. Closing that needs a directory link as `equity` has (specs/057) and permissions that tell the entity
-officer, director and audit viewer apart.
+A personal access token carrying `board.vote`, `board.approve` or `entity.attest` is only issued within 10 minutes of
+a sign-in or confirmation (admin UI and API). The JSON API of this module does not accept can-core tokens at all.
+
+## The directory link
+
+A can-core credential names an account, not a person. **On a stock installation nobody can vote, sign a written
+consent, approve minutes or attest a register entry with one**; the pages say so. To change that
+([specs/077](../specs/077-board-directory-link/spec.md)):
+
+```yaml
+modules:
+  people: {}
+  board:
+    settings: { identity: directory }   # default: none
+  entity:
+    settings: { identity: directory }   # set on its own
+```
+
+1. A record in `people` for each person who acts, with `sso_subject` set to their account (`user:<name>`) **by somebody
+   else**: nobody links their own account.
+2. Roles on the users pages: `board:director`, `board:secretary`, `entity:officer`, `entity:secretary`.
+3. Members of a body are added by their directory person id; with the link, one the directory does not know (or has
+   erased) is refused.
+
+can-core then makes the network access, `directory.url` and a read-only lookup credential (who has this account, does
+this person exist; no names, no list, no write). Upgrading an installed module to a new connection waits for approval.
+Standalone: `directory.url` in the configuration and `CAN_BOARD_DIRECTORY_TOKEN`.
+
+With the link:
+
+- The caller's person is the one whose `sso_subject` is **exactly** their subject (case included). A `person_id`
+  claimed by an introspection answer that disagrees leaves the caller unlinked. Service tokens are no person.
+- Voting, signing, approving minutes, attesting, drafting minutes and resolutions and recording register entries need
+  a linked caller (403 `identity_required`).
+- **Fail closed.** When the directory cannot answer, those steps are refused (503 `directory_unavailable`) and a
+  director sees none of their bodies. What a role alone allows (a secretary's reads and structure, marking a filing)
+  still works.
+- Answers are cached for 15 seconds; the step-up of the web pages asks again.
+- One account casts one vote on a resolution even if it is relinked meanwhile, and separation of duties compares
+  persons as well as accounts. Whoever can edit the directory can still decide who an account is: see the limits in
+  [equity.md](equity.md#holder-identity), which apply here.
+- Without `people`, nothing changes; `identity: directory` without it is a validation error, never a silent fallback.
 
 ## Limits and gaps
 
@@ -309,8 +356,8 @@ officer, director and audit viewer apart.
   meeting rules; minute formalities. They are data fields (fractions, days, thresholds) or the operator's job.
 - A secret ballot cannot hide a vote in a tiny electorate, and the audit trail shows who voted (not how).
 - A person holding two subjects (a personal and an admin account) is two people to the service unless both carry
-  the same `person_id`. Human tokens must carry `person_id` (an identity-provider contract): without it a
-  director sees nothing, but an `admin` or `secretary` token without it is checked by subject only.
+  the same `person_id`. Without [the directory link](#the-directory-link) human tokens must carry `person_id` (an
+  identity-provider contract): without it a director sees nothing, but an `admin` or `secretary` token without it is checked by subject only.
 - Database triggers repeat the rules for bugs in the service; someone with write access to the SQLite file can
   drop them. Keep the file out of reach and a copy of the audit chain head elsewhere.
 - Meeting titles, agenda titles and body names are plain (they are structure and appear in notices); put

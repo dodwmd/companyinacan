@@ -1,6 +1,6 @@
 # What works today, what is experimental, what is unverified
 
-As of 2026-11-30. Derived from the code, the module manifests and charts, and the CI workflows, not from other
+As of 2026-12-01. Derived from the code, the module manifests and charts, and the CI workflows, not from other
 documents. **No part of this project has run on a real server, no release has been published, and no real phone or
 https site has been tried in a browser.** Do not put real company data in it yet.
 
@@ -37,8 +37,8 @@ Columns:
 | `jobs` | experimental | CI; resume uploads are refused (same scanner requirement) | yes; browser, with a careers application | unit | unit | unit |
 | `provisioning` | experimental | CI; reads `people` on k3d. **Cannot yet do its job**: connector credentials cannot be supplied | none | unit | unit | **no** |
 | `equity` | experimental | CI | yes; browser (off by default; grant approval needs `equity:board` and directory mode) | unit | unit | unit |
-| `board` | experimental | CI | yes, off by default; **in-process tests only**; a can-core sign-in works only for the secretary, so no voting or minutes approval | unit | unit | unit |
-| `entity` | experimental | CI (its own instance and database) | yes, off by default; **in-process tests only**; through can-core only the secretary (and the platform owner) can sign in | unit | unit | unit |
+| `board` | experimental | CI | yes, off by default; **in-process tests only**; can-core secretaries and directors sign in; voting and minutes approval need `identity: directory` (off by default, never run on a cluster) | unit | unit | unit |
+| `entity` | experimental | CI (its own instance and database) | yes, off by default; **in-process tests only**; can-core secretaries, officers and directors sign in; attesting needs `identity: directory`; a director sees no entity on a stock install | unit | unit | unit |
 | `analytics` (GoatCounter) | experimental | CI | upstream | CI | CI (can-core's restore operations, not through restic) | **no** |
 | `newsletter` (Listmonk) | experimental | CI | upstream | CI | CI (same) | **no** |
 | `support` (FreeScout, third-party image) | experimental | CI; mailbox and mail from company.yaml, against an in-memory mail server | upstream | CI | CI (same) | **no** |
@@ -72,7 +72,8 @@ applications are not in it.
 | Supplier bills (accounts payable) in `finance`: record, purchase order match, duplicate refusal, approval, mark paid, due and overdue ([specs/074](../specs/074-supplier-bills/spec.md)) | unit tests, approval against a fake can-core | the real approval engine end to end, the compose and browser suites, a cluster. Attachments are metadata only; bills are not posted to the ledger; no payments are made |
 | Admin login (password and TOTP), audit log, approvals, personal access tokens, Apps sign-in, business overview, forms notification email | compose end-to-end suite (`test/e2e`) and, for most, the browser suite; unit tests | real TokenReview in those suites (k3d tests use real tokens) |
 | "Needs attention" list on the overview ([specs/073](../specs/073-attention-list/spec.md)) | unit tests with fakes, including failing and hanging sources; the compose suite only loads the page | a cluster, a browser. It does **not** check certificate or domain expiry, pod health, the off-site backup copy, open tickets or anything else inside the wrapped apps |
-| Board and entity web pages ([specs/075](../specs/075-board-entity-ui/spec.md)) | unit tests that submit the rendered forms as a browser would, the shared session conformance suite, and a headless Chrome test against an in-process server in the advisory browser job | the compose stack (not wired), a cluster, `expose.ui` routing, launch from a real admin UI, voting by a can-core sign-in (not possible) |
+| Board and entity web pages ([specs/075](../specs/075-board-entity-ui/spec.md)) | unit tests that submit the rendered forms as a browser would, the shared session conformance suite, and a headless Chrome test against an in-process server in the advisory browser job | the compose stack (not wired), a cluster, `expose.ui` routing, launch from a real admin UI, voting by a can-core sign-in against a real can-core and people |
+| Board and entity directory link ([specs/077](../specs/077-board-directory-link/spec.md)) | unit tests with a fake directory and fake can-core; the directory client against the real people API in process; connection, config and Secrets in a fake cluster; opt-in, validation and token rules | a cluster (NetworkPolicies, admission policy), the compose stack, a real sign-in followed by a vote or attestation |
 | Web pages in a browser | `test/browser`: headless Chrome, desktop and 360 px phone size, with basic accessibility checks | https cookies, separate host names, Firefox, WebKit, screen readers, keyboard-only use, a real phone ([spec](../specs/054-browser-e2e/spec.md)) |
 | Website editor (preview, publish, rollback, `can pull`) | unit tests against a fake Kubernetes API; admission policies by dry run on k3d; compose end-to-end and browser suites | publishing from can-core to a site pod on a cluster ([site-editor.md](site-editor.md)) |
 | Users and roles, onboarding wizard, module catalogue | unit tests; the catalogue in compose records state only | enabling a module from the admin UI on a cluster |

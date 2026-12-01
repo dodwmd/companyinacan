@@ -39,9 +39,10 @@ const (
 	PeopleDirectoryKey       = "CAN_PEOPLE_DIRECTORY_TOKEN"
 	ProvisioningDirectoryKey = "CAN_PROVISIONING_DIRECTORY_TOKEN"
 	// PeopleLookupKey (read-only: who has this account, does this person exist) goes to equity as
-	// EquityDirectoryKey.
+	// EquityDirectoryKey, and to board and entity, which run the same binary, as BoardDirectoryKey.
 	PeopleLookupKey    = "CAN_PEOPLE_LOOKUP_TOKEN"
 	EquityDirectoryKey = "CAN_EQUITY_DIRECTORY_TOKEN"
+	BoardDirectoryKey  = "CAN_BOARD_DIRECTORY_TOKEN"
 )
 
 // The credential of the work module that goes to people: it makes issues of 1:1 action items and
@@ -75,7 +76,19 @@ type Grant struct {
 	Gains, Loses string
 }
 
+// boardGrant is the directory connection of board or entity (specs/077-board-directory-link).
+func boardGrant(consumer, gains, loses string) Grant {
+	return Grant{Capability: "directory", Consumer: consumer, Provider: "people", ProviderKey: PeopleLookupKey, ConsumerKey: BoardDirectoryKey, ConfigKey: "directory",
+		OptInKey: config.SettingIdentity, OptInValue: config.IdentityDirectory, Gains: gains, Loses: loses}
+}
+
 var grants = []Grant{
+	boardGrant("board",
+		"board knows which person a sign-in is: a director whose account is linked in the directory can vote, sign and approve minutes; drafting minutes and resolutions needs a link too",
+		"no board sign-in through can-core names a person: nobody can vote, sign or approve with one, and drafting minutes and resolutions is no longer checked against a person"),
+	boardGrant("entity",
+		"entity knows which person a sign-in is: a linked officer can attest register entries; recording an entry needs a link too",
+		"no entity sign-in through can-core names a person: nobody can attest with one, and recording register entries is no longer checked against a person"),
 	{Capability: "directory", Consumer: "equity", Provider: "people", ProviderKey: PeopleLookupKey, ConsumerKey: EquityDirectoryKey, ConfigKey: "directory",
 		OptInKey: config.SettingIdentity, OptInValue: config.IdentityDirectory,
 		Gains: "equity verifies holders (directory mode): acting needs a linked directory record, holders need verify-person",

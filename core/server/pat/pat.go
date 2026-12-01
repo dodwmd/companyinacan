@@ -52,8 +52,10 @@ var ErrStepUp = errors.New("recent authentication required")
 
 // recentOnly lists, per module, the permissions a token is only issued with right after the issuer
 // proved who they are: a token outlives the session, and equity.board approves equity grants
-// without any later step-up (specs/068-equity-board-role).
-var recentOnly = map[string][]string{"equity": {"equity.board"}}
+// without any later step-up (specs/068-equity-board-role). Board and entity take a vote, an approval
+// or an attestation from such a token once it is typed again, so the same holds
+// (specs/077-board-directory-link).
+var recentOnly = map[string][]string{"equity": {"equity.board"}, "board": {"board.vote", "board.approve"}, "entity": {"entity.attest"}}
 
 func invalid(format string, a ...any) error {
 	return fmt.Errorf("%w: %s", ErrInvalid, fmt.Sprintf(format, a...))

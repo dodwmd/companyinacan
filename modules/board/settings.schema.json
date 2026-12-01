@@ -6,6 +6,7 @@
   "type": "object",
   "additionalProperties": false,
   "properties": {
+    "identity": {"type": "string", "enum": ["none", "directory"], "description": "Whether sign-ins are linked to persons. none (the default): a can-core sign-in names no person. directory (needs the people module): the caller is the person whose sso_subject the directory has for their account, so a director can vote, sign and approve minutes.", "x-can": {"handled": "can-core connects board to the people directory (specs/077-board-directory-link)"}},
     "retention": {
       "type": "object",
       "additionalProperties": false,

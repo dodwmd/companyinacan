@@ -81,11 +81,13 @@ the admin UI preview) lists them as "newly allowed" first.
 | Module | Setting | Goes to | Notes |
 |---|---|---|---|
 | `analytics` | `admin_email` | read by the chart, when the site is first created |  |
+| `board` | `identity` | can-core connects board to the people directory (specs/077-board-directory-link) |  |
 | `board` | `retention.board-minutes` | `config.retention.board-minutes` |  |
 | `board` | `retention.board-resolutions` | `config.retention.board-resolutions` |  |
 | `board` | `retention.board-audit` | `config.retention.board-audit` |  |
 | `board` | `retention.board-packs` | `config.retention.board-packs` | approval: data of this class is deleted sooner |
 | `board` | `retention.board-private` | `config.retention.board-private` | approval: data of this class is deleted sooner |
+| `entity` | `identity` | can-core connects entity to the people directory (specs/077-board-directory-link) |  |
 | `entity` | `retention.entity-register` | `config.retention.entity-register` |  |
 | `entity` | `retention.entity-filings` | `config.retention.entity-filings` |  |
 | `entity` | `retention.entity-audit` | `config.retention.entity-audit` |  |
@@ -348,6 +350,11 @@ connection is removed when either side is disabled. If the directory cannot be r
 what needs a person (503) and provisioning does not act. The `people` to `work` connection is optional: `people`
 installs and runs without it. Upgrading can-core needs the new `deploy/base` admission policy, or `people` cannot
 be connected; the first upgrade of an installed `people` to a manifest that consumes `work` waits for approval.
+
+**board and entity connect to `people` only when `company.yaml` says `modules.board.settings.identity: directory`
+or `modules.entity.settings.identity: directory`**, each on its own, with the same read-only lookup credential as
+equity ([specs/077](../specs/077-board-directory-link/spec.md); unit and fake-cluster tests only). Upgrading can-core
+needs the new `deploy/base` admission policy first.
 
 **equity connects only when `company.yaml` says `modules.equity.settings.identity: directory`**; until
 then it stays in attestation mode, and after that disabling `people` is refused until the setting is

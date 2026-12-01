@@ -341,6 +341,10 @@ func (s *Service) AddMember(ctx context.Context, a Actor, bodyID string, in Memb
 	if _, err := parseDate(in.StartDate); err != nil {
 		return nil, err
 	}
+	// A term is what gives a person a say here: with a directory it names somebody who is in it.
+	if err := s.verifyPersonID(ctx, in.PersonID); err != nil {
+		return nil, err
+	}
 	id := newID("mbr")
 	err = s.txAudit(ctx, a, "write", "body:"+b.ID+"/members", nil, func(ctx context.Context, tx *sqlTx) error {
 		_, err := tx.ExecContext(ctx, `INSERT INTO body_members (id, body_id, person_id, role, start_date, created_by, created_at) VALUES (?,?,?,?,?,?,?)`,

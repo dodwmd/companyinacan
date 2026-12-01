@@ -5,7 +5,7 @@
 # company.yaml modules.entity.expose.ui.
 image:
   repository: ghcr.io/dodwmd/can-board
-  tag: 0.3.0
+  tag: 0.4.0
   # Set to a sha256 digest at release time; empty = the tag.
   digest: ""
   pullPolicy: IfNotPresent
@@ -33,6 +33,8 @@ configMountPath: /etc/can-board-config
 config:
   keyring_file: /etc/can-board/keys/keyring
   # The web UI (specs/075-board-entity-ui) is off; can-core switches it on (ui.enabled) while it is routed.
+  # With company.yaml modules.entity.settings.identity: directory, can-core adds `directory: {url, ...}` here and
+  # CAN_BOARD_DIRECTORY_TOKEN to the can-module Secret (specs/077-board-directory-link).
   retention: {}            # see modules/entity/settings.schema.json (the legal record stays `legal`)
 keyring:
   enabled: true            # can-core generates it once into the can-module Secret (key `keyring`)

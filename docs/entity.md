@@ -142,6 +142,12 @@ than the configured period ago (`entity-person`, default 7y), except for people 
 - The `entity` manifest shares a release with `board`; can-core cannot deploy two manifests as one release yet.
 - Not verified on a cluster.
 
+**Through can-core** ([board.md](board.md#web-ui)): `entity.read`, `entity.write` and `entity.sensitive-read` make
+somebody the company secretary, so **granting `entity.write` to a role that holds the other two makes it secretary**.
+Officer and director are told apart by `entity.officer` and `entity.director`. Attesting needs a person: an officer
+whose account is linked in the people directory (`modules.entity.settings.identity: directory`,
+[board.md](board.md#the-directory-link)).
+
 ## Scope by body
 
 A director reads an entity and its registers, contacts, documents and filings only through a body whose

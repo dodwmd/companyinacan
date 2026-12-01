@@ -139,6 +139,39 @@ func linkNote(consumer string, had, want []config.Link) string {
 // ModeNotes says what a change of company.yaml does to how a module behaves, for an operator who
 // applies it: was is the company.yaml in force (nil when there is none), next the new one.
 func ModeNotes(was, next *config.Company) []string {
+	return append(boardModeNotes(was, next), equityModeNotes(was, next)...)
+}
+
+// boardModeNotes is ModeNotes for the identity settings of board and entity.
+func boardModeNotes(was, next *config.Company) []string {
+	read := func(c *config.Company, id string) (string, bool) {
+		if c == nil {
+			return config.IdentityNone, false
+		}
+		m, ok := c.Modules[id]
+		if !ok || !m.IsEnabled() {
+			return config.IdentityNone, false
+		}
+		identity, _ := config.ReadBoardIdentity(m.Settings)
+		return identity, true
+	}
+	var out []string
+	for _, id := range config.BoardModules {
+		before, _ := read(was, id)
+		after, on := read(next, id)
+		g, _ := modsecrets.GrantFor(id, "people")
+		switch {
+		case !on || before == after:
+		case after == config.IdentityDirectory:
+			out = append(out, g.Gains+" (docs/board.md)")
+		default:
+			out = append(out, g.Loses)
+		}
+	}
+	return out
+}
+
+func equityModeNotes(was, next *config.Company) []string {
 	read := func(c *config.Company) (config.EquitySettings, bool) {
 		if c == nil {
 			return config.EquitySettings{Identity: config.IdentityAttestation}, false

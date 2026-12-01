@@ -139,12 +139,16 @@ func (s *Service) EditMinutes(ctx context.Context, a Actor, id, content string) 
 	if err != nil {
 		return nil, err
 	}
+	// Editors are kept by account and, when it is known, by person: another account linked to the
+	// same person later is the same drafter.
 	edited := m.Edited
-	if c := canonSubject(a.Subject); !strings.Contains(","+edited+",", ","+c+",") {
-		if edited != "" {
-			edited += ","
+	for _, c := range []string{canonSubject(a.Subject), a.PersonID} {
+		if c != "" && !strings.Contains(","+edited+",", ","+c+",") {
+			if edited != "" {
+				edited += ","
+			}
+			edited += c
 		}
-		edited += c
 	}
 	err = s.txAudit(ctx, a, "write", "minutes:"+id, []string{FieldMinutesDraft}, func(ctx context.Context, tx *sqlTx) error {
 		res, err := tx.ExecContext(ctx, `UPDATE minutes SET sens_content = ?, content_sha256 = ?, edited_by = ?, updated_at = ? WHERE id = ? AND status = 'draft'`,
@@ -245,6 +249,19 @@ func (s *Service) ListMinutes(ctx context.Context, a Actor, meetingID string) ([
 // edited it (separation of duties, one function). The meeting must be held. A previous approved version
 // becomes superseded and stays on record.
 func (s *Service) ApproveMinutes(ctx context.Context, a Actor, id string) (*Minutes, error) {
+	return s.approveMinutes(ctx, a, id, nil)
+}
+
+// ApproveShownMinutes is ApproveMinutes for an approver who was shown a text, identified by its
+// hash: if the draft says anything else by now, nothing is approved.
+func (s *Service) ApproveShownMinutes(ctx context.Context, a Actor, id, shown string) (*Minutes, error) {
+	return s.approveMinutes(ctx, a, id, &shown)
+}
+
+func (s *Service) approveMinutes(ctx context.Context, a Actor, id string, shown *string) (*Minutes, error) {
+	if err := a.reachable(); err != nil {
+		return nil, err
+	}
 	m, err := s.loadMinutes(ctx, s.db, id)
 	if err != nil {
 		return nil, err
@@ -272,15 +289,28 @@ func (s *Service) ApproveMinutes(ctx context.Context, a Actor, id string) (*Minu
 	if _, err := s.openMinutes(m); err != nil {
 		return nil, err
 	}
+	// What is approved is what was shown, or, over the API, what was read above: the update holds
+	// only while the draft still has that content and those editors.
+	changed := conflict("the minutes changed since you read them: reload the page and read them again")
+	want := m.Sum
+	if shown != nil {
+		want = *shown
+	}
+	if want != m.Sum {
+		return nil, changed
+	}
+	if s.approveHook != nil {
+		s.approveHook()
+	}
 	today := s.today()
 	err = s.txAudit(ctx, a, "approve", "minutes:"+id, nil, func(ctx context.Context, tx *sqlTx) error {
-		res, err := tx.ExecContext(ctx, `UPDATE minutes SET status = 'approved', approved_by = ?, approved_on = ?, updated_at = ? WHERE id = ? AND status = 'draft'`,
-			canonSubject(a.Subject), today, s.now().Unix(), id)
+		res, err := tx.ExecContext(ctx, `UPDATE minutes SET status = 'approved', approved_by = ?, approved_on = ?, updated_at = ? WHERE id = ? AND status = 'draft' AND content_sha256 = ? AND edited_by = ?`,
+			canonSubject(a.Subject), today, s.now().Unix(), id, want, m.Edited)
 		if err != nil {
 			return err
 		}
 		if n, _ := res.RowsAffected(); n == 0 {
-			return conflict("the minutes changed: reload them")
+			return changed
 		}
 		_, err = tx.ExecContext(ctx, `UPDATE minutes SET status = 'superseded' WHERE meeting_id = ? AND status = 'approved' AND id != ?`, m.MeetingID, id)
 		return err

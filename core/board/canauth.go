@@ -33,18 +33,17 @@ type canRole struct {
 
 // canRoles are the roles a can-core credential can carry, per module. Every entry needs a permission
 // that only this role declares in the module manifest (board.vote and board.approve, board.minutes,
-// entity.write), so no part of another role's permissions adds up to it.
+// entity.write, entity.officer, entity.director), so no part of another role's permissions adds up
+// to it. Whoever grants those permissions together makes somebody that role: board.minutes or
+// entity.write with the rest of the list is a secretary.
 //
 // Not here, on purpose:
 //   - admin and integration are service roles and come from the static tokens only (knownRoles);
 //   - audit-viewer sees every body and entity, and its permissions are part of the director's, the
 //     secretary's and (entity) the officer's: it has no permission of its own to be recognised by;
-//   - board officer, observer and employee have none of their own either, and see nothing without a
-//     directory person id, which no can-core credential carries;
-//   - entity officer and director have identical permissions, and an officer sees every entity.
+//   - board officer, observer and employee have none of their own either.
 //
-// A board director is here although it too sees nothing without a person id: the sign-in can then say
-// why.
+// A director is here although without a person it sees nothing: the sign-in can then say why.
 var canRoles = map[string][]canRole{
 	ModuleBoard: {
 		{role: RoleDirector, need: []string{"board.read", "board.write", "board.vote", "board.approve", "board.sensitive-read", "board.self-read"}},
@@ -52,6 +51,8 @@ var canRoles = map[string][]canRole{
 	},
 	ModuleEntity: {
 		{role: RoleSecretary, need: []string{"entity.read", "entity.write", "entity.sensitive-read"}},
+		{role: RoleOfficer, need: []string{"entity.read", "entity.attest", "entity.sensitive-read", "entity.officer"}},
+		{role: RoleDirector, need: []string{"entity.read", "entity.attest", "entity.sensitive-read", "entity.director"}},
 	},
 }
 
@@ -79,13 +80,14 @@ func noteNoRole(ctx context.Context) {
 	}
 }
 
-// personalPrincipal maps what can-core says about a person to a Principal. It never has a person id.
+// personalPrincipal maps what can-core says about a person to a Principal. It never has a person id:
+// only the directory adds one (specs/077-board-directory-link).
 func personalPrincipal(module, subject string, perms []string) (*Principal, bool) {
 	roles := rolesFromPermissions(module, perms)
 	if len(roles) == 0 || !canSubjectRe.MatchString(subject) {
 		return nil, false
 	}
-	return &Principal{Subject: subject, Roles: roles}, true
+	return &Principal{Subject: subject, Roles: roles, CanCore: true}, true
 }
 
 // CanAuth authenticates the personal access tokens can-core issues by asking can-core's token
