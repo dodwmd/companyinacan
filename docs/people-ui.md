@@ -69,7 +69,7 @@ removes the paste-a-token form. Not verified in a browser or on a cluster.
 | **Directory** | Search by name, email, team, position or location (reads at most 500 people, shows 50). Someone on leave appears as active to colleagues, as everywhere |
 | **Org chart** | The reporting line above a person (at most 12 levels, no id twice) and their direct reports |
 | **My team** | Your direct reports with links to their goals and 1:1 series, and a button to start a series |
-| **1:1s** | Series, meetings, agenda, shared notes, action items. The manager also has a private notes box the other person never sees and cannot detect |
+| **1:1s** | Series, meetings, agenda, shared notes, action items. The manager also has a private notes box the other person never sees and cannot detect. When the work tracker is connected, an action item can become a work issue ([people.md](people.md#action-items-as-work-issues)) |
 | **Goals** | Personal, team and company goals, key results with progress, alignment, visibility. Edit forms appear only where the service would allow the change |
 | **Time off** | Balances by leave type, a request form with half days (afternoon start, morning end), draft, submit, cancel; the manager's queue with approve and decline (notes are visible on the request page, not in lists); the team calendar |
 | **Reviews** | Your review (self-assessment, nominate peers, the released outcome, acknowledge), reviews of your reports (manager form, approve nominations), feedback requests addressed to you |

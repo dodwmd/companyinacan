@@ -23,6 +23,7 @@ import (
 	"github.com/dodwmd/companyinacan/core/lazytmpl"
 	"github.com/dodwmd/companyinacan/core/modclient"
 	"github.com/dodwmd/companyinacan/core/uikit/session"
+	"github.com/dodwmd/companyinacan/core/worklink"
 )
 
 //go:embed ui/templates ui/static
@@ -109,6 +110,7 @@ func (u *UI) routes() []route {
 		{"POST /meetings/{id}/actions", u.authed(u.meetingAction)},
 		{"POST /meetings/{id}/status", u.authed(u.meetingStatus)},
 		{"POST /actions/{id}/status", u.authed(u.actionStatus)},
+		{"POST /actions/{id}/work-issue", u.authed(u.actionIssue)},
 		{"GET /goals", u.authed(u.goals)},
 		{"POST /goals", u.authed(u.goalCreate)},
 		{"GET /goals/{id}", u.authed(u.goal)},
@@ -172,7 +174,10 @@ func (u *UI) init() {
 		"t":    u.msg,
 		"date": func(s string) string { return fmtDate(s) },
 		"when": func(s string) string { return fmtWhen(s) },
-		"pair": func(p page, items []actionRow) map[string]any { return map[string]any{"P": p, "Items": items} },
+		"pair": func(p page, items []actionRow) map[string]any {
+			d, _ := p.Data.(meetingData)
+			return map[string]any{"P": p, "Items": items, "Tracker": d.WorkTracker, "Participants": d.Participants}
+		},
 	}
 	u.tpl = &lazytmpl.Set{FS: uiAssets, Dir: "ui/templates", Funcs: funcs}
 }
@@ -261,6 +266,9 @@ func (u *UI) fail(w http.ResponseWriter, r *http.Request, ss *uiSession, a Actor
 		u.renderError(w, r, ss, a, http.StatusNotFound, "err.not_found_title", "err.not_found")
 	case errors.Is(err, ErrForbidden):
 		u.renderError(w, r, ss, a, http.StatusForbidden, "err.forbidden_title", "err.forbidden")
+	case errors.Is(err, worklink.ErrUnavailable):
+		w.Header().Set("Retry-After", "5")
+		u.renderError(w, r, ss, a, http.StatusServiceUnavailable, "err.work_title", "err.work")
 	case errors.Is(err, context.DeadlineExceeded), strings.Contains(err.Error(), "database is locked"):
 		w.Header().Set("Retry-After", "5")
 		u.renderError(w, r, ss, a, http.StatusServiceUnavailable, "err.unavailable_title", "err.unavailable")

@@ -174,6 +174,7 @@ the admin UI preview) lists them as "newly allowed" first.
 | `support` | `inbound.imap.encryption` | can-core reads it (specs/059-support-mailbox) |  |
 | `support` | `inbound.imap.folder` | can-core reads it (specs/059-support-mailbox) |  |
 | `wiki` | `php_memory_limit` | `app.phpMemoryLimit` |  |
+| `work` | `action_items_project` | `config.action_items.project` | also connects `people` to `work` |
 | `work` | `trust_proxy` | `config.trust_proxy` | approval: client addresses are taken from a request header |
 | `work` | `max_body_bytes` | `config.max_body_bytes` |  |
 | `work` | `rate_limit_per_minute` | `config.rate_limit.per_minute` | approval: the request limit per API token is switched off |
@@ -218,7 +219,7 @@ never replaces them afterwards (enabling again, upgrading, disabling and enablin
 
 | Module | Keys |
 |---|---|
-| work | `CAN_WORK_ADMIN_TOKEN` |
+| work | `CAN_WORK_ADMIN_TOKEN`, `CAN_WORK_PEOPLE_TOKEN` (copied to `people` when connected) |
 | forms | `CAN_FORMS_TOKEN_KEY`, `CAN_FORMS_API_TOKEN` (reads, changes and **erases** leads), `CAN_FORMS_API_READ_TOKEN` |
 | finance | `CAN_FINANCE_ADMIN_TOKEN`, `CAN_FINANCE_LINK_SECRET`, `CAN_FINANCE_SEAL_KEY` (E15c: seals bank account numbers; never rotated; an install that predates it needs the key added to its Secret once, otherwise adding a bank account answers 503) |
 | jobs | `CAN_JOBS_ADMIN_TOKEN`, `CAN_JOBS_HASH_KEY`, `CAN_JOBS_FORM_SECRET`, `keyring` |
@@ -339,9 +340,14 @@ with those permissions), and redirects to a clean URL. `ui.token_login: false` r
 
 A module that asks for a capability can-core grants gets network access to the providing module only, its
 URL and a scoped token ([specs/057](../specs/057-module-capability-wiring/spec.md)). Today: `provisioning`
-and, when asked for, `equity` to `people` (`directory`). Everything else between module namespaces stays closed, and the
+and, when asked for, `equity` to `people` (`directory`), and `people` to `work` once
+`modules.work.settings.action_items_project` is set (1:1 action items as issues,
+[specs/072](../specs/072-oneonone-action-issues/spec.md); unit and in-process tests only). Everything else between
+module namespaces stays closed, and the
 connection is removed when either side is disabled. If the directory cannot be reached, equity refuses
-what needs a person (503) and provisioning does not act.
+what needs a person (503) and provisioning does not act. The `people` to `work` connection is optional: `people`
+installs and runs without it. Upgrading can-core needs the new `deploy/base` admission policy, or `people` cannot
+be connected; the first upgrade of an installed `people` to a manifest that consumes `work` waits for approval.
 
 **equity connects only when `company.yaml` says `modules.equity.settings.identity: directory`**; until
 then it stays in attestation mode, and after that disabling `people` is refused until the setting is

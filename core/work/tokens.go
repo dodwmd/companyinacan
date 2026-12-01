@@ -71,6 +71,8 @@ func (s *Store) CreateToken(ctx context.Context, a *Principal, in NewToken) (*To
 	}
 	if !validSubject(in.Subject) {
 		p.add("subject", "required, at most %d characters", maxSubject)
+	} else if strings.EqualFold(in.Subject, actionItemsSubject) {
+		p.add("subject", "%q is reserved for issues made from 1:1 action items", actionItemsSubject)
 	} else if strings.EqualFold(in.Subject, bootstrapSubject) {
 		p.add("subject", "%q is reserved for the bootstrap token", bootstrapSubject)
 	}

@@ -19,6 +19,7 @@ import (
 	"github.com/dodwmd/companyinacan/core/modclient"
 	"github.com/dodwmd/companyinacan/core/obs"
 	obslog "github.com/dodwmd/companyinacan/core/obs/log"
+	"github.com/dodwmd/companyinacan/core/worklink"
 )
 
 // Version is set at build time with -ldflags "-X .../core/people.Version=...".
@@ -84,7 +85,17 @@ func Main(args []string, getenv func(string) string, stdout, stderr io.Writer) i
 		fmt.Fprintf(stderr, "secrets: %v\n", err)
 		return 2
 	}
-	svc, err := Open(cfg.DBPath, Options{Keyring: kr, Retention: rules, MinResponses: cfg.Reviews.MinResponses})
+	// The tracker is optional: without both its address and the credential, action items stay in
+	// the 1:1.
+	var tracker WorkTracker
+	switch {
+	case cfg.Work.URL == "":
+	case len(sec.WorkToken) < 24:
+		log.Warn("work.url is set but CAN_PEOPLE_WORK_TOKEN is missing or too short: the work tracker is not connected")
+	default:
+		tracker = &worklink.Client{BaseURL: cfg.Work.URL, Token: sec.WorkToken}
+	}
+	svc, err := Open(cfg.DBPath, Options{Keyring: kr, Retention: rules, MinResponses: cfg.Reviews.MinResponses, Work: tracker})
 	if err != nil {
 		fmt.Fprintf(stderr, "start: %v\n", err)
 		return 2

@@ -4,7 +4,7 @@
 # which every container receives as environment.
 image:
   repository: ghcr.io/dodwmd/can-work
-  tag: 0.3.0
+  tag: 0.4.0
   # Pinned by digest at release time; `make release-check` fails while this placeholder remains.
   digest: sha256:REPLACE_WITH_DIGEST
   pullPolicy: IfNotPresent
@@ -38,6 +38,8 @@ config:
     auth_failures_per_minute: 30
     max_tracked: 10000
   retention_days: 1825
+  action_items:
+    project: ""            # modules.work.settings.action_items_project; empty: off
 keyring:
   enabled: false
 resources:

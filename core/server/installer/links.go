@@ -89,6 +89,11 @@ func (in *Installer) wireSecrets(ctx context.Context, s reconcile.Spec, data map
 		if tok == "" && in.cfg.Quiesce {
 			continue
 		}
+		// An optional connection never stops the consumer: the provider may not have its
+		// credential yet (a held or failed upgrade). The next apply that finds it copies it.
+		if tok == "" && link && g.ProviderSetting != "" {
+			continue
+		}
 		switch {
 		case tok != "":
 			data[g.ConsumerKey] = tok
