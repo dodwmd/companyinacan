@@ -62,7 +62,7 @@
       "path": "/v1/provision/runs/{id}/retry",
       "write": true,
       "permission": "provision.write",
-      "description": "Re-queues the dead-lettered steps with fresh attempts. 202."
+      "description": "Re-queues the dead-lettered steps with fresh attempts. 202. 409 for a compensated run (its completed steps were undone): start a new run instead."
     },
     {
       "verb": "cancel_run",

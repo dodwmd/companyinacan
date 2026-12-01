@@ -17,12 +17,13 @@ const argUnlinked = "unlinked"
 
 // Codes a person has to act on.
 const (
-	codeManualCheck = "manual_check_required" // the connector cannot look accounts up, or there is no work email
-	codeNotLinked   = "account_not_linked"    // a mover found an account; link it before it can be changed
-	codeMismatch    = "identity_mismatch"     // the account found may be somebody else's
-	codeSharedLogin = "shared_login"          // another current person has the same work email
-	codeNoCore      = "no_core_account"       // the directory links no can-core account to revoke
-	codeNotFound    = "no_account_found"      // looked up and not there (the step is skipped)
+	codeEnableManually = "enable_account_manually" // the account is recorded as disabled: enable it in that system, then link it
+	codeManualCheck    = "manual_check_required"   // the connector cannot look accounts up, or there is no work email
+	codeNotLinked      = "account_not_linked"      // a mover found an account; link it before it can be changed
+	codeMismatch       = "identity_mismatch"       // the account found may be somebody else's
+	codeSharedLogin    = "shared_login"            // another current person has the same work email
+	codeNoCore         = "no_core_account"         // the directory links no can-core account to revoke
+	codeNotFound       = "no_account_found"        // looked up and not there (the step is skipped)
 )
 
 // AccountFinder is implemented by connectors that can find an account by its login. It returns ""

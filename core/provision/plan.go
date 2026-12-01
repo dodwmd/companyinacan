@@ -19,6 +19,9 @@ type planInput struct {
 	NotBefore time.Time
 	// Accounts maps connector -> external id for the person's active accounts.
 	Accounts map[string]string
+	// Disabled are the connectors with an account recorded as disabled. A leaver disables those too:
+	// a person may have enabled one again by hand without telling this module.
+	Disabled map[string]bool
 	// Recorded are the connectors with an account record in any state. A leaver or mover looks the
 	// account up (or flags the step) at every other connector: see unlinked.go.
 	Recorded map[string]bool
@@ -120,7 +123,7 @@ func (p Policy) plan(conns *ConnectorSet, in planInput) ([]Step, error) {
 				}
 			}
 		case KindLeaver:
-			if !hasAcct {
+			if !hasAcct && !in.Disabled[name] {
 				if !in.Recorded[name] {
 					add(Step{Op: opDisableAccount, Connector: name, Arg: argUnlinked, NotBefore: ts(nb), notBefore: nb})
 				}
@@ -134,7 +137,9 @@ func (p Policy) plan(conns *ConnectorSet, in planInput) ([]Step, error) {
 			// for a second person, and only for privileged accounts; it is planned last so it
 			// can never hold up a disable or the can-core kill switch.
 			add(Step{Op: opDisableAccount, Connector: name, NotBefore: ts(nb), notBefore: nb})
-			if p.DeleteAfterDays > 0 {
+			// deletion is for active accounts only: a disabled one may have been found by lookup,
+			// and those are never deleted
+			if hasAcct && p.DeleteAfterDays > 0 {
 				base := in.NotBefore
 				if base.IsZero() {
 					base = time.Now()
