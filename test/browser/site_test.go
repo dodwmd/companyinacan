@@ -9,9 +9,9 @@ import (
 	"testing"
 	"time"
 
-	cdppage "github.com/chromedp/cdproto/page"
-
+	"github.com/chromedp/cdproto/cdp"
 	"github.com/chromedp/cdproto/network"
+	cdppage "github.com/chromedp/cdproto/page"
 	"github.com/chromedp/cdproto/runtime"
 	"github.com/chromedp/chromedp"
 
@@ -26,19 +26,21 @@ const frameScript = `document.body.innerText`
 func frameText(s *session) string {
 	s.t.Helper()
 	var text string
-	s.run(chromedp.ActionFunc(func(ctx context.Context) error {
-		tree, err := cdppage.GetFrameTree().Do(ctx)
+	s.run(chromedp.Func(func(ctx context.Context, t *chromedp.Target) error {
+		tree, err := cdp.Call(ctx, t, cdppage.GetFrameTree, cdp.Empty{})
 		if err != nil {
 			return err
 		}
-		for _, f := range tree.ChildFrames {
-			world, err := cdppage.CreateIsolatedWorld(f.Frame.ID).Do(ctx)
+		for _, f := range tree.FrameTree.ChildFrames {
+			world, err := cdp.Call(ctx, t, cdppage.CreateIsolatedWorld, cdppage.CreateIsolatedWorldParams{FrameID: f.Frame.ID})
 			if err != nil {
 				return nil // navigating
 			}
-			res, _, err := runtime.Evaluate(frameScript).WithContextID(world).WithReturnByValue(true).Do(ctx)
+			res, err := cdp.Call(ctx, t, runtime.Evaluate, runtime.EvaluateParams{
+				Expression: frameScript, ContextID: world.ExecutionContextID, ReturnByValue: new(true),
+			})
 			if err == nil {
-				text = string(res.Value)
+				text = string(res.Result.Value)
 			}
 		}
 		return nil
@@ -58,7 +60,7 @@ func frameText(s *session) string {
 		ctx, _ := chromedp.NewContext(s.ctx, chromedp.WithTargetID(info.TargetID)) //nolint:govet // see above
 		ctx, stop := context.WithTimeout(ctx, 5*time.Second)
 		var got string
-		if err := chromedp.Run(ctx, chromedp.Evaluate(frameScript, &got)); err == nil {
+		if err := chromedp.Do(ctx, into(&got, chromedp.Evaluate[string](frameScript))); err == nil {
 			text += got
 		}
 		stop()
@@ -88,13 +90,15 @@ func websiteEditor(t *testing.T, r *run) {
 	frames := map[string]int64{}
 	listening, stop := context.WithCancel(s.ctx)
 	defer stop()
-	chromedp.ListenTarget(listening, func(ev any) {
+	if err := chromedp.Listen(listening, func(ev any) {
 		if e, ok := ev.(*network.EventResponseReceived); ok && strings.Contains(e.Response.URL, "/frame") {
 			mu.Lock()
 			frames[e.Response.URL] = e.Response.Status
 			mu.Unlock()
 		}
-	})
+	}); err != nil {
+		t.Fatalf("cannot watch the preview frame: %v", err)
+	}
 	public := func(path string) string { return "http://localhost:" + env.Port + path }
 
 	s.goTo(adminURL() + "/site")
@@ -121,7 +125,7 @@ func websiteEditor(t *testing.T, r *run) {
 		t.Fatal("no sandboxed preview frame")
 	}
 	waitFrame(s, headline)
-	s.run(chromedp.Click(`a[target="preview"][href$="?page=privacy"]`, chromedp.ByQuery))
+	s.run(chromedp.Click(chromedp.CSS(`a[target="preview"][href$="?page=privacy"]`)))
 	waitFrame(s, "We keep your email for "+r.u)
 	mu.Lock()
 	for u, status := range frames {
@@ -155,7 +159,7 @@ func websiteEditor(t *testing.T, r *run) {
 	s.goTo(adminURL() + "/site/history")
 	s.has("Website history")
 	var restore string
-	s.run(chromedp.Evaluate(`document.querySelector('form[action$="/restore"]').getAttribute('action')`, &restore))
+	s.run(into(&restore, chromedp.Evaluate[string](`document.querySelector('form[action$="/restore"]').getAttribute('action')`)))
 	s.submit(restore)
 	publish(s.path())
 	s.goTo(public("/"))

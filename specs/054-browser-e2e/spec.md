@@ -57,9 +57,8 @@ appear in `go.mod`.
 
 | Module | Licence |
 |---|---|
-| github.com/chromedp/chromedp, cdproto, sysutil | MIT |
+| github.com/chromedp/chromedp, cdproto | MIT |
 | github.com/go-json-experiment/json | BSD-3-Clause |
-| github.com/gobwas/ws, httphead, pool | MIT |
 
 Chrome itself is not distributed: CI uses the one on the GitHub runner.
 

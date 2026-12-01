@@ -50,10 +50,10 @@ func workManage(s *session, r *run) {
 
 	// Save the filter shown, from the project page.
 	s.goTo(workURL() + "/projects/" + r.key + "?priority=P0")
-	s.run(chromedp.Click(`details summary`, chromedp.ByQuery))
+	s.run(chromedp.Click(chromedp.CSS(`details summary`)))
 	filter := "P0 of " + r.u
 	s.fill("#sf-name", filter)
-	s.run(chromedp.Click(`#sf-shared`, chromedp.ByQuery))
+	s.run(chromedp.Click(chromedp.CSS(`#sf-shared`)))
 	s.submit("/ui/filters")
 	s.has("Filter saved", filter, urgent)
 	s.goTo(workURL() + "/filters")

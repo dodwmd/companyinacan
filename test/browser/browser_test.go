@@ -19,6 +19,7 @@ import (
 
 	"github.com/chromedp/cdproto/audits"
 	cdpbrowser "github.com/chromedp/cdproto/browser"
+	"github.com/chromedp/cdproto/cdp"
 	"github.com/chromedp/cdproto/emulation"
 	cdplog "github.com/chromedp/cdproto/log"
 	"github.com/chromedp/cdproto/network"
@@ -66,17 +67,13 @@ func startChrome() (func(), error) {
 	alloc, cancelAlloc := chromedp.NewExecAllocator(context.Background(), opts...)
 	ctx, cancel := chromedp.NewContext(alloc)
 	stop := func() { cancel(); cancelAlloc() }
-	var product string
-	err := chromedp.Run(ctx, chromedp.ActionFunc(func(ctx context.Context) error {
-		var err error
-		_, product, _, _, _, err = cdpbrowser.GetVersion().Do(ctx)
-		return err
-	}))
+	// Starts the browser and its first tab.
+	version, err := chromedp.Call(ctx, cdpbrowser.GetVersion, cdp.Empty{})
 	if err != nil {
 		stop()
 		return nil, err
 	}
-	fmt.Fprintf(os.Stderr, "browser: %s\n", product)
+	fmt.Fprintf(os.Stderr, "browser: %s\n", version.Product)
 	chromeCtx = ctx
 	return stop, nil
 }
@@ -102,38 +99,53 @@ func newSession(t *testing.T, vp viewport) *session {
 	t.Helper()
 	// A profile and a window of its own (chromedp's own new browser context asks for a tab, which
 	// current headless Chrome refuses without a window).
-	root := cdpExecutorBrowser(chromeCtx)
-	profile, err := target.CreateBrowserContext().Do(root)
+	created, err := chromedp.CallBrowser(chromeCtx, target.CreateBrowserContext, target.CreateBrowserContextParams{})
 	if err != nil {
 		t.Fatalf("cannot open a browser profile: %v", err)
 	}
-	tab, err := target.CreateTarget("about:blank").WithBrowserContextID(profile).WithNewWindow(true).Do(root)
+	profile := created.BrowserContextID
+	tab, err := chromedp.CallBrowser(chromeCtx, target.CreateTarget,
+		target.CreateTargetParams{URL: "about:blank", BrowserContextID: profile, NewWindow: new(true)})
 	if err != nil {
 		t.Fatalf("cannot open a browser window: %v", err)
 	}
-	ctx, cancel := chromedp.NewContext(chromeCtx, chromedp.WithTargetID(tab))
+	s := &session{t: t, vp: vp, downloads: map[string]string{}, done: make(chan string, 16), dir: t.TempDir()}
+	// The listener is there before the first command, so nothing the tab reports is lost.
+	ctx, cancel := chromedp.NewContext(chromeCtx, chromedp.WithTargetID(tab.TargetID), chromedp.WithListener(s.listen))
 	t.Cleanup(func() {
 		cancel()
-		_ = target.DisposeBrowserContext(profile).Do(root)
+		_, _ = chromedp.CallBrowser(chromeCtx, target.DisposeBrowserContext,
+			target.DisposeBrowserContextParams{BrowserContextID: profile})
 	})
-	s := &session{t: t, vp: vp, ctx: ctx, downloads: map[string]string{}, done: make(chan string, 16), dir: t.TempDir()}
-	chromedp.ListenTarget(ctx, s.listen)
-	actions := []chromedp.Action{
-		network.Enable(), runtime.Enable(), cdplog.Enable(), page.Enable(), audits.Enable(),
-		emulation.SetDeviceMetricsOverride(vp.Width, vp.Height, vp.Scale, vp.Phone),
+	s.ctx = ctx
+	actions := []chromedp.Action[chromedp.Void]{
+		command(network.Enable, network.EnableParams{}),
+		command(runtime.Enable, cdp.Empty{}),
+		command(cdplog.Enable, cdp.Empty{}),
+		command(page.Enable, page.EnableParams{}),
+		command(audits.Enable, cdp.Empty{}),
+		command(emulation.SetDeviceMetricsOverride, emulation.SetDeviceMetricsOverrideParams{
+			Width: vp.Width, Height: vp.Height, DeviceScaleFactor: vp.Scale, Mobile: vp.Phone,
+		}),
 	}
 	if vp.Phone {
-		actions = append(actions, emulation.SetTouchEmulationEnabled(true), emulation.SetUserAgentOverride(vp.UserAgent))
+		actions = append(actions,
+			command(emulation.SetTouchEmulationEnabled, emulation.SetTouchEmulationEnabledParams{Enabled: true}),
+			command(emulation.SetUserAgentOverride, emulation.SetUserAgentOverrideParams{UserAgent: vp.UserAgent}))
 	}
 	// The first Run must not carry a deadline: it would bound the life of the tab.
-	if err := chromedp.Run(ctx, actions...); err != nil {
+	if err := chromedp.Do(ctx, actions...); err != nil {
 		t.Fatalf("cannot open a browser tab: %v", err)
 	}
-	if err := cdpbrowser.SetDownloadBehavior(cdpbrowser.SetDownloadBehaviorBehaviorAllowAndName).
-		WithBrowserContextID(profile).WithDownloadPath(s.dir).WithEventsEnabled(true).Do(root); err != nil {
+	if _, err := chromedp.CallBrowser(chromeCtx, cdpbrowser.SetDownloadBehavior, cdpbrowser.SetDownloadBehaviorParams{
+		Behavior:         cdpbrowser.SetDownloadBehaviorBehaviorAllowAndName,
+		BrowserContextID: profile, DownloadPath: s.dir, EventsEnabled: new(true),
+	}); err != nil {
 		t.Fatalf("cannot allow downloads: %v", err)
 	}
-	chromedp.ListenBrowser(ctx, s.listenBrowser)
+	if err := chromedp.ListenBrowser(ctx, s.listenBrowser); err != nil {
+		t.Fatalf("cannot watch downloads: %v", err)
+	}
 	return s
 }
 
@@ -155,7 +167,7 @@ func (s *session) note(format string, args ...any) {
 func (s *session) listen(ev any) {
 	switch e := ev.(type) {
 	case *runtime.EventConsoleAPICalled:
-		if e.Type == runtime.APITypeError || e.Type == runtime.APITypeWarning || e.Type == runtime.APITypeAssert {
+		if e.Type == runtime.ConsoleAPICalledTypeError || e.Type == runtime.ConsoleAPICalledTypeWarning || e.Type == runtime.ConsoleAPICalledTypeAssert {
 			var parts []string
 			for _, a := range e.Args {
 				parts = append(parts, string(a.Value)+a.Description)
@@ -165,7 +177,7 @@ func (s *session) listen(ev any) {
 	case *runtime.EventExceptionThrown:
 		s.note("uncaught exception: %s %s", e.ExceptionDetails.Text, e.ExceptionDetails.URL)
 	case *cdplog.EventEntryAdded:
-		if e.Entry.Level == cdplog.LevelError || e.Entry.Level == cdplog.LevelWarning {
+		if e.Entry.Level == cdplog.EntryLevelError || e.Entry.Level == cdplog.EntryLevelWarning {
 			s.note("console %s (%s): %s %s", e.Entry.Level, e.Entry.Source, e.Entry.Text, e.Entry.URL)
 		}
 	case *audits.EventIssueAdded:
@@ -217,18 +229,18 @@ func (s *session) drain() []string {
 // allow declares that a message matching re is expected from here on (a deliberate 401, say).
 func (s *session) allow(re string) { s.allowed = append(s.allowed, regexp.MustCompile(re)) }
 
-func (s *session) run(actions ...chromedp.Action) {
+func (s *session) run(actions ...chromedp.Action[chromedp.Void]) {
 	s.t.Helper()
 	ctx, cancel := context.WithTimeout(s.ctx, 20*time.Second)
 	defer cancel()
-	if err := chromedp.Run(ctx, actions...); err != nil {
+	if err := chromedp.Do(ctx, actions...); err != nil {
 		s.screenshot()
 		s.t.Fatalf("browser action failed at %s: %v\npage text: %.600s\nreported: %s", s.url(), err, redact(s.text()), strings.Join(s.drain(), "\n"))
 	}
 }
 
 // navigate runs actions that load a new document and waits for it.
-func (s *session) navigate(actions ...chromedp.Action) {
+func (s *session) navigate(actions ...chromedp.Action[chromedp.Void]) {
 	s.t.Helper()
 	ctx, cancel := context.WithTimeout(s.ctx, 30*time.Second)
 	defer cancel()
@@ -248,7 +260,7 @@ func (s *session) goTo(address string) {
 // click follows a link or presses a button that loads a new page, then checks that page.
 func (s *session) click(sel string) {
 	s.t.Helper()
-	s.navigate(chromedp.Click(sel, chromedp.ByQuery))
+	s.navigate(chromedp.Click(chromedp.CSS(sel)))
 	s.check()
 }
 
@@ -263,10 +275,10 @@ func (s *session) submit(action string) {
 func (s *session) fill(sel, value string) {
 	s.t.Helper()
 	var kind string
-	s.run(chromedp.Evaluate(fmt.Sprintf(`(()=>{const e=document.querySelector(%q); if(!e) return ""; return e.tagName==="SELECT"?"select":(e.type||"text")})()`, sel), &kind))
+	s.run(into(&kind, chromedp.Evaluate[string](fmt.Sprintf(`(()=>{const e=document.querySelector(%q); if(!e) return ""; return e.tagName==="SELECT"?"select":(e.type||"text")})()`, sel))))
 	set := func(v string) {
 		var got string
-		s.run(chromedp.Evaluate(fmt.Sprintf(`(()=>{const e=document.querySelector(%q); e.value=%q; return e.value})()`, sel, v), &got))
+		s.run(into(&got, chromedp.Evaluate[string](fmt.Sprintf(`(()=>{const e=document.querySelector(%q); e.value=%q; return e.value})()`, sel, v))))
 		if got != v {
 			s.t.Fatalf("%s does not take the value %q (it holds %q)", sel, v, got)
 		}
@@ -279,7 +291,7 @@ func (s *session) fill(sel, value string) {
 		set(value)
 	default:
 		set("")
-		s.run(chromedp.SendKeys(sel, value, chromedp.ByQuery))
+		s.run(chromedp.SendKeys(chromedp.CSS(sel), value))
 	}
 }
 
@@ -287,7 +299,7 @@ func (s *session) url() string {
 	var u string
 	ctx, cancel := context.WithTimeout(s.ctx, 5*time.Second)
 	defer cancel()
-	_ = chromedp.Run(ctx, chromedp.Location(&u))
+	_ = chromedp.Do(ctx, into(&u, chromedp.Location()))
 	return redact(u)
 }
 
@@ -310,7 +322,7 @@ func (s *session) path() string {
 
 func (s *session) rawURL() string {
 	var u string
-	s.run(chromedp.Location(&u))
+	s.run(into(&u, chromedp.Location()))
 	return u
 }
 
@@ -318,7 +330,7 @@ func (s *session) text() string {
 	var v string
 	ctx, cancel := context.WithTimeout(s.ctx, 5*time.Second)
 	defer cancel()
-	_ = chromedp.Run(ctx, chromedp.Evaluate(`document.body ? document.body.innerText : ""`, &v))
+	_ = chromedp.Do(ctx, into(&v, chromedp.Evaluate[string](`document.body ? document.body.innerText : ""`)))
 	return v
 }
 
@@ -343,7 +355,7 @@ func (s *session) lastStatus() int64 {
 func (s *session) exists(sel string) bool {
 	s.t.Helper()
 	var ok bool
-	s.run(chromedp.Evaluate(fmt.Sprintf(`!!document.querySelector(%q)`, sel), &ok))
+	s.run(into(&ok, chromedp.Evaluate[bool](fmt.Sprintf(`!!document.querySelector(%q)`, sel))))
 	return ok
 }
 
@@ -353,7 +365,7 @@ func (s *session) check() {
 	s.t.Helper()
 	time.Sleep(150 * time.Millisecond) // let late console and issue events arrive
 	var kind string
-	s.run(chromedp.Evaluate(`document.contentType`, &kind))
+	s.run(into(&kind, chromedp.Evaluate[string](`document.contentType`)))
 	var found []string
 	if st := s.lastStatus(); st >= 400 {
 		found = append(found, fmt.Sprintf("the page answered HTTP %d", st))
@@ -362,8 +374,10 @@ func (s *session) check() {
 		for _, scheme := range []string{"light", "dark"} {
 			var list []string
 			s.run(
-				emulation.SetEmulatedMedia().WithFeatures([]*emulation.MediaFeature{{Name: "prefers-color-scheme", Value: scheme}}),
-				chromedp.Evaluate(fmt.Sprintf(`%s({width:%d,touch:%v})`, strings.TrimSuffix(strings.TrimSpace(checksJS), ";"), s.vp.Width, s.vp.Phone), &list),
+				command(emulation.SetEmulatedMedia, emulation.SetEmulatedMediaParams{
+					Features: []*emulation.MediaFeature{{Name: "prefers-color-scheme", Value: scheme}},
+				}),
+				into(&list, chromedp.Evaluate[[]string](fmt.Sprintf(`%s({width:%d,touch:%v})`, strings.TrimSuffix(strings.TrimSpace(checksJS), ";"), s.vp.Width, s.vp.Phone))),
 			)
 			for _, p := range list {
 				if !slices.Contains(found, p) {
@@ -404,7 +418,7 @@ func (s *session) screenshot() {
 	defer cancel()
 	var png []byte
 	var u string
-	if err := chromedp.Run(ctx, chromedp.Location(&u), chromedp.FullScreenshot(&png, 100)); err != nil {
+	if err := chromedp.Do(ctx, into(&u, chromedp.Location()), into(&png, chromedp.FullScreenshot(100))); err != nil {
 		return
 	}
 	// The QR code or secret pages of enrolment are never visited, and the stack is thrown away.
@@ -417,7 +431,7 @@ func (s *session) screenshot() {
 func (s *session) download(sel string) (string, []byte) {
 	s.t.Helper()
 	s.drain()
-	s.run(chromedp.Click(sel, chromedp.ByQuery))
+	s.run(chromedp.Click(chromedp.CSS(sel)))
 	select {
 	case guid := <-s.done:
 		b, err := os.ReadFile(filepath.Join(s.dir, guid)) //nolint:gosec // our own temporary directory
@@ -448,7 +462,7 @@ func (s *session) waitPath(path string) {
 	for {
 		var u, ready string
 		ctx, cancel := context.WithTimeout(s.ctx, 5*time.Second)
-		err := chromedp.Run(ctx, chromedp.Location(&u), chromedp.Evaluate(`document.readyState`, &ready))
+		err := chromedp.Do(ctx, into(&u, chromedp.Location()), into(&ready, chromedp.Evaluate[string](`document.readyState`)))
 		cancel()
 		if p, perr := url.Parse(u); err == nil && perr == nil && p.Path == path && ready == "complete" {
 			return
@@ -465,9 +479,9 @@ func (s *session) waitPath(path string) {
 func (s *session) links() []string {
 	s.t.Helper()
 	var out []string
-	s.run(chromedp.Evaluate(`[...document.querySelectorAll('a[href]')]
+	s.run(into(&out, chromedp.Evaluate[[]string](`[...document.querySelectorAll('a[href]')]
 		.filter(a => a.origin === location.origin && !a.hasAttribute('download'))
-		.map(a => a.origin + a.pathname + a.search)`, &out))
+		.map(a => a.origin + a.pathname + a.search)`)))
 	return out
 }
 
