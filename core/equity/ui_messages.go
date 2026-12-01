@@ -58,6 +58,7 @@ var uiMessagesEN = map[string]string{
 	"err.identity_title":    "Account not linked",
 	"err.identity":          "This needs an account linked to a person in the people directory (people: sso_subject).",
 	"err.directory":         "The people directory cannot be reached, so nobody can be verified. Try again later.",
+	"err.approvals":         "The approvals inbox cannot be reached, so the approval cannot be verified. Nothing was changed. Try again later.",
 	"err.invalid_title":     "Check the form",
 	"err.bad_form":          "The form could not be read. Go back and try again.",
 	"err.conflict_title":    "Not possible now",
@@ -79,6 +80,13 @@ var uiMessagesEN = map[string]string{
 	"stepup.reenter":          "Type the same token you signed in with. Nothing was changed.",
 	"stepup.stale":            "Your sign-in is not recent enough. Sign out of the admin UI, sign in again, open Equity from Apps and repeat within 5 minutes. Nothing was changed.",
 	"stepup.unconfirmed":      "Your sign-in could not be confirmed now. Sign in again. Nothing was changed.",
+
+	"inbox.queued":   "Waiting to be sent to the approvals inbox of the admin UI. Nothing can approve it yet.",
+	"inbox.pending":  "Waiting for a decision in the approvals inbox of the admin UI.",
+	"inbox.refused":  "The approvals inbox did not take the request. It is tried again.",
+	"inbox.approved": "Approved in the approvals inbox. One step is left here.",
+	"inbox.rejected": "Not approved by the approvals inbox. Reject it here.",
+	"inbox.why":      "Reason:",
 
 	"home.title":        "Home",
 	"home.signed_in":    "Signed in as",

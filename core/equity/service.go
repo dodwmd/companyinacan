@@ -32,6 +32,7 @@ import (
 
 	_ "modernc.org/sqlite" // pure-Go SQLite driver (no cgo)
 
+	"github.com/dodwmd/companyinacan/core/modapproval"
 	"github.com/dodwmd/companyinacan/core/obs/obssql"
 )
 
@@ -54,7 +55,6 @@ type Options struct {
 	Keyring   *Keyring
 	Auditor   Auditor
 	Retention map[string]RetentionRule
-	Approvals ApprovalEngine // optional: where board approval requests are also registered
 	Now       func() time.Time
 	// Directory verifies callers and person links (specs/051-holder-identity). nil: the
 	// attestation mode, for installations without the people module.
@@ -69,7 +69,8 @@ type Service struct {
 	keys       *Keyring
 	audit      Auditor
 	deny       denyLimiter
-	approvals  ApprovalEngine
+	core       Core              // can-core, when grants and exercises are decided in its approvals inbox (UseCore)
+	pump       *modapproval.Pump // sends the records that wait for that decision
 	idemMu     sync.Mutex
 	rotateHook func() // tests: runs between reading a value and its compare-and-swap
 	retention  map[string]RetentionRule
@@ -96,7 +97,7 @@ func Open(path string, opt Options) (*Service, error) {
 		return nil, err
 	}
 	db.SetMaxOpenConns(1) // serialises writes (pool and balance checks rely on it) and keeps idle RAM low
-	s := &Service{db: db, keys: opt.Keyring, audit: opt.Auditor, retention: opt.Retention, now: opt.Now, approvals: opt.Approvals,
+	s := &Service{db: db, keys: opt.Keyring, audit: opt.Auditor, retention: opt.Retention, now: opt.Now,
 		directory: opt.Directory, breakGlassUntil: opt.BreakGlassUntil}
 	if s.now == nil {
 		s.now = time.Now

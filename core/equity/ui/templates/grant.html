@@ -24,13 +24,16 @@
 {{end}}
 {{end}}
 {{else if eq $g.Status "pending_approval"}}
+{{if $d.Inbox.On}}<p class="notice">{{label "inbox" $d.Inbox.Status}}{{if $d.Inbox.Note}} {{t "inbox.why"}} {{$d.Inbox.Note}}{{end}}</p>{{end}}
 {{if .Caps.GrantApprove}}
+{{if $d.Inbox.MayApprove}}
 <form method="post" action="/company/grants/{{$g.ID}}/approve" class="card">
 {{template "csrf" .}}
 <p>{{t "grant.approve_what"}}</p>
 {{template "stepup" .}}
 <p><button type="submit">{{t "grant.approve"}}</button></p>
 </form>
+{{end}}
 <form method="post" action="/company/grants/{{$g.ID}}/reject" class="card">
 {{template "csrf" .}}
 <p><label for="reason">{{t "grant.reason"}}</label><input id="reason" name="reason" maxlength="500" autocomplete="off"></p>

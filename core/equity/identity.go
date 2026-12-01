@@ -143,7 +143,10 @@ func (s *Service) LinkPerson(ctx context.Context, a Actor, id, personID string) 
 		if err != nil && strings.Contains(err.Error(), "UNIQUE") {
 			return conflict("that person is already a stakeholder of this entity")
 		}
-		return err
+		if err != nil {
+			return err
+		}
+		return s.askAgain(ctx, tx, id)
 	})
 	if err != nil {
 		return nil, err

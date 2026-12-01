@@ -55,7 +55,7 @@ action gets 403.
 | Entities, share classes, plans | no | no | read | read | write | write |
 | Create, link, confirm and attest stakeholders, change identity | no | no | yes | yes | yes | yes |
 | Request an exercise | own | own | on behalf | on behalf | no | on behalf |
-| Approve or reject an exercise | no | no | no | yes | yes | yes |
+| Approve or reject an exercise ([inbox](#approvals-inbox) changes who approves) | no | no | no | yes | yes | yes |
 | Record exercise payment | no | no | no | yes | no | yes |
 | Issue shares for an exercise | no | no | yes | yes | no | yes |
 | Ledger entries (issue, transfer, cancel) | no | no | no | yes | no | yes |
@@ -89,7 +89,8 @@ within 10 minutes of a sign-in or confirmation. It works in **directory mode onl
 founders needs break-glass; three people need none. See the
 [table](../specs/068-equity-board-role/spec.md#single-founder-and-small-companies). Upgrading to 0.3.0 is held
 for your approval; whoever already has `equity:board` becomes a board member when you apply it, and the held
-upgrade names them. The release's fix for relinked holder records does not apply until then.
+upgrade names them. The release's fix for relinked holder records does not apply until then. Upgrading to 0.4.0 is held
+too: grants and exercises then wait in the [approvals inbox](#approvals-inbox).
 
 Per-field access (sensitive fields are read and written per field, and reads are audited per field):
 
@@ -200,14 +201,29 @@ cannot be amended (cancel the rest and grant again).
   (a simplification: real plans differ).
 - Milestone achievements and acceleration trigger events are append-only facts recorded separately.
 
-### Approval engine seam
+### Approvals inbox
 
-`Options.Approvals` takes an `ApprovalEngine` (`Request`, `Status`). When set, submitting a grant (type
-`grant`) or requesting an exercise (type `exercise`) is also registered with the engine, and approving
-requires the engine to report `approved`; its decider becomes the approver of record and is bound by the
-same separation of duties. Without an engine, the `board` role approves grants directly in this service
-and `finance`, `board` or `admin` approve exercises. The manifest declares both approval types. **The
-interface is not wired to can-core yet** (no adapter exists; only tests use a fake). The board side now exists: the `board` module (`docs/board.md`) exposes a `resolutions` capability (request a resolution for `equity.grant` and a grant id, read its outcome `pending`, `approved`, `rejected` or `cancelled`) and publishes `board.resolution.passed.v1`, so an adapter can implement `Request` and `Status` on top of it. That adapter is not built and equity is unchanged.
+[`specs/076-equity-approvals`](../specs/076-equity-approvals/spec.md). Under can-core **in directory mode**,
+submitting a grant (type `grant`) and requesting an exercise (type `exercise`) put a request in the admin
+UI's approvals inbox, under the company's policy (default `board|owner` and `finance|owner`).
+
+- **Grant:** the inbox's approval does not approve the grant. A board member then approves it in equity,
+  with the same rules and, in the web UI, the same recent sign-in as before, and is the approver of record.
+- **Exercise:** the inbox's decision approves it. Under the default `finance|owner` policy, `board` and
+  `admin` can no longer approve exercises (they can still reject); name them in a company policy to keep that.
+- Everyone who voted must hold `equity.board` (grant) or `equity.approve` (exercise); they, and whoever a
+  delegate voted for, must be directory persons who neither made, requested nor hold the record. Otherwise
+  nothing is approved.
+- Everyone who approved a grant, in the inbox (also by delegating) or in equity, cannot record its
+  termination, milestones or acceleration events.
+- The holder's account is excluded in the inbox where equity knows it (it has recorded that account before).
+- A rejection, cancellation or expiry in the inbox changes no record: reject it in equity (a grant returns
+  to draft and can be submitted again). Equity's reject step works at any time and withdraws the request.
+- If can-core cannot be reached, submissions are accepted and queued, and nothing can approve them.
+
+Standalone, and under can-core in attestation mode, this service decides by itself: the `board` role
+approves grants, and `finance`, `board` or `admin` approve exercises. The `board` module's `resolutions`
+capability (`docs/board.md`) is still not connected to grants.
 
 ## Vesting calculator
 
@@ -411,6 +427,8 @@ the UI is held for the operator's approval, because it adds web paths to the mod
   not): otherwise look the id up in People first.
 - The grants export is the current state, whatever "as of" date is entered; the date applies to the cap table
   and the ledger.
+- With the [approvals inbox](#approvals-inbox), a grant or exercise page says where the request stands and
+  offers only what can work.
 - Grant approval, activation, draft deletion, payment, share issue and holder confirmation ask you to confirm
   who you are again (your token, or an admin sign-in at most 5 minutes old).
 - The service account token cannot sign in.

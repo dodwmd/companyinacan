@@ -18,7 +18,8 @@ approval with can-core's own roles and, separately, with a fake introspection se
 [`docs/local-compose.md`](../../docs/local-compose.md)). `can validate` warns accordingly.
 
 **Grant approval** needs the `equity:board` role, assigned by an owner, and directory identity mode; one person
-alone cannot approve a grant ([who is the board](../../docs/equity.md#who-is-the-board)).
+alone cannot approve a grant ([who is the board](../../docs/equity.md#who-is-the-board)). In directory mode under
+can-core, grants and exercises wait in the [approvals inbox](../../docs/equity.md#approvals-inbox).
 
 Why in-house: equity is a sensitive data class (shareholder identities, holdings, valuations, strike
 prices). Wrapped third-party apps cannot enforce per-field access or audit reads, so `can validate`
@@ -28,7 +29,7 @@ rejects a non-in-house module that declares a sensitive class (Constitution V, S
 |---|---|
 | Listener | `:8081`, ClusterIP (the capability); the web UI's paths are routed only with `expose.ui` |
 | Data | `/data/equity.db` (SQLite, WAL), one persistent volume; sensitive columns sealed |
-| Secrets | `CAN_EQUITY_API_TOKEN`, `CAN_EQUITY_WEBHOOK_SECRET`, `CAN_EQUITY_INTROSPECT_TOKEN`; encryption keyring file from a mounted Secret |
+| Secrets | `CAN_EQUITY_API_TOKEN`, `CAN_WEBHOOK_SECRET` (can-core), `CAN_EQUITY_WEBHOOK_SECRET`, `CAN_EQUITY_INTROSPECT_TOKEN`; encryption keyring file from a mounted Secret |
 | Footprint | 16 MB requested, 64 MB limit; measured idle RSS: see `specs/018-equity/measurements.md` |
 | Data classes | `equity-ledger` (legal), `equity-stakeholder` (7y, sensitive), `equity-grants` (7y, sensitive), `equity-valuation` (7y, sensitive), `equity-audit` (legal) |
 

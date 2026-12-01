@@ -123,8 +123,22 @@ func Main(args []string, getenv func(string) string, stdout, stderr io.Writer) i
 		fmt.Fprintf(stderr, "can-core: %v\n", err)
 		return 2
 	}
+	var canEvents http.Handler
 	if can != nil {
 		auth = append(auth, &CanAuth{In: &modclient.Introspector{API: can}})
+		secret := getenv("CAN_WEBHOOK_SECRET")
+		canEvents = &modclient.Receiver{Secret: secret, Handle: svc.CanEventHandler()}
+		// Grants and exercises are decided in can-core's approvals inbox only where a voter can be
+		// held to the same rules as an approver here: with the people directory, and with the secret
+		// that lets the decision be heard (specs/076-equity-approvals).
+		switch {
+		case cfg.Directory.URL == "":
+			log.Info("attestation mode: grant and exercise approvals stay in this service")
+		case len(secret) < 16:
+			log.Warn("CAN_WEBHOOK_SECRET is missing or short, so decisions of can-core's approvals could not be received: grant and exercise approvals stay in this service")
+		default:
+			svc.UseCore(can, log)
+		}
 	}
 	var disp *Dispatcher
 	if cfg.Webhook.URL != "" {
@@ -141,7 +155,7 @@ func Main(args []string, getenv func(string) string, stdout, stderr io.Writer) i
 		fmt.Fprintf(stderr, "metrics: %v\n", err)
 		return 2
 	}
-	api := &API{Svc: svc, Auth: auth, Log: log}
+	api := &API{Svc: svc, Auth: auth, Log: log, Can: canEvents}
 	handler := api.Handler()
 	if can != nil {
 		handler = withSummary(handler, can, svc, log, api.summaryLimit()) // the business overview (specs/053-business-overview)
@@ -159,6 +173,10 @@ func Main(args []string, getenv func(string) string, stdout, stderr io.Writer) i
 	var wg sync.WaitGroup
 	wg.Add(1)
 	go func() { defer wg.Done(); background(ctx, svc, disp, log) }()
+	if p := svc.pump; p != nil { // approval requests to can-core
+		wg.Add(1)
+		go func() { defer wg.Done(); p.Run(ctx, approvalEvery) }()
+	}
 	errc := make(chan error, 1)
 	go func() { errc <- srv.Serve(ln) }()
 	log.Info("can-equity listening", "addr", ln.Addr().String(), "key_id", kr.ActiveID())

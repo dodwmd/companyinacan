@@ -14,6 +14,9 @@ Refines `SPEC.md` section 3.7 (RBAC, approvals).
 
 ## The board role
 
+*Later: `specs/076-equity-approvals` also puts grant and exercise approvals in the approvals inbox; the rules
+below still hold.*
+
 The approval stays in the equity service. `SPEC.md` 3.7 names one approval engine for equity grants; its
 adapter for equity (`ApprovalEngine`) is still not built, and nothing here removes the seam. This is the
 smaller step: can-core's roles already say who the board is (the grant approval's default chain names
