@@ -85,6 +85,12 @@ type StartRequest struct {
 	DryRun    bool
 	// EffectiveDate (YYYY-MM-DD) is when a leaver's access ends; empty = the directory's end date.
 	EffectiveDate string
+
+	// newOffboarding marks a status change into offboarding: its leaver replaces any earlier one.
+	newOffboarding bool
+	// priorDate is the still-to-come effective date of a replaced leaver, used when neither the
+	// request nor the directory has one.
+	priorDate string
 }
 
 // PlanResult is a dry-run answer: the steps a run would have, nothing executed or stored.
@@ -133,8 +139,9 @@ func (e *Engine) dayStart(date string) (time.Time, error) {
 	return d, err
 }
 
-// buildPlan assembles planner input from the directory person and the module's own state.
-func (e *Engine) buildPlan(ctx context.Context, req StartRequest) (Person, planInput, []Step, string, error) {
+// buildPlan assembles planner input from the directory person and the module's own state. owed are
+// the connectors where a leaver being replaced had still to delete the account.
+func (e *Engine) buildPlan(ctx context.Context, req StartRequest, owed map[string]bool) (Person, planInput, []Step, string, error) {
 	p, err := e.verify(ctx, req.Kind, req.PartyID)
 	if err != nil {
 		return p, planInput{}, nil, "", err
@@ -165,10 +172,10 @@ func (e *Engine) buildPlan(ctx context.Context, req StartRequest) (Person, planI
 			return p, planInput{}, nil, "", err
 		}
 	}
-	in := planInput{Kind: req.Kind, Person: p, Urgent: urgent, Privileged: e.Policy.anyPrivileged(groups), Accounts: accts, Disabled: disabled, Recorded: recorded, Applied: applied, Groups: groups}
+	in := planInput{Kind: req.Kind, Person: p, Urgent: urgent, Privileged: e.Policy.anyPrivileged(groups), Accounts: accts, Disabled: disabled, Recorded: recorded, Applied: applied, Groups: groups, Owed: owed}
 	eff := ""
 	if req.Kind == KindLeaver {
-		eff = firstNonEmpty(req.EffectiveDate, p.EndDate)
+		eff = firstNonEmpty(req.EffectiveDate, p.EndDate, req.priorDate)
 		now := e.now()
 		in.NotBefore = now
 		if eff != "" {
@@ -192,14 +199,16 @@ func (e *Engine) buildPlan(ctx context.Context, req StartRequest) (Person, planI
 
 // Plan returns what a run would do, without storing or executing anything.
 func (e *Engine) Plan(ctx context.Context, req StartRequest) (PlanResult, error) {
-	_, in, steps, eff, err := e.buildPlan(ctx, req)
+	_, in, steps, eff, err := e.buildPlan(ctx, req, nil)
 	if err != nil {
 		return PlanResult{}, err
 	}
 	return PlanResult{Kind: req.Kind, PartyID: req.PartyID, Privileged: in.Privileged, Urgent: in.Urgent, EffectiveDate: eff, Steps: steps}, nil
 }
 
-// Start creates a run (or returns the live or already-created one). created reports a new run.
+// Start creates a run (or returns the live or already-created one). created reports a new run. A
+// live leaver that no longer covers the person's access is cancelled and replaced in one
+// transaction: an old run never stands in for the removal that is needed now.
 func (e *Engine) Start(ctx context.Context, req StartRequest) (Run, bool, error) {
 	if !keyRe.MatchString(req.Key) {
 		return Run{}, false, fmt.Errorf("%w: idempotency key", ErrInvalid)
@@ -208,20 +217,43 @@ func (e *Engine) Start(ctx context.Context, req StartRequest) (Run, bool, error)
 	if r, ok, err := e.Store.runByKey(ctx, key); err != nil || ok {
 		return r, false, err
 	}
-	if live, ok, err := e.Store.liveRun(ctx, req.PartyID, req.Kind); err != nil || ok {
-		if ok && req.Kind == KindLeaver {
-			err = e.releaseLeaver(ctx, live, req)
+	var replaced string // the live leaver this run replaces
+	var owed map[string]bool
+	if live, ok, err := e.Store.liveRun(ctx, req.PartyID, req.Kind); err != nil {
+		return Run{}, false, err
+	} else if ok {
+		if req.Kind != KindLeaver {
+			return live, false, nil
 		}
-		return live, false, err
-	}
-	// A repeat trigger for a workflow that already completed does nothing, unless something else
-	// happened to the person since (a joiner after a leaver is a rehire and does run).
-	if last, ok, err := e.Store.lastRun(ctx, req.PartyID); err != nil {
+		stale, deletes, due, err := e.staleLeaver(ctx, live, req)
+		if err != nil {
+			return live, false, err
+		}
+		if !stale {
+			return live, false, e.releaseLeaver(ctx, live, req)
+		}
+		replaced, owed = live.ID, deletes
+		// the replacement never puts removal off: not what was due, nor to "no date yet"
+		req.Urgent = req.Urgent || due
+		if live.EffectiveDate >= e.now().In(e.Policy.TZ).Format("2006-01-02") {
+			req.priorDate = live.EffectiveDate
+		}
+	} else if last, ok, err := e.Store.lastRun(ctx, req.PartyID); err != nil {
 		return Run{}, false, err
 	} else if ok && last.Kind == req.Kind && last.State == RunSucceeded && req.Trigger != "api" {
-		return last, false, nil
+		// A repeat trigger for a workflow that already completed does nothing, unless something
+		// else happened to the person since (a joiner after a leaver is a rehire and does run).
+		stale := false
+		if req.Kind == KindLeaver {
+			if stale, _, _, err = e.staleLeaver(ctx, last, req); err != nil {
+				return Run{}, false, err
+			}
+		}
+		if !stale {
+			return last, false, nil
+		}
 	}
-	_, in, steps, eff, err := e.buildPlan(ctx, req)
+	_, in, steps, eff, err := e.buildPlan(ctx, req, owed)
 	if err != nil {
 		return Run{}, false, err
 	}
@@ -233,6 +265,11 @@ func (e *Engine) Start(ctx context.Context, req StartRequest) (Run, bool, error)
 	run := Run{ID: newRunID(now), Kind: req.Kind, PartyID: req.PartyID, State: state, Trigger: req.Trigger, Urgent: in.Urgent,
 		DryRun: req.DryRun || e.Policy.DryRun, Privileged: in.Privileged, EffectiveDate: eff, Initiator: req.Initiator, key: key}
 	err = e.Store.tx(ctx, func(ctx context.Context, tx *sql.Tx) error {
+		if replaced != "" {
+			if err := e.cancelLive(ctx, tx, replaced, firstNonEmpty(req.Initiator, "event:"+req.Trigger), "superseded"); err != nil {
+				return err
+			}
+		}
 		if err := e.Store.insertRun(ctx, tx, run, steps); err != nil {
 			return err
 		}
@@ -254,6 +291,76 @@ func (e *Engine) Start(ctx context.Context, req StartRequest) (Run, bool, error)
 
 func isUnique(err error) bool {
 	return err != nil && strings.Contains(err.Error(), "UNIQUE constraint failed")
+}
+
+// staleLeaver reports whether an earlier leaver run can no longer stand for this request: the
+// request is for a new offboarding, the run only recorded a plan, or an account or group exists
+// that the run will not remove (it removed it already, or never knew it). It also returns the
+// connectors where the run had still to delete, and whether a removal of access was already due.
+func (e *Engine) staleLeaver(ctx context.Context, old Run, req StartRequest) (stale bool, owed map[string]bool, due bool, err error) {
+	if dry := req.DryRun || e.Policy.DryRun; dry != old.DryRun {
+		return old.DryRun, nil, false, nil // a plan never replaces a real run; a real run replaces a plan
+	} else if dry {
+		return req.newOffboarding, nil, false, nil
+	}
+	_, rows, err := e.Store.getRunRows(ctx, old.ID)
+	if err != nil {
+		return false, nil, false, err
+	}
+	owed = map[string]bool{}
+	covered := map[[2]string]bool{} // connector and group ("" = the account) still to be removed
+	for _, s := range rows {
+		// still to do: waiting, or dead until a person retries it
+		open := s.State == StepPending || s.State == StepRunning || s.State == StepAwaiting || s.State == StepDead
+		switch s.Op {
+		case opDisableAccount, opRemoveGroup:
+			due = due || open && s.notBefore <= e.now().Unix()
+			if open {
+				group := s.Arg
+				if group == argUnlinked && s.Op == opDisableAccount {
+					group = ""
+				}
+				covered[[2]string{s.Connector, group}] = true
+			}
+		case opDeleteAccount:
+			if open {
+				owed[s.Connector] = true
+			}
+		}
+	}
+	if req.newOffboarding {
+		return true, owed, due, nil
+	}
+	accts, err := e.Store.activeAccounts(ctx, old.PartyID)
+	if err != nil {
+		return false, nil, false, err
+	}
+	applied, err := e.Store.appliedGroups(ctx, old.PartyID)
+	if err != nil {
+		return false, nil, false, err
+	}
+	for _, c := range e.Conns.Names() {
+		account := covered[[2]string{c, ""}]
+		if _, ok := accts[c]; ok && !account {
+			stale = true
+		}
+		for _, g := range applied[c] {
+			stale = stale || !account && !covered[[2]string{c, g}]
+		}
+	}
+	return stale, owed, due, nil
+}
+
+// cancelLive cancels a run, if it has not finished.
+func (e *Engine) cancelLive(ctx context.Context, tx *sql.Tx, id, actor, why string) error {
+	res, err := tx.ExecContext(ctx, `UPDATE runs SET state='cancelled', updated_at=? WHERE id=? AND state NOT IN ('succeeded','failed','compensated','cancelled')`, e.now().Unix(), id)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return nil
+	}
+	return e.Store.audit(ctx, tx, actor, "run.cancelled", id, map[string]any{"why": why})
 }
 
 // releaseLeaver moves a waiting leaver run forward when the trigger carries an earlier effective
@@ -453,7 +560,7 @@ func (e *Engine) finish(ctx context.Context, run Run, steps []stepRow) error {
 		if dead > 0 {
 			final = RunFailed
 		}
-		if _, err := tx.ExecContext(ctx, `UPDATE runs SET state=?, updated_at=? WHERE id=?`, final, e.now().Unix(), run.ID); err != nil {
+		if _, err := tx.ExecContext(ctx, `UPDATE runs SET state=?, updated_at=? WHERE id=? AND state<>'cancelled'`, final, e.now().Unix(), run.ID); err != nil {
 			return err
 		}
 		return e.Store.audit(ctx, tx, "engine", "run."+final, run.ID, map[string]any{"kind": string(run.Kind), "party_id": run.PartyID, "steps": len(steps), "skipped": skipped, "dead": dead})
@@ -482,7 +589,7 @@ func (e *Engine) gate(ctx context.Context, run Run, st *stepRow) error {
 			if _, err := tx.ExecContext(ctx, `UPDATE steps SET state='awaiting_approval', approval_id=? WHERE run_id=? AND ord=?`, a.ID, run.ID, st.Ord); err != nil {
 				return err
 			}
-			if _, err := tx.ExecContext(ctx, `UPDATE runs SET state='awaiting_approval', updated_at=? WHERE id=?`, e.now().Unix(), run.ID); err != nil {
+			if _, err := tx.ExecContext(ctx, `UPDATE runs SET state='awaiting_approval', updated_at=? WHERE id=? AND state<>'cancelled'`, e.now().Unix(), run.ID); err != nil {
 				return err
 			}
 			return e.Store.audit(ctx, tx, "engine", "approval.requested", run.ID, map[string]any{"step": st.Ord, "approval_id": a.ID, "type": approvalType(run.Kind)})
@@ -625,9 +732,10 @@ func (e *Engine) execute(ctx context.Context, run Run, st *stepRow) (bool, error
 			if err := e.Store.enqueue(ctx, tx, "provision.failed.v1", failedEvent(run, st, reason, now)); err != nil {
 				return err
 			}
-			if run.Kind == KindLeaver || st.Arg == argUnlinked || code == codeEnableManually {
+			if run.Kind == KindLeaver || st.Arg == argUnlinked || code == codeEnableManually || code == codeOffboarding {
 				// One dead step must not keep the other accounts enabled, and an account a person has to
-				// link or enable is no reason to undo the other changes; finish marks the run failed.
+				// link or enable is no reason to undo the other changes. Nor is a person who started
+				// offboarding: the leaver decides when their access ends. finish marks the run failed.
 				return nil
 			}
 			return e.failRun(ctx, tx, run)
@@ -641,7 +749,7 @@ func (e *Engine) execute(ctx context.Context, run Run, st *stepRow) (bool, error
 		if _, err := tx.ExecContext(ctx, `UPDATE steps SET state='pending', attempts=?, waits=?, error_code=?, next_at=? WHERE run_id=? AND ord=?`, attempt, waits, code, now.Add(delay).Unix(), run.ID, st.Ord); err != nil {
 			return err
 		}
-		if _, err := tx.ExecContext(ctx, `UPDATE runs SET state='running', updated_at=? WHERE id=?`, now.Unix(), run.ID); err != nil {
+		if _, err := tx.ExecContext(ctx, `UPDATE runs SET state='running', updated_at=? WHERE id=? AND state<>'cancelled'`, now.Unix(), run.ID); err != nil {
 			return err
 		}
 		return e.Store.audit(ctx, tx, "engine", "step.retry", run.ID, map[string]any{"step": st.Ord, "op": st.Op, "connector": st.Connector, "code": code, "attempt": attempt, "retry_in_s": int(delay.Seconds())})
@@ -677,40 +785,70 @@ func (e *Engine) call(ctx context.Context, run Run, st *stepRow, key string, com
 	}
 	// A run never grants anything on an account recorded as disabled, and never reports success: a
 	// person enables it in that system. Nothing is sent, because a receiver may reactivate on create.
-	if !comp && state == "disabled" && (op == opCreateAccount || op == opAddGroup) {
+	if state == "disabled" && (op == opCreateAccount || op == opAddGroup) {
 		return "", "", permanent(codeEnableManually)
+	}
+	if state == "disabled" && op == opUpdateAccount {
+		return "", "account_disabled", nil
 	}
 	if op != opCreateAccount && (acctExt == "" || state == "deleted") {
 		return "", "no_account", nil // nothing to act on: already gone
 	}
-	if op == opCreateAccount {
+	switch op {
+	case opCreateAccount, opUpdateAccount, opAddGroup:
+		// Whenever it was planned, and also as compensation, a grant is judged by the person's
+		// status now.
 		p, err := e.Dir.Get(ctx, run.PartyID)
 		if err != nil {
-			return "", "", err // fail closed: no directory, no account
+			return "", "", err // fail closed: no directory, no grant
 		}
 		if !p.Employed() {
 			return "", "", permanent("not_employed")
 		}
-		created, err := c.CreateAccount(ctx, key, p.Identity())
-		return created, "", err
-	}
-	switch op {
-	case opUpdateAccount:
-		p, err := e.Dir.Get(ctx, run.PartyID)
-		if err != nil {
-			return "", "", err
+		if p.Status == "offboarding" {
+			return "", "", permanent(codeOffboarding)
 		}
-		return acctExt, "", c.UpdateAccount(ctx, key, acctExt, p.Identity())
+		switch op {
+		case opCreateAccount:
+			created, err := c.CreateAccount(ctx, key, p.Identity())
+			return created, "", err
+		case opUpdateAccount:
+			return acctExt, "", c.UpdateAccount(ctx, key, acctExt, p.Identity())
+		}
+		return acctExt, "", c.AddToGroup(ctx, key, acctExt, st.Arg)
 	case opDisableAccount:
 		return acctExt, "", c.DisableAccount(ctx, key, acctExt)
 	case opDeleteAccount:
+		if run.Kind == KindLeaver {
+			if skip, err := e.mayDelete(ctx, run.PartyID, st.Connector, acctExt); err != nil || skip != "" {
+				return "", skip, err
+			}
+		}
 		return acctExt, "", c.DeleteAccount(ctx, key, acctExt)
-	case opAddGroup:
-		return acctExt, "", c.AddToGroup(ctx, key, acctExt, st.Arg)
 	case opRemoveGroup:
 		return acctExt, "", c.RemoveFromGroup(ctx, key, acctExt, st.Arg)
 	}
 	return "", "", permanent("unknown_op")
+}
+
+// mayDelete checks, when a leaver's deletion falls due (possibly long after it was planned), that
+// the person has not stayed and that no other record holds the account (a returning employee).
+func (e *Engine) mayDelete(ctx context.Context, party, connector, ext string) (skip string, err error) {
+	p, err := e.Dir.Get(ctx, party)
+	if errors.Is(err, ErrNotFound) {
+		return "", permanent(codeManualCheck)
+	}
+	if err != nil {
+		return "", err
+	}
+	if p.Status != "offboarding" && p.Status != "former" {
+		return "not_leaving", nil
+	}
+	other, err := e.Store.accountOwnedByAnother(ctx, party, connector, ext)
+	if err == nil && other {
+		err = permanent(codeMismatch)
+	}
+	return "", err
 }
 
 // revokeCore is the kill switch: it ends the person's can-core tokens and sessions. can-core

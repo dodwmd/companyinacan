@@ -67,12 +67,12 @@ func (e *Engine) dispatch(ctx context.Context, ev modclient.Event) error {
 		}
 		switch d.To {
 		case "onboarding", "active":
-			if d.From == "offboarding" { // offboarding was called off: stop a leaver that has not started
-				return e.cancelWaitingLeaver(ctx, d.PartyID)
+			if d.From == "offboarding" { // offboarding was called off: stop the leaver
+				return e.cancelCalledOffLeaver(ctx, d.PartyID)
 			}
 			return e.trigger(ctx, ev, StartRequest{Kind: KindJoiner, PartyID: d.PartyID})
 		case "offboarding":
-			return e.trigger(ctx, ev, StartRequest{Kind: KindLeaver, PartyID: d.PartyID})
+			return e.trigger(ctx, ev, StartRequest{Kind: KindLeaver, PartyID: d.PartyID, newOffboarding: true})
 		case "former":
 			return e.trigger(ctx, ev, StartRequest{Kind: KindLeaver, PartyID: d.PartyID, EffectiveDate: validDate(d.Date)})
 		}
@@ -132,21 +132,21 @@ func (e *Engine) ignore(ctx context.Context, ev modclient.Event, why string) err
 	return e.Store.Audit(ctx, "event:"+ev.Type, "trigger.ignored", ev.ID, map[string]any{"why": why})
 }
 
-func (e *Engine) cancelWaitingLeaver(ctx context.Context, party string) error {
+// cancelCalledOffLeaver cancels the live leaver of a person who stayed, whatever it has done so
+// far: nothing is given back, and nothing more is removed or deleted. The directory must agree, so
+// a call-off that arrives late never cancels the leaver of a newer offboarding.
+func (e *Engine) cancelCalledOffLeaver(ctx context.Context, party string) error {
 	live, ok, err := e.Store.liveRun(ctx, party, KindLeaver)
-	if err != nil || !ok || live.State != RunScheduled {
+	if err != nil || !ok {
+		return err
+	}
+	if _, err := e.verify(ctx, KindJoiner, party); errors.Is(err, ErrConflict) || errors.Is(err, ErrNotFound) {
+		return nil
+	} else if err != nil {
 		return err
 	}
 	return e.Store.tx(ctx, func(ctx context.Context, tx *sql.Tx) error {
-		// only a run in which nothing has happened yet may be called off
-		var n int
-		if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM steps WHERE run_id=? AND state NOT IN ('pending')`, live.ID).Scan(&n); err != nil || n > 0 {
-			return err
-		}
-		if _, err := tx.ExecContext(ctx, `UPDATE runs SET state='cancelled', updated_at=? WHERE id=?`, e.now().Unix(), live.ID); err != nil {
-			return err
-		}
-		return e.Store.audit(ctx, tx, "event:"+EventPersonStatusChanged, "run.cancelled", live.ID, map[string]any{"why": "offboarding_called_off"})
+		return e.cancelLive(ctx, tx, live.ID, "event:"+EventPersonStatusChanged, "offboarding_called_off")
 	})
 }
 
@@ -263,8 +263,9 @@ func (e *Engine) FlagUrgent(ctx context.Context, actor, party string) error {
 	}
 	if live, ok, err := e.Store.liveRun(ctx, party, KindLeaver); err != nil {
 		return err
-	} else if ok {
-		return e.releaseLeaver(ctx, live, StartRequest{Kind: KindLeaver, PartyID: party, Urgent: true, Initiator: actor, Trigger: "api"})
+	} else if ok { // Start releases the live run, or replaces it if it no longer covers the access
+		_, _, err = e.Start(ctx, StartRequest{Kind: KindLeaver, PartyID: party, Urgent: true, Initiator: actor, Trigger: "api", Key: "urgent-" + live.ID + "-" + randHex(8)})
+		return err
 	}
 	return nil
 }
